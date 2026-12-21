@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { PartialKey, WorkoutStructure } from '../domain/types';
 import { estimateStructureMinutes } from '../engine/workoutEngine';
 import legacyStructures from './__fixtures__/legacy-structures.json';
+import { FEATURED_DAYS, featuredFor, localDateKey } from './featured';
 import { EXERCISE_SEEDS, PARTIAL_FRACTIONS, PROGRAM_SEEDS, WORKOUT_SEEDS, isTimeBoxed, scaleStructure } from './seed';
 import { EQUIPMENT, EXERCISE_CATEGORIES, MUSCLES, type EquipmentId } from './types';
 
@@ -334,6 +335,40 @@ test('every size of a time-boxed workout keeps all of its movements', () => {
       const scaled = scaleStructure(w.structure, f.fraction);
       const kept = new Set(scaled.rounds.flatMap((r) => r.steps.map((st) => st.exerciseId)));
       assert.deepEqual([...kept].sort(), [...ids].sort(), `${w.slug} ${f.key}`);
+    }
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Featured days
+// ---------------------------------------------------------------------------
+
+test('featured days point at shipped workouts of the right kind', () => {
+  assert.deepEqual(duplicates(FEATURED_DAYS.map((f) => f.date)), []);
+  for (const f of FEATURED_DAYS) {
+    const where = `featured ${f.date}`;
+    assert.match(f.date, /^\d{4}-\d{2}-\d{2}$/, where);
+    assert.equal(kindOf(workouts.get(f.workoutId)!), 'benchmark', `${where}: workout`);
+    if (f.easierId) assert.equal(kindOf(workouts.get(f.easierId)!), 'benchmark', `${where}: easier`);
+    if (f.warmupId) assert.equal(workouts.get(f.warmupId)?.kind, 'warmup', `${where}: warm-up`);
+    if (f.cooldownId) assert.equal(workouts.get(f.cooldownId)?.kind, 'cooldown', `${where}: cool-down`);
+    assert.ok(f.note.trim().length > 0, `${where}: note`);
+  }
+});
+
+test('featuredFor matches the local calendar day only', () => {
+  const days = [{ date: '2026-12-22', workoutId: 'w-keel', note: 'x' }];
+  assert.equal(featuredFor(new Date(2026, 11, 22, 5, 30), days)?.workoutId, 'w-keel');
+  assert.equal(featuredFor(new Date(2026, 11, 22, 23, 59), days)?.workoutId, 'w-keel');
+  assert.equal(featuredFor(new Date(2026, 11, 21, 23, 59), days), null);
+  assert.equal(featuredFor(new Date(2026, 11, 23, 0, 0), days), null);
+  assert.equal(localDateKey(new Date(2027, 0, 5)), '2027-01-05');
+});
+
+test('workout notes are short single lines', () => {
+  for (const w of WORKOUT_SEEDS) {
+    for (const n of w.notes ?? []) {
+      assert.ok(n.trim().length > 0 && n.length <= 240 && !n.includes('\n'), `${w.id}: note "${n.slice(0, 30)}…"`);
     }
   }
 });

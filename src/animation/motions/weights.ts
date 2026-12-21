@@ -258,7 +258,24 @@ const bandPullApart = animate('front', 2000, [key(0, bandStart), key(0.42, bandO
   thumbT: 0.42,
 });
 
+// Band row (side view): band anchored at waist height in front, elbows drive back past the ribs.
+const bandRowBody = (pulled: boolean): Body => ({
+  x: 49,
+  y: STAND_Y + 1,
+  torso: 178,
+  head: 180,
+  armL: pulled ? [-38, 72] : [58, 60],
+  armR: pulled ? [-42, 70] : [55, 57],
+  legL: ankle(51.5),
+  legR: ankle(50.5),
+});
+const bandRow = animate('side', 2600, [key(0, bandRowBody(false)), key(0.38, bandRowBody(true)), key(0.7, bandRowBody(true))], {
+  props: [{ kind: 'wall', x: 82 }],
+  thumbT: 0.5,
+});
+
 export const WEIGHT_MOTIONS: Record<string, Motion> = {
+  'band-row': bandRow,
   'goblet-squat': gobletSquat,
   'dumbbell-thruster': thruster,
   'dumbbell-snatch': snatch,

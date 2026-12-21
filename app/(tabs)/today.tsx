@@ -8,6 +8,7 @@ import { WorkoutHeroCard, WorkoutTile } from '../../src/components/WorkoutCard';
 import { Wordmark } from '../../src/components/Wordmark';
 import { Card, Grid, ProgressBar, Screen, SectionTitle, WorkoutMark } from '../../src/components/ui';
 import { LiveDot, Rise } from '../../src/components/motion';
+import { featuredFor } from '../../src/content/featured';
 import { WORKOUT_SEEDS } from '../../src/content/seed';
 import { getProfile, listWorkouts, profileEquipment } from '../../src/db/repository';
 import type { WorkoutRow } from '../../src/db/schema';
@@ -46,6 +47,7 @@ export default function TodayScreen() {
   const [programWorkout, setProgramWorkout] = useState<WorkoutRow | null>(null);
   const [pbs, setPbs] = useState<Awaited<ReturnType<typeof getRecentPbs>>>([]);
   const [inProgress, setInProgress] = useState<string | null>(null);
+  const [featuredNote, setFeaturedNote] = useState<string | null>(null);
 
   useFocusEffect(
     useCallback(() => {
@@ -74,13 +76,26 @@ export default function TodayScreen() {
           painRecent: pain,
           pool: WORKOUT_SEEDS.filter((w) => byId.has(w.id)),
         });
-        setPick(byId.get(rec.workoutId) ?? null);
-        setAlternatives(rec.alternatives.map((id) => byId.get(id)).filter((w): w is WorkoutRow => !!w));
+        // A featured day overrides the rotating pick and brings its own warm-up and cool-down.
+        const featured = featuredFor();
+        const featuredWorkout = featured ? byId.get(featured.workoutId) ?? null : null;
+        const pickId = featuredWorkout?.id ?? rec.workoutId;
+        const altIds = [...(featuredWorkout && featured?.easierId ? [featured.easierId] : []), ...rec.alternatives, ...(featuredWorkout ? [rec.workoutId] : [])];
+        setPick(featuredWorkout ?? byId.get(rec.workoutId) ?? null);
+        setFeaturedNote(featuredWorkout ? featured!.note : null);
+        setAlternatives(
+          [...new Set(altIds)]
+            .filter((id) => id !== pickId)
+            .slice(0, 3)
+            .map((id) => byId.get(id))
+            .filter((w): w is WorkoutRow => !!w),
+        );
         const day = new Date().getDate();
         const warmups = workouts.filter((w) => w.kind === 'warmup');
         const cooldowns = workouts.filter((w) => w.kind === 'cooldown');
-        setWarmup(warmups[day % Math.max(1, warmups.length)] ?? null);
-        setCooldown(cooldowns[day % Math.max(1, cooldowns.length)] ?? null);
+        const pinned = (id?: string) => (featuredWorkout && id ? byId.get(id) ?? null : null);
+        setWarmup(pinned(featured?.warmupId) ?? warmups[day % Math.max(1, warmups.length)] ?? null);
+        setCooldown(pinned(featured?.cooldownId) ?? cooldowns[day % Math.max(1, cooldowns.length)] ?? null);
         setStats(statsMap);
         setTraining(t);
         setPbs(recentPbs);
@@ -174,7 +189,7 @@ export default function TodayScreen() {
 
   const pickCard = pick && (
     <View>
-      <SectionTitle>{program ? 'Or take today’s pick' : 'Today’s pick'}</SectionTitle>
+      <SectionTitle>{featuredNote ? 'Today’s workout' : program ? 'Or take today’s pick' : 'Today’s pick'}</SectionTitle>
       <WorkoutHeroCard
         name={pick.name}
         color={pick.identityColor}
@@ -182,7 +197,7 @@ export default function TodayScreen() {
         format={formatLabel(pick.format as WorkoutStructure['format'])}
         meta={`${focusLabel(pick.focus)} · ${difficultyLabel(pick.difficulty)}`}
         duration={`${pick.estimatedMinutesMin}–${pick.estimatedMinutesMax} min`}
-        description={pick.description}
+        description={featuredNote ?? pick.description}
         pb={stats[pick.id]?.pb ?? null}
         last={stats[pick.id]?.last ?? null}
         onPress={() => router.push(`/workout/${pick.id}`)}
@@ -242,14 +257,21 @@ export default function TodayScreen() {
       {isWide ? (
         <View style={styles.columns}>
           <View style={styles.main}>
-            {stagger([resumeCard, programCard, pickCard, nextUp], 1)}
+            {stagger(featuredNote ? [resumeCard, pickCard, nextUp, programCard] : [resumeCard, programCard, pickCard, nextUp], 1)}
           </View>
           <View style={styles.side}>
-            {stagger([weekCard, teaser, pbStrip, prepCard], 2)}
+            {stagger(featuredNote ? [prepCard, weekCard, teaser, pbStrip] : [weekCard, teaser, pbStrip, prepCard], 2)}
           </View>
         </View>
       ) : (
-        <View style={styles.stack}>{stagger([resumeCard, weekCard, programCard, pickCard, teaser, pbStrip, prepCard, nextUp], 1)}</View>
+        <View style={styles.stack}>
+          {stagger(
+            featuredNote
+              ? [resumeCard, pickCard, prepCard, nextUp, weekCard, programCard, teaser, pbStrip]
+              : [resumeCard, weekCard, programCard, pickCard, teaser, pbStrip, prepCard, nextUp],
+            1,
+          )}
+        </View>
       )}
     </Screen>
   );

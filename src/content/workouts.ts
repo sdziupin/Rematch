@@ -747,6 +747,72 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
   },
 
   // ---------------------------------------------------------------------------
+  // Neck-friendly strength: nothing loads the neck, effort comes from tempo and volume.
+  // Pair: PLUMB (warm-up) -> KEEL or KEEL LITE -> STILL (cool-down).
+  // ---------------------------------------------------------------------------
+  {
+    id: 'w-keel',
+    slug: 'keel',
+    name: 'KEEL',
+    symbol: '⚓',
+    focus: 'full_body',
+    difficulty: 'intermediate',
+    estimatedMinutesMin: 20,
+    estimatedMinutesMax: 26,
+    equipment: ['band'],
+    format: 'fixed_rounds',
+    identityColor: '#34D399',
+    progressionTier: 'standard',
+    description:
+      'Neck-safe strength: four rounds of tempo squats, band rows, push-ups, reverse lunges and dead bugs, then a wall-sit finisher. Nothing loads the neck; tempo and volume do the work.',
+    notes: [
+      'Session: PLUMB warm-up (5 min), KEEL (about 22 min), STILL cool-down (5 min).',
+      'Effort: RPE 7-8. The last two reps of each set are hard, form still clean. Rest 60 s between rounds.',
+      'Neck is an extension of the spine: ear, shoulder and hip in one line.',
+      'Nothing loads the neck: no shrugs, no overhead pressing, no hands pulling the head, no weight on the head.',
+      'Breathe out on the effort. Never hold your breath and strain.',
+      'Push-ups 8-12: switch to knees or hands on a bench or wall as soon as the head starts to drop or reach.',
+      'Reverse lunges count each leg (16 = 8 per leg); dead bugs count each side (12 = 6 per side).',
+      'Finisher: wall sit 45 s, 30 s of easy breathing, wall sit 45 s. Jaw loose.',
+      "Stop and switch to the easy version if you notice numbness, tingling or weakness in the arms or hands, dizziness, a headache starting, or sharp or radiating neck pain. If it happens again, see a physiotherapist before adding load.",
+      'Coaching cues, not medical advice.',
+    ],
+    structure: {
+      format: 'fixed_rounds',
+      restBetweenRoundsSec: 60,
+      rounds: [
+        ...[1, 2, 3, 4].map((roundNumber) => ({
+          roundNumber,
+          steps: [rep('tempo-squat', 12), rep('band-row', 15), rep('push-up', 10), rep('reverse-lunge', 16), rep('dead-bug', 12)],
+        })),
+        { roundNumber: 5, steps: [hold('wall-sit', 45), hold('box-breather', 30), hold('wall-sit', 45)] },
+      ],
+    },
+  },
+  {
+    id: 'w-keel-lite',
+    slug: 'keel-lite',
+    name: 'KEEL LITE',
+    symbol: '◒',
+    focus: 'low_impact',
+    difficulty: 'beginner',
+    estimatedMinutesMin: 4,
+    estimatedMinutesMax: 6,
+    equipment: ['band'],
+    format: 'fixed_rounds',
+    identityColor: '#6EE7B7',
+    progressionTier: 'foundation',
+    description: 'The easy version of KEEL for a rough morning: after the PLUMB warm-up, two rounds of tempo squats and band rows, no push-ups. About ten minutes in all.',
+    notes: [
+      'Ear, shoulder and hip in one line; shoulders stay away from the ears.',
+      'Breathe out on the effort. Never hold your breath and strain.',
+      "Stop the session if you notice numbness, tingling or weakness in the arms or hands, dizziness, a headache starting, or sharp or radiating neck pain. If it happens again, see a physiotherapist before adding load.",
+      'Coaching cues, not medical advice.',
+    ],
+    structure: rounds(2, [rep('tempo-squat', 10), rep('band-row', 12)], 60),
+  },
+
+  // ---------------------------------------------------------------------------
   // Warm-ups (not raced)
   // ---------------------------------------------------------------------------
   {
@@ -818,6 +884,29 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     structure: intervals(30, 10, 10, ['leg-swings', 'arm-circles', 'worlds-greatest-stretch', 'high-knees', 'inchworm', 'butt-kicks']),
   },
 
+  {
+    id: 'w-plumb',
+    slug: 'plumb',
+    name: 'PLUMB',
+    symbol: '⊥',
+    focus: 'mobility',
+    difficulty: 'beginner',
+    estimatedMinutesMin: 5,
+    estimatedMinutesMax: 6,
+    equipment: ['band'],
+    format: 'fixed_rounds',
+    identityColor: '#A7F3D0',
+    progressionTier: 'foundation',
+    kind: 'warmup',
+    description: 'Five minutes that line up ear, shoulder and hip before KEEL: slow belly breaths, gentle chin tucks, cat-cow, band pull-aparts, hip hinges and slow squats.',
+    notes: [
+      'Breathing: about 5 slow breaths into the belly, shoulders still.',
+      'Chin tucks: 10 reps, 3 s hold each, pain-free range only, never forced.',
+      'Cat-cow: the neck just follows the spine.',
+      'Pull-aparts: shoulder blades down and back, no shrug.',
+    ],
+    structure: rounds(1, [hold('box-breather', 50), rep('chin-tuck', 10), rep('cat-cow', 10), rep('band-pull-apart', 15), rep('hip-hinge', 10), rep('air-squat', 10)]),
+  },
   // ---------------------------------------------------------------------------
   // Cool-downs (not raced)
   // ---------------------------------------------------------------------------
@@ -878,5 +967,27 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     kind: 'cooldown',
     description: "Upper-back rotations, child's pose and slow breathing to bring your shoulders and your pulse back down.",
     structure: intervals(40, 5, 10, ['open-book', 'child-pose', 'cobra-stretch', 'cat-cow', 'box-breather']),
+  },
+  {
+    id: 'w-still',
+    slug: 'still',
+    name: 'STILL',
+    symbol: '◌',
+    focus: 'mobility',
+    difficulty: 'beginner',
+    estimatedMinutesMin: 5,
+    estimatedMinutesMax: 6,
+    equipment: ['mat'],
+    format: 'fixed_rounds',
+    identityColor: '#99F6E4',
+    progressionTier: 'foundation',
+    kind: 'cooldown',
+    description: "Lying chin tucks, a doorway chest stretch, child's pose and slow breathing to let the shoulders and the pulse settle after KEEL.",
+    notes: [
+      'Chin tucks lying on your back: 8 reps, 3 s hold, head resting on the floor.',
+      'Doorway stretch: two rounds of 30 s per side, elbow at or below shoulder height.',
+      "Child's pose, then about 5 slow breaths.",
+    ],
+    structure: rounds(1, [rep('chin-tuck', 8), hold('doorway-chest-stretch', 60), hold('doorway-chest-stretch', 60), hold('child-pose', 60), hold('box-breather', 75)]),
   },
 ];

@@ -1,11 +1,11 @@
 import type { Motion, Prop } from '../skeleton';
-import { FLOOR, SEAT, STAND_Y, animate, holdBody, key, loop, type Body, type Target } from '../poses';
+import { FLOOR, SEAT, STAND_Y, animate, holdBody, key, loop, neckAt, type Body, type Target } from '../poses';
 import { CORE_SHAPES } from './core';
 import { LEG_SHAPES } from './legs';
 import { PLANK } from './push';
 
 const MAT: Prop[] = [{ kind: 'mat' }];
-const { ankle, toe } = LEG_SHAPES;
+const { ankle, toe, standSide } = LEG_SHAPES;
 
 const catCow = animate(
   'side',
@@ -122,7 +122,38 @@ const book = (open: number): Body => ({
 });
 const openBook = animate('front', 4800, [key(0, book(0)), key(0.4, book(1)), key(0.6, book(1)), key(0.95, book(0))], { props: MAT, thumbT: 0.5 });
 
+// Chin tuck (side view): the head glides back over the shoulders, holds, and relaxes.
+const tuck = (k: number): Body => standSide(50, { head: 172 + k * 11 });
+const chinTuck = animate('side', 4000, [key(0, tuck(0)), key(0.3, tuck(1)), key(0.68, tuck(1))], { thumbT: 0.45 });
+
+// Hip hinge: hands on hips, hips push back with a long spine and a neutral neck.
+const hinge = (k: number): Body => {
+  const x = 50 - k * 6;
+  const y = STAND_Y + k * 1.2;
+  const torso = 180 - k * 62;
+  const neck = neckAt(x, y, torso);
+  const hand = (dx: number): Target => ({ x: neck.x + (x - neck.x) * 0.85 + dx, y: neck.y + (y - neck.y) * 0.85 });
+  return { x, y, torso, head: torso - k * 6, armL: hand(0.5), armR: hand(0), legL: ankle(51), legR: ankle(50) };
+};
+const hipHinge = animate('side', 3000, [key(0, hinge(0)), key(0.45, hinge(1)), key(0.6, hinge(1))], { thumbT: 0.5 });
+
+// Doorway chest stretch: near forearm up on the frame behind, staggered stance, gentle lean through.
+const door = (lean: number): Body => ({
+  x: 50,
+  y: STAND_Y + 1,
+  torso: 180 - lean,
+  head: 180 - lean,
+  armL: [8, 14],
+  armR: [-88, 180],
+  legL: ankle(55),
+  legR: ankle(46),
+});
+const doorwayChestStretch = holdBody('side', door(2), door(5), { props: [{ kind: 'wall', x: 37 }], durationMs: 4400 });
+
 export const MOBILITY_MOTIONS: Record<string, Motion> = {
+  'chin-tuck': chinTuck,
+  'hip-hinge': hipHinge,
+  'doorway-chest-stretch': doorwayChestStretch,
   'cat-cow': catCow,
   'downward-dog': downwardDog,
   'child-pose': childPose,
