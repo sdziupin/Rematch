@@ -12,7 +12,7 @@ import { RaceRails } from '../../src/components/RaceRails';
 import { Bump, fadeIn, popIn, ProgressRing, riseIn, useFlash } from '../../src/components/motion';
 import { confirmAction, isConfirmOpen } from '../../src/components/Dialogs';
 import { Icon } from '../../src/components/Icon';
-import { getExercisesByIds, getWorkoutById } from '../../src/db/repository';
+import { getExercisesByIds, getWorkoutById, parseJsonArray } from '../../src/db/repository';
 import type { ExerciseRow } from '../../src/db/schema';
 import { getLiveRace, getOpponentProgress, opponentRepsAt, type OpponentCheckpoint } from '../../src/domain/rematch';
 import { getElapsedActiveMs, pauseTimer, resumeTimer, startTimer } from '../../src/domain/timer';
@@ -707,6 +707,11 @@ export default function ActiveWorkoutScreen() {
             {exMeta?.name ?? ex?.scaledExerciseId ?? ''}
           </Text>
           <Text style={styles.target}>{describeTarget(ex, state.scoring)}</Text>
+          {exMeta?.cuesJson ? (
+            <Text style={styles.cue} numberOfLines={2}>
+              {parseJsonArray(exMeta.cuesJson)[0] ?? ''}
+            </Text>
+          ) : null}
         </Animated.View>
         {timed && stepLeft !== null ? (
           <>
@@ -881,6 +886,7 @@ const useStyles = makeStyles(() => ({
   exerciseName: { ...typography.display, textAlign: 'center', color: colors.text },
   exerciseNameLarge: { fontSize: 52, lineHeight: 56, letterSpacing: -1.8 },
   target: { ...typography.subheading, color: colors.accent },
+  cue: { ...typography.callout, color: colors.textSecondary, textAlign: 'center', maxWidth: 420 },
   figure: { marginVertical: spacing.sm },
   ringNumber: { ...typography.numeral, color: colors.text },
   stepCountdown: { ...typography.numeral, fontSize: 56, lineHeight: 60, color: colors.text },

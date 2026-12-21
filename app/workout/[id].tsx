@@ -9,6 +9,7 @@ import { ExerciseAnimation } from '../../src/components/ExerciseAnimation';
 import { StructurePreview } from '../../src/components/StructurePreview';
 import { Icon } from '../../src/components/Icon';
 import { Card, Chip, EmptyState, Pill, Screen, ScreenHeader, SectionTitle, Segmented, Stat, WorkoutMark } from '../../src/components/ui';
+import { WORKOUT_SEEDS } from '../../src/content/seed';
 import { EQUIPMENT_LABELS, type EquipmentId } from '../../src/content/types';
 import { getExercisesByIds, loadWorkoutPlan, parseJsonArray } from '../../src/db/repository';
 import type { ExerciseRow, PersonalBestRow, ResultRow } from '../../src/db/schema';
@@ -108,6 +109,7 @@ export default function WorkoutDetailScreen() {
   const uniqueMoves = [...new Set(plan.structure.rounds.flatMap((r) => r.steps.map((s) => s.exerciseId)))];
   const scalable = uniqueMoves.filter((id) => chainOf(id).length > 1);
   const last = results[0] ?? null;
+  const notes = WORKOUT_SEEDS.find((s) => s.id === w.id)?.notes ?? [];
   const equipment = parseJsonArray(w.equipmentJson).filter((e) => e !== 'bodyweight') as EquipmentId[];
   const program = params.program ? { programEnrollmentId: params.program, programSessionKey: params.key ?? null } : {};
 
@@ -191,6 +193,15 @@ export default function WorkoutDetailScreen() {
         {w.estimatedMinutesMin}–{w.estimatedMinutesMax} min · {equipment.length ? equipment.map((e) => EQUIPMENT_LABELS[e] ?? e).join(', ') : 'No equipment'}
       </Text>
       {w.description ? <Text style={styles.description}>{w.description}</Text> : null}
+      {notes.length > 0 ? (
+        <View style={styles.notes} accessibilityLabel="Coaching notes">
+          {notes.map((n) => (
+            <Text key={n} style={styles.note}>
+              {`•  ${n}`}
+            </Text>
+          ))}
+        </View>
+      ) : null}
     </View>
   );
 
@@ -325,6 +336,8 @@ const useStyles = makeStyles(() => ({
   name: { ...typography.display, fontSize: 44, lineHeight: 48, color: colors.text },
   duration: { ...typography.callout, color: colors.textSecondary },
   description: { ...typography.body, color: colors.textSecondary, marginTop: spacing.sm, maxWidth: 620 },
+  notes: { marginTop: spacing.sm, gap: spacing.xs, maxWidth: 620 },
+  note: { ...typography.callout, color: colors.textSecondary },
   statsCard: { gap: spacing.md + 4 },
   statsRow: { flexDirection: 'row', gap: spacing.md },
   statsNote: { ...typography.caption, color: colors.textMuted },

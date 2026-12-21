@@ -122,6 +122,8 @@ export interface WorkoutSeed {
   description?: string;
   /** Defaults to 'benchmark'. Warm-ups and cool-downs are not raced. */
   kind?: WorkoutKind;
+  /** Short coaching notes shown under the description (form and safety), one line each. */
+  notes?: string[];
 }
 
 export interface ProgramSession {

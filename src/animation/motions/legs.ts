@@ -35,6 +35,10 @@ const squatBottom = (extra: Partial<Body> = {}): Body => ({
 
 const airSquat = animate('side', 2000, [key(0, standSide(50, { armL: [8, 12], armR: [2, 6] })), key(0.5, squatBottom())], { thumbT: 0.5 });
 
+// Tempo squat: three seconds down, a one-second pause at the bottom, then drive up.
+const tempoTop = standSide(50, { armL: [8, 12], armR: [2, 6] });
+const tempoSquat = animate('side', 5200, [key(0, tempoTop), key(0.06, tempoTop), key(0.6, squatBottom()), key(0.79, squatBottom())], { thumbT: 0.7 });
+
 const halfSquat = animate(
   'side',
   1600,
@@ -327,6 +331,7 @@ const curtsyLunge = animate(
 
 export const LEG_MOTIONS: Record<string, Motion> = {
   'air-squat': airSquat,
+  'tempo-squat': tempoSquat,
   'half-squat': halfSquat,
   'squat-hold': squatHold,
   'jump-squat': jumpSquat,
