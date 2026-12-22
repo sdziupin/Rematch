@@ -214,7 +214,7 @@ npm run serve:web  # http://localhost:8080 with SPA fallback
 
 ### iOS → TestFlight
 
-Every push to `main` (or a manual run of **iOS → TestFlight** in Actions) runs the checks, prebuilds the native project on `macos-26`, signs it and uploads it to TestFlight. Build numbers come from the run number; bump `version` in `app.json` for a new release. Pull requests only run the checks. A manual run with **upload** unticked archives and exports without uploading.
+Every push to `main` (or a manual run of **iOS → TestFlight** in Actions) runs the checks, prebuilds the native project on `macos-26`, signs it and uploads it to TestFlight. Build numbers come from the run number; bump `version` in `app.json` for a new release. Pull requests only run the checks. A manual run with **upload** unticked archives and exports without uploading. While archiving, `scripts/ios-dsyms.sh` downloads the debug symbols of React Native's prebuilt frameworks into the archive, so crashes inside them can be symbolicated.
 
 The build has two signed targets, each with its own App Store profile, signed manually with the Apple Distribution certificate. CI gets the profiles itself through the App Store Connect API (`scripts/ios-profiles.mjs`): it registers missing App IDs, enables their capabilities, and reuses each profile while it's valid or regenerates it when it isn't.
 

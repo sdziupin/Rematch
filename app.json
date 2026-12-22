@@ -86,7 +86,8 @@
           ]
         }
       ],
-      "./plugins/withHealthConnect"
+      "./plugins/withHealthConnect",
+      "./plugins/withPrebuiltDsyms"
     ],
     "description": "A benchmark fitness app where your past performance becomes a live opponent."
   }
