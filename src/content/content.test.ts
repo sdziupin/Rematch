@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { PartialKey, WorkoutStructure } from '../domain/types';
 import { estimateStructureMinutes } from '../engine/workoutEngine';
 import legacyStructures from './__fixtures__/legacy-structures.json';
-import { FEATURED_DAYS, featuredFor, localDateKey } from './featured';
+import { FEATURED_DAYS, featuredFor, localDateKey, nextStage, sessionStages } from './featured';
 import { EXERCISE_SEEDS, PARTIAL_FRACTIONS, PROGRAM_SEEDS, WORKOUT_SEEDS, isTimeBoxed, scaleStructure } from './seed';
 import { EQUIPMENT, EXERCISE_CATEGORIES, MUSCLES, type EquipmentId } from './types';
 
@@ -371,4 +371,28 @@ test('workout notes are short single lines', () => {
       assert.ok(n.trim().length > 0 && n.length <= 240 && !n.includes('\n'), `${w.id}: note "${n.slice(0, 30)}…"`);
     }
   }
+});
+
+test('a featured session runs warm-up, workout, cool-down', () => {
+  const day = { date: '2026-12-23', workoutId: 'w-mast', warmupId: 'w-plumb', cooldownId: 'w-swivel', easierId: 'w-mast-lite', note: 'x' };
+  const next = (...done: string[]) => nextStage(sessionStages(day, new Set(done)))?.workoutId ?? null;
+  assert.equal(next(), 'w-plumb');
+  assert.equal(next('w-plumb'), 'w-mast');
+  assert.equal(next('w-plumb', 'w-mast'), 'w-swivel');
+  assert.equal(next('w-mast-lite'), 'w-swivel', 'the easier version counts and a skipped warm-up stays skipped');
+  assert.equal(next('w-plumb', 'w-mast', 'w-swivel'), null);
+  assert.equal(next('w-tempest'), 'w-plumb', 'other workouts do not move the session');
+});
+
+test('the neck collection has warm-ups, workouts and cool-downs, and no high impact or neck loading', () => {
+  const neck = WORKOUT_SEEDS.filter((w) => w.collection === 'neck');
+  assert.deepEqual([...new Set(neck.map(kindOf))].sort(), ['benchmark', 'cooldown', 'warmup']);
+  const avoid = new Set(['pike-push-up', 'dumbbell-press', 'sit-up', 'bicycle-crunch', 'v-up', 'hindu-push-up']);
+  for (const w of neck) {
+    for (const step of allSteps(w.structure)) {
+      assert.notEqual(exercises.get(step.exerciseId)?.impactLevel, 'high', `${w.id}: ${step.exerciseId} is high impact`);
+      assert.ok(!avoid.has(step.exerciseId), `${w.id}: ${step.exerciseId} loads the neck`);
+    }
+  }
+  for (const f of FEATURED_DAYS) assert.equal(workouts.get(f.workoutId)?.collection, 'neck', f.date);
 });

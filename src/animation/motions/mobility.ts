@@ -123,8 +123,10 @@ const book = (open: number): Body => ({
 const openBook = animate('front', 4800, [key(0, book(0)), key(0.4, book(1)), key(0.6, book(1)), key(0.95, book(0))], { props: MAT, thumbT: 0.5 });
 
 // Chin tuck (side view): the head glides back over the shoulders, holds, and relaxes.
-const tuck = (k: number): Body => standSide(50, { head: 172 + k * 11 });
-const chinTuck = animate('side', 4000, [key(0, tuck(0)), key(0.3, tuck(1)), key(0.68, tuck(1))], { thumbT: 0.45 });
+const tuck = (k: number): Body => standSide(50, { head: 167 + k * 16 });
+/** Head and shoulders of a standing figure. */
+const HEAD_CROP = { x: 27, y: 9, size: 46 };
+const chinTuck = animate('side', 4000, [key(0, tuck(0)), key(0.3, tuck(1)), key(0.68, tuck(1))], { thumbT: 0.45, crop: HEAD_CROP });
 
 // Hip hinge: hands on hips, hips push back with a long spine and a neutral neck.
 const hinge = (k: number): Body => {
@@ -150,7 +152,34 @@ const door = (lean: number): Body => ({
 });
 const doorwayChestStretch = holdBody('side', door(2), door(5), { props: [{ kind: 'wall', x: 37 }], durationMs: 4400 });
 
+// --- Neck and shoulder blades (front view, so the head can be seen turning) -----------------
+
+const tall = (extra: Partial<Body>): Body => ({ x: 50, torso: 180, head: 180, look: 0, armL: [-10, -6], armR: [10, 6], legL: [-4, -2], legR: [4, 2], ...extra });
+
+// Slow head turn: look over one shoulder, pause, come back through the middle, other side.
+const headTurn = animate(
+  'front',
+  6000,
+  [key(0, tall({})), key(0.2, tall({ look: 1 })), key(0.36, tall({ look: 1 })), key(0.52, tall({})), key(0.7, tall({ look: -1 })), key(0.86, tall({ look: -1 }))],
+  { thumbT: 0.28, crop: HEAD_CROP },
+);
+
+// Side neck stretch: the ear drifts toward the shoulder while both shoulders stay low.
+const sideNeckStretch = animate(
+  'front',
+  6000,
+  [key(0, tall({})), key(0.2, tall({ head: 154 })), key(0.38, tall({ head: 154 })), key(0.52, tall({})), key(0.7, tall({ head: 206 })), key(0.88, tall({ head: 206 }))],
+  { thumbT: 0.3, crop: HEAD_CROP },
+);
+
+// Wall slide: forearms glide up from a W to a Y and back down.
+const slide = (k: number): Body => tall({ armL: [-(78 + k * 62), -(172 - k * 6)], armR: [78 + k * 62, 172 - k * 6] });
+const wallSlide = animate('front', 3800, [key(0, slide(0)), key(0.08, slide(0)), key(0.45, slide(1)), key(0.58, slide(1))], { thumbT: 0.2 });
+
 export const MOBILITY_MOTIONS: Record<string, Motion> = {
+  'head-turn': headTurn,
+  'side-neck-stretch': sideNeckStretch,
+  'wall-slide': wallSlide,
   'chin-tuck': chinTuck,
   'hip-hinge': hipHinge,
   'doorway-chest-stretch': doorwayChestStretch,

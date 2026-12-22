@@ -108,6 +108,8 @@ export interface Body {
   air?: number;
   torso: number;
   head?: number;
+  /** Front view: head turn, -1 to 1 (see Pose.look). */
+  look?: number;
   spine?: number;
   armL: LimbSpec;
   armR: LimbSpec;
@@ -194,6 +196,7 @@ function anglesOf(view: View, b: Body, y: number): Pose {
     legR: solveLimb(b.legR, hR, 'leg', 'R', view),
   };
   if (b.head !== undefined) p.head = b.head;
+  if (b.look !== undefined) p.look = b.look;
   if (b.spine) p.spine = b.spine;
   const fL = footOf(b.legL, b.footL, view);
   const fR = footOf(b.legR, b.footR, view);
@@ -279,6 +282,7 @@ function blendResolved(view: View, ra: Resolved, rb: Resolved, k: number): Pose 
     air: grounded ? lerp(a.air ?? 0, b.air ?? 0, k) : undefined,
     torso: base.torso,
     head: base.head,
+    look: base.look,
     spine: base.spine,
     armL: mixLimb(a.armL, b.armL, k, base.armL),
     armR: mixLimb(a.armR, b.armR, k, base.armR),
@@ -310,6 +314,7 @@ export interface MotionExtra {
   props?: Prop[];
   thumbT?: number;
   fixedX?: boolean;
+  crop?: Motion['crop'];
   /** Sub-keyframes per full cycle used to keep IK contacts planted (default 32). */
   density?: number;
 }
@@ -348,6 +353,7 @@ export function animate(view: View, durationMs: number, keys: BodyKey[], extra: 
     props: extra.props,
     thumbT: extra.thumbT ?? 0.5,
     fixedX: extra.fixedX,
+    crop: extra.crop,
     get keyframes() {
       return (cache ??= build());
     },
@@ -415,6 +421,7 @@ export function mirrorBody(b: Body): Body {
     ...b,
     torso: norm(360 - b.torso),
     head: b.head === undefined ? undefined : norm(360 - b.head),
+    look: b.look === undefined ? undefined : -b.look,
     spine: b.spine === undefined ? undefined : -b.spine,
     armL: flipLimb(b.armR),
     armR: flipLimb(b.armL),

@@ -104,6 +104,9 @@ export interface ExerciseSeed {
 
 export type WorkoutKind = 'benchmark' | 'warmup' | 'cooldown';
 
+/** Themed groups of workouts with their own tab in the library. */
+export type WorkoutCollection = 'neck';
+
 export interface WorkoutSeed {
   id: string;
   slug: string;
@@ -122,6 +125,8 @@ export interface WorkoutSeed {
   description?: string;
   /** Defaults to 'benchmark'. Warm-ups and cool-downs are not raced. */
   kind?: WorkoutKind;
+  /** Themed group this workout belongs to, on top of its kind. */
+  collection?: WorkoutCollection;
   /** Short coaching notes shown under the description (form and safety), one line each. */
   notes?: string[];
 }

@@ -12,6 +12,7 @@ import { RaceRails } from '../../src/components/RaceRails';
 import { Bump, fadeIn, popIn, ProgressRing, riseIn, useFlash } from '../../src/components/motion';
 import { confirmAction, isConfirmOpen } from '../../src/components/Dialogs';
 import { Icon } from '../../src/components/Icon';
+import { StepSegments } from '../../src/components/StepSegments';
 import { getExercisesByIds, getWorkoutById, parseJsonArray } from '../../src/db/repository';
 import type { ExerciseRow } from '../../src/db/schema';
 import { getLiveRace, getOpponentProgress, opponentRepsAt, type OpponentCheckpoint } from '../../src/domain/rematch';
@@ -75,6 +76,12 @@ function describeTarget(ex: ActiveWorkoutState['rounds'][number]['exercises'][nu
   if (!ex) return '';
   if (ex.durationSec) return scoring === 'reps' && !ex.targetReps ? `${ex.durationSec}s · max reps` : `${ex.durationSec} seconds`;
   return `${ex.targetReps} reps`;
+}
+
+/** The one coaching cue worth reading mid-set. */
+function firstCue(ex: ActiveWorkoutState['rounds'][number]['exercises'][number] | undefined, meta: Meta): string {
+  const cues = ex ? meta.get(ex.scaledExerciseId)?.cuesJson : undefined;
+  return cues ? parseJsonArray(cues)[0] ?? '' : '';
 }
 
 function spokenStep(ex: ActiveWorkoutState['rounds'][number]['exercises'][number] | undefined, meta: Meta): string {
@@ -630,13 +637,16 @@ export default function ActiveWorkoutScreen() {
     </View>
   );
 
-  const progressBar = !isAmrap && (
+  const stepFraction = ex?.durationSec && stepLeft !== null && state.phase !== 'rest' ? 1 - stepLeft / (ex.durationSec * 1000) : 0;
+  const progressBar = !isAmrap && (totalSteps <= 60 ? (
+    <StepSegments done={doneSteps} total={totalSteps} current={stepFraction} perRound={state.rounds.map((r) => r.exercises.length)} />
+  ) : (
     <View style={styles.segments} accessibilityLabel={`${doneSteps} of ${totalSteps} movements done`}>
       {Array.from({ length: Math.min(totalSteps, 60) }, (_, i) => (
         <View key={i} style={[styles.segment, { backgroundColor: i < Math.round((doneSteps / totalSteps) * Math.min(totalSteps, 60)) ? colors.accent : colors.surfaceHover }]} />
       ))}
     </View>
-  );
+  ));
 
   const clock = (
     <View style={styles.clockRow}>
@@ -678,11 +688,12 @@ export default function ActiveWorkoutScreen() {
         </ProgressRing>
         {upcoming && (
           <View style={styles.upFirst}>
-            <ExerciseAnimation exerciseId={upcoming.scaledExerciseId} category={meta.get(upcoming.scaledExerciseId)?.category} size={64} color={colors.rest} playing={liveDemos} />
+            <ExerciseAnimation exerciseId={upcoming.scaledExerciseId} category={meta.get(upcoming.scaledExerciseId)?.category} size={84} color={colors.rest} playing={liveDemos} />
             <View style={styles.flex}>
               <Text style={styles.label}>Next</Text>
               <Text style={styles.upFirstName}>{meta.get(upcoming.scaledExerciseId)?.name ?? upcoming.scaledExerciseId}</Text>
-              <Text style={styles.secondary}>{describeTarget(upcoming, state.scoring)}</Text>
+              <Text style={[styles.secondary, styles.left]}>{describeTarget(upcoming, state.scoring)}</Text>
+              {firstCue(upcoming, meta) ? <Text style={styles.restCue}>{firstCue(upcoming, meta)}</Text> : null}
             </View>
           </View>
         )}
@@ -707,9 +718,9 @@ export default function ActiveWorkoutScreen() {
             {exMeta?.name ?? ex?.scaledExerciseId ?? ''}
           </Text>
           <Text style={styles.target}>{describeTarget(ex, state.scoring)}</Text>
-          {exMeta?.cuesJson ? (
+          {firstCue(ex, meta) ? (
             <Text style={styles.cue} numberOfLines={2}>
-              {parseJsonArray(exMeta.cuesJson)[0] ?? ''}
+              {firstCue(ex, meta)}
             </Text>
           ) : null}
         </Animated.View>
@@ -742,10 +753,13 @@ export default function ActiveWorkoutScreen() {
           </Text>
         )}
         {nextEx && hasNext && (
-          <Text style={styles.nextUp} numberOfLines={1}>
-            <Text style={styles.nextLabel}>Next </Text>
-            {describeTarget(nextEx, state.scoring)} · {meta.get(nextEx.scaledExerciseId)?.name ?? nextEx.scaledExerciseId}
-          </Text>
+          <Animated.View key={`next-${stepKey}`} entering={fadeIn(160, 260)} style={styles.nextUp}>
+            <ExerciseAnimation exerciseId={nextEx.scaledExerciseId} category={meta.get(nextEx.scaledExerciseId)?.category} size={36} playing={false} />
+            <Text style={styles.nextText} numberOfLines={1}>
+              <Text style={styles.nextLabel}>Next </Text>
+              {describeTarget(nextEx, state.scoring)} · {meta.get(nextEx.scaledExerciseId)?.name ?? nextEx.scaledExerciseId}
+            </Text>
+          </Animated.View>
         )}
       </View>
     );
@@ -891,7 +905,10 @@ const useStyles = makeStyles(() => ({
   ringNumber: { ...typography.numeral, color: colors.text },
   stepCountdown: { ...typography.numeral, fontSize: 56, lineHeight: 60, color: colors.text },
   windowText: { ...typography.figure, fontSize: 18, color: colors.behind },
-  nextUp: { ...typography.callout, color: colors.textSecondary, marginTop: spacing.sm },
+  nextUp: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: spacing.sm, paddingVertical: 5, paddingLeft: 5, paddingRight: 14, borderRadius: radius.md, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, maxWidth: '100%' },
+  nextText: { ...typography.callout, color: colors.textSecondary, flexShrink: 1 },
+  left: { textAlign: 'left' },
+  restCue: { ...typography.caption, color: colors.textMuted, marginTop: 4 },
   nextLabel: { color: colors.textMuted },
   bottom: { gap: spacing.md },
   clockRow: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' },

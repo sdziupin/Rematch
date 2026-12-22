@@ -8,12 +8,15 @@ import { confirmAction, showToast } from '../../src/components/Dialogs';
 import { Card, Chip, EmptyState, Pill, Screen, ScreenHeader, Stat } from '../../src/components/ui';
 import { Burst, EASE_OUT, Rise, nativeKeyframe, useCountUp } from '../../src/components/motion';
 import { compareScores } from '../../src/domain/rematch';
+import { STAGE_LABEL } from '../../src/components/SessionCard';
+import { getWorkoutById } from '../../src/db/repository';
 import { SCALING_LABELS } from '../../src/domain/scaling';
 import type { ScalingCategory } from '../../src/domain/types';
 import { formatDelta, formatDuration, formatRepDelta, formatScore, relativeDay } from '../../src/domain/utils';
 import { useLayout } from '../../src/hooks/useLayout';
+import { dailySession, quickStart } from '../../src/services/dailySession';
 import { getActiveProgram } from '../../src/services/programService';
-import { deleteSession, getResultSummary, saveFeedback, toScore, type ResultSummary } from '../../src/services/sessionService';
+import { deleteSession, getResultSummary, getWorkoutStatsMap, saveFeedback, toScore, type ResultSummary } from '../../src/services/sessionService';
 import { HEALTH_PROVIDER, getSessionHeartRate, removeSessionFromHealth, type HeartRateSummary } from '../../src/services/healthService';
 import { Icon } from '../../src/components/Icon';
 import { useSettings } from '../../src/store/settingsStore';
@@ -49,6 +52,9 @@ export default function ResultScreen() {
   const [note, setNote] = useState('');
   const [programNote, setProgramNote] = useState<string | null>(null);
   const [heart, setHeart] = useState<HeartRateSummary | null>(null);
+  /** The next part of the workout of the day, offered right after finishing one. */
+  const [upNext, setUpNext] = useState<{ id: string; name: string; label: string } | null>(null);
+  const [starting, setStarting] = useState(false);
   const isFresh = fresh === '1';
 
   const load = useCallback(async () => {
@@ -66,6 +72,13 @@ export default function ResultScreen() {
       const active = await getActiveProgram();
       if (active?.progress.complete) setProgramNote(`Program complete: ${active.program.name}. Every session done.`);
       else if (active) setProgramNote(`${active.program.name}: ${active.progress.done}/${active.progress.total} sessions done.`);
+    }
+    if (isFresh && !s.result.isAbandoned) {
+      const session = dailySession(await getWorkoutStatsMap());
+      const partOfIt = session && [session.day.easierId, ...session.stages.map((x) => x.workoutId)].includes(s.result.workoutId);
+      const next = partOfIt ? session.next : null;
+      const row = next ? await getWorkoutById(next.workoutId) : null;
+      setUpNext(next && row ? { id: row.id, name: row.name, label: STAGE_LABEL[next.key] } : null);
     }
     useSettings.getState().touch();
   }, [sessionId, isFresh]);
@@ -101,7 +114,10 @@ export default function ResultScreen() {
   }
   if (!summary) return <Screen>{null}</Screen>;
 
-  const { result, workout, comparison, isPb, previousBest } = summary;
+  const { result, workout, comparison, previousBest } = summary;
+  // Warm-ups and cool-downs are never raced, so finishing one faster is nothing to celebrate.
+  const raced = (workout?.kind ?? 'benchmark') === 'benchmark';
+  const isPb = raced && summary.isPb;
   const reps = result.scoreType === 'reps';
   const abandoned = result.isAbandoned;
   const capped = result.timeCapped;
@@ -115,6 +131,9 @@ export default function ResultScreen() {
   } else if (capped) {
     headline = 'Time capped';
     tone = colors.behind;
+  } else if (!raced) {
+    headline = workout?.kind === 'warmup' ? 'Warmed up' : 'Cooled down';
+    tone = colors.accent;
   } else if (isPb && previousBest) {
     headline = 'New personal best';
     tone = colors.pb;
@@ -141,7 +160,7 @@ export default function ResultScreen() {
       : `vs ${formatDuration(comparison.opponentMs)} · ${formatDelta(comparison.deltaMs)}`
     : null;
   const vsBest =
-    previousBest && !abandoned
+    raced && previousBest && !abandoned
       ? reps
         ? formatRepDelta((result.scoreReps ?? 0) - (previousBest.scoreReps ?? 0))
         : formatDelta(result.completionMs - previousBest.completionMs)
@@ -167,6 +186,18 @@ export default function ResultScreen() {
     showToast('Result deleted');
     if (router.canGoBack()) router.back();
     else router.replace('/progress');
+  };
+
+  const startNext = async () => {
+    if (!upNext || starting) return;
+    setStarting(true);
+    try {
+      if (await quickStart(upNext.id)) router.replace('/workout/active');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Could not start the workout.', { tone: 'error' });
+    } finally {
+      setStarting(false);
+    }
   };
 
   const rematchNow = () => {
@@ -286,12 +317,19 @@ export default function ResultScreen() {
     </Card>
   );
 
+  const nextCard = upNext && (
+    <Rise index={3}>
+      <Button title={`${upNext.label}: ${upNext.name}`} icon="play" size="lg" loading={starting} onPress={startNext} accessibilityHint="Starts the next part of today's session" />
+    </Rise>
+  );
+
   const actions = (
     <View style={styles.actions}>
       {isFresh ? (
         <>
-          <Button title="Done" icon="check" size="lg" onPress={() => router.replace('/today')} />
-          {workout && <Button title="Rematch again" icon="bolt" variant="secondary" onPress={rematchNow} />}
+          {!upNext && <Button title="Done" icon="check" size="lg" onPress={() => router.replace('/today')} />}
+          {upNext && <Button title="Finish for now" icon="check" variant="secondary" onPress={() => router.replace('/today')} />}
+          {workout && !upNext && <Button title="Rematch again" icon="bolt" variant="secondary" onPress={rematchNow} />}
         </>
       ) : (
         workout && <Button title="Open workout" icon="forward" variant="secondary" onPress={() => router.push(`/workout/${workout.id}`)} />
@@ -307,6 +345,7 @@ export default function ResultScreen() {
         <View style={styles.columns}>
           <View style={styles.flex}>
             {score}
+            {nextCard}
             {splits}
           </View>
           <View style={styles.side}>
@@ -320,6 +359,7 @@ export default function ResultScreen() {
       ) : (
         <View style={styles.stack}>
           {score}
+          {nextCard}
           {[splits, heartCard, stats, feedback, actions].filter(Boolean).map((block, i) => (
             <Rise key={i} index={isFresh ? i + 3 : 0}>
               {block}
