@@ -270,7 +270,7 @@ const bandRowBody = (pulled: boolean): Body => ({
   legR: ankle(50.5),
 });
 const bandRow = animate('side', 2600, [key(0, bandRowBody(false)), key(0.38, bandRowBody(true)), key(0.7, bandRowBody(true))], {
-  props: [{ kind: 'wall', x: 82 }],
+  props: [{ kind: 'wall', x: 82 }, { kind: 'anchored-band', x: 82, y: 53 }],
   thumbT: 0.5,
 });
 

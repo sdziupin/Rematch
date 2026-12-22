@@ -5,6 +5,7 @@ import { Button } from '../../src/components/Button';
 import { Icon } from '../../src/components/Icon';
 import { WorkoutTile } from '../../src/components/WorkoutCard';
 import { Card, Chip, ChipRow, EmptyState, FilterButton, FilterGroup, Grid, Pill, Screen, ScreenHeader, SearchField, Segmented, WorkoutMark } from '../../src/components/ui';
+import { WORKOUT_SEEDS } from '../../src/content/seed';
 import type { ProgramSeed } from '../../src/content/types';
 import { getProfile, listWorkouts, parseJsonArray, profileEquipment } from '../../src/db/repository';
 import type { WorkoutRow } from '../../src/db/schema';
@@ -17,9 +18,13 @@ import { getWorkoutStatsMap } from '../../src/services/sessionService';
 import { useSettings } from '../../src/store/settingsStore';
 import { colors, radius, spacing, typography, makeStyles } from '../../src/theme';
 
-const TABS = ['benchmarks', 'programs', 'mine', 'prep'] as const;
+const TABS = ['benchmarks', 'neck', 'programs', 'mine', 'prep'] as const;
 type Tab = (typeof TABS)[number];
-const TAB_LABEL: Record<Tab, string> = { benchmarks: 'Benchmarks', programs: 'Programs', mine: 'Mine', prep: 'Warm-ups' };
+const TAB_LABEL: Record<Tab, string> = { benchmarks: 'All', neck: 'Neck', programs: 'Programs', mine: 'Mine', prep: 'Warm-ups' };
+const NECK_IDS = new Set(WORKOUT_SEEDS.filter((w) => w.collection === 'neck').map((w) => w.id));
+/** Order of the Neck tab: main workouts, then warm-ups, then cool-downs. */
+const KIND_ORDER: Record<string, number> = { benchmark: 0, warmup: 1, cooldown: 2 };
+const KIND_TAG: Record<string, string> = { warmup: 'Warm-up', cooldown: 'Cool-down' };
 
 const FORMATS = ['all', 'fixed_rounds', 'chipper', 'ladder', 'amrap', 'emom', 'intervals', 'tabata', 'death_by'] as const;
 const DIFFICULTIES = ['all', 'beginner', 'intermediate', 'advanced', 'elite'] as const;
@@ -61,9 +66,10 @@ export default function LibraryScreen() {
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return workouts.filter((w) => {
+    const rows = workouts.filter((w) => {
       const kind = w.kind ?? 'benchmark';
       if (tab === 'benchmarks' && (kind !== 'benchmark' || w.source === 'custom')) return false;
+      if (tab === 'neck' && !NECK_IDS.has(w.id)) return false;
       if (tab === 'mine' && w.source !== 'custom') return false;
       if (tab === 'prep' && kind === 'benchmark') return false;
       if (q && !`${w.name} ${w.focus} ${w.description ?? ''}`.toLowerCase().includes(q)) return false;
@@ -76,6 +82,7 @@ export default function LibraryScreen() {
       if (onlyOwned && !parseJsonArray(w.equipmentJson).every((e) => e === 'bodyweight' || e === 'mat' || owned.includes(e))) return false;
       return true;
     });
+    return tab === 'neck' ? rows.sort((a, b) => (KIND_ORDER[a.kind ?? 'benchmark'] ?? 0) - (KIND_ORDER[b.kind ?? 'benchmark'] ?? 0)) : rows;
   }, [workouts, tab, query, format, difficulty, duration, onlyOwned, owned]);
 
   const programs = listPrograms();
@@ -131,6 +138,9 @@ export default function LibraryScreen() {
               </View>
             </View>
           )}
+          {tab === 'neck' && (
+            <Text style={styles.intro}>Strength, posture and mobility that keep load off the neck. Move in an easy range, and stop if anything feels sharp, numb or tingling.</Text>
+          )}
           <Text style={styles.count}>
             {filtered.length} workout{filtered.length === 1 ? '' : 's'}
           </Text>
@@ -156,7 +166,7 @@ export default function LibraryScreen() {
                   meta={`${difficultyLabel(w.difficulty)} · ${w.estimatedMinutesMin}–${w.estimatedMinutesMax} min`}
                   pb={stats[w.id]?.pb ?? null}
                   attempts={stats[w.id]?.attempts}
-                  tag={w.source === 'custom' ? 'Mine' : undefined}
+                  tag={w.source === 'custom' ? 'Mine' : tab === 'neck' ? KIND_TAG[w.kind ?? ''] : undefined}
                   onPress={() => router.push(`/workout/${w.id}`)}
                 />
               ))}
@@ -199,6 +209,7 @@ const useStyles = makeStyles(() => ({
   searchRow: { flexDirection: 'row', gap: spacing.sm },
   filters: { backgroundColor: colors.surface, borderRadius: radius.xl, borderWidth: 1, borderColor: colors.border, padding: spacing.md, gap: spacing.md },
   filterFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, flexWrap: 'wrap' },
+  intro: { ...typography.callout, color: colors.textSecondary, maxWidth: 620 },
   count: { ...typography.caption, color: colors.textMuted, marginTop: spacing.xs },
   programCard: { gap: spacing.md, padding: spacing.lg - 4 },
   programTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },

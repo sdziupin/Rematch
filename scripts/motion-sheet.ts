@@ -33,9 +33,9 @@ const rows = ids.map((id) => {
   const offset = centreOffset(motion);
   const cells = Array.from({ length: frames }, (_, i) => {
     const t = i / frames;
-    return `<div class="cell">${frameToSvg(frameAt(motion, t, offset), { size: 110 })}<span>t=${t.toFixed(2)}</span></div>`;
+    return `<div class="cell">${frameToSvg(frameAt(motion, t, offset), { size: 110, crop: motion.crop })}<span>t=${t.toFixed(2)}</span></div>`;
   }).join('');
-  const thumb = frameToSvg(frameAt(motion, motion.thumbT ?? 0.5, offset), { size: 110, color: '#F4A261', dim: '#8a5a33' });
+  const thumb = frameToSvg(frameAt(motion, motion.thumbT ?? 0.5, offset), { size: 110, crop: motion.crop, color: '#F4A261', dim: '#8a5a33' });
   return `<div class="row"><div class="name">${names.get(id) ?? id}<small>${id} · ${motion.view} · ${motion.durationMs}ms</small></div>${cells}<div class="cell">${thumb}<span>thumb</span></div></div>`;
 });
 

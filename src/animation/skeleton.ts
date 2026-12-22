@@ -8,6 +8,8 @@
  * for hanging/supported movements, the hands are pinned to `anchorY`.
  */
 
+import { buildFigure, type FigureBody } from './figure';
+
 export const VIEWBOX = 100;
 export const GROUND_Y = 92;
 
@@ -38,6 +40,8 @@ export interface Pose {
   anchorY?: number;
   torso: number;
   head?: number;
+  /** Front view: how far the head is turned, -1 (screen left) to 1 (screen right). Draws a face. */
+  look?: number;
   /**
    * Spine curve in degrees (bend between the lower and upper back). Positive rounds the back
    * (flexion: the middle of the spine moves toward torso+90°, the back of a right-facing figure),
@@ -211,6 +215,7 @@ export function interpolatePose(a: Pose, b: Pose, k: number): Pose {
     torso: lerpAngle(a.torso, b.torso, k),
     head: lerpAngle(a.head ?? a.torso, b.head ?? b.torso, k),
     spine: a.spine === undefined && b.spine === undefined ? undefined : lerp(a.spine ?? 0, b.spine ?? 0, k),
+    look: a.look === undefined && b.look === undefined ? undefined : lerp(a.look ?? 0, b.look ?? 0, k),
     armL: lerpLimb(a.armL, b.armL, k),
     armR: lerpLimb(a.armR, b.armR, k),
     legL: lerpLimb(a.legL, b.legL, k),
@@ -233,7 +238,9 @@ export type Prop =
   | { kind: 'dumbbell'; hands: 'L' | 'R' | 'both' }
   | { kind: 'kettlebell'; hands: 'both' | 'R' }
   | { kind: 'rope' }
-  | { kind: 'band'; hands: 'both' };
+  | { kind: 'band'; hands: 'both' }
+  /** A band fixed at (x, y), e.g. a door anchor, running to both hands. */
+  | { kind: 'anchored-band'; x: number; y: number };
 
 export interface Keyframe {
   /** Position in the cycle, 0–1. */
@@ -251,6 +258,8 @@ export interface Motion {
   props?: Prop[];
   /** Cycle position used for still thumbnails (default 0.5). */
   thumbT?: number;
+  /** Close-up for small movements (a head turn): the square of the view box to show. */
+  crop?: { x: number; y: number; size: number };
   /** Keep the authored x instead of re-centring the motion. */
   fixedX?: boolean;
 }
@@ -327,6 +336,8 @@ export interface Line {
 }
 
 export interface FigureFrame {
+  /** The filled figure drawn on screen; `lines` and `head` are its bones. */
+  figure: FigureBody;
   lines: Line[];
   head: { cx: number; cy: number; r: number };
   props: PropShape[];
@@ -427,6 +438,10 @@ function propShapes(motion: Motion, j: Joints, t: number, dx: number): PropShape
         }
         break;
       }
+      case 'anchored-band':
+        for (const w of [j.wristL, j.wristR]) out.push({ type: 'line', x1: p.x + dx, y1: p.y, x2: w.x, y2: w.y, width: 1.2 });
+        out.push({ type: 'circle', cx: p.x + dx, cy: p.y, r: 1.8 });
+        break;
       case 'band':
         out.push({ type: 'line', x1: j.wristL.x, y1: j.wristL.y, x2: j.wristR.x, y2: j.wristR.y, width: 1.4 });
         break;
@@ -462,6 +477,7 @@ export function frameAt(motion: Motion, t: number, offsetX = centreOffset(motion
     lines.push(seg(j.hipL, j.hipR, STROKE.limb, 1));
   }
   return {
+    figure: buildFigure(j, motion.view, pose.head ?? pose.torso, pose.look),
     lines: lines.sort((a, b) => a.layer - b.layer),
     head: { cx: j.head.x, cy: j.head.y, r: SEGMENT.headR },
     props: propShapes(motion, j, t, offsetX),
@@ -469,7 +485,7 @@ export function frameAt(motion: Motion, t: number, offsetX = centreOffset(motion
 }
 
 /** Standalone SVG markup for a frame (used by the motion contact-sheet script and tests). */
-export function frameToSvg(frame: FigureFrame, opts: { size?: number; color?: string; dim?: string; prop?: string; background?: string } = {}): string {
+export function frameToSvg(frame: FigureFrame, opts: { size?: number; color?: string; dim?: string; prop?: string; background?: string; crop?: Motion['crop'] } = {}): string {
   const size = opts.size ?? 120;
   const color = opts.color ?? '#4ECDC4';
   const dim = opts.dim ?? '#2E7F79';
@@ -477,7 +493,7 @@ export function frameToSvg(frame: FigureFrame, opts: { size?: number; color?: st
   const bg = opts.background ?? '#1C2230';
   const f = (n: number) => n.toFixed(2);
   const parts: string[] = [
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${VIEWBOX} ${VIEWBOX}">`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="${opts.crop ? `${opts.crop.x} ${opts.crop.y} ${opts.crop.size} ${opts.crop.size}` : `0 0 ${VIEWBOX} ${VIEWBOX}`}">`,
     `<rect width="100" height="100" rx="10" fill="${bg}"/>`,
     `<line x1="6" y1="${GROUND_Y}" x2="94" y2="${GROUND_Y}" stroke="${prop}" stroke-width="1" stroke-linecap="round" opacity="0.6"/>`,
   ];
@@ -487,10 +503,12 @@ export function frameToSvg(frame: FigureFrame, opts: { size?: number; color?: st
     if (p.type === 'circle') parts.push(`<circle cx="${f(p.cx)}" cy="${f(p.cy)}" r="${p.r}" fill="${prop}"/>`);
     if (p.type === 'path') parts.push(`<path d="${p.d}" stroke="${prop}" stroke-width="${p.width}" fill="none" stroke-linecap="round"/>`);
   }
-  for (const l of frame.lines) {
-    parts.push(`<line x1="${f(l.x1)}" y1="${f(l.y1)}" x2="${f(l.x2)}" y2="${f(l.y2)}" stroke="${l.layer === 0 ? dim : color}" stroke-width="${l.width}" stroke-linecap="round"/>`);
-  }
-  parts.push(`<circle cx="${f(frame.head.cx)}" cy="${f(frame.head.cy)}" r="${frame.head.r}" fill="${color}"/>`);
+  const { far, body, near, eyes, shadow } = frame.figure;
+  if (shadow.opacity > 0) parts.splice(3, 0, `<ellipse cx="${f(shadow.cx)}" cy="${GROUND_Y + 1.4}" rx="${f(shadow.rx)}" ry="1.8" fill="#000" opacity="${f(shadow.opacity * 0.4)}"/>`);
+  if (far) parts.push(`<path d="${far}" fill="${dim}"/>`);
+  parts.push(`<path d="${body}" fill="${color}"/>`);
+  parts.push(`<path d="${near}" fill="${color}" stroke="${bg}" stroke-width="1.6" stroke-linejoin="round"/>`, `<path d="${near}" fill="${color}"/>`);
+  for (const e of eyes) parts.push(`<circle cx="${f(e.cx)}" cy="${f(e.cy)}" r="0.85" fill="${bg}"/>`);
   parts.push('</svg>');
   return parts.join('');
 }

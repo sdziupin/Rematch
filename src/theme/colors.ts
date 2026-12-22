@@ -160,6 +160,14 @@ function toHex(r: number, g: number, b: number) {
   return `#${((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1)}`;
 }
 
+/** Solid blend of two hex colours: 0 gives `a`, 1 gives `b`. */
+export function mixHex(a: string, b: string, k: number): string {
+  const x = parseInt(a.slice(1, 7), 16);
+  const y = parseInt(b.slice(1, 7), 16);
+  const ch = (shift: number) => Math.round(((x >> shift) & 255) * (1 - k) + ((y >> shift) & 255) * k);
+  return toHex(ch(16), ch(8), ch(0));
+}
+
 /**
  * Keeps a workout's identity colour visible on the current ground: lifts colours that
  * would vanish on dark (e.g. slate #1E293B) and deepens ones that would wash out on
