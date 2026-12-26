@@ -2,7 +2,7 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { BodyMap } from '../../src/components/charts';
-import { ExerciseAnimation } from '../../src/components/ExerciseAnimation';
+import { ExerciseAnimation, useDrawnDemos } from '../../src/components/ExerciseAnimation';
 import { Chip, ChipRow, EmptyState, FilterButton, FilterGroup, Grid, Screen, ScreenHeader, SearchField } from '../../src/components/ui';
 import { EQUIPMENT, EQUIPMENT_LABELS, MUSCLE_LABELS, MUSCLES, type MuscleId } from '../../src/content/types';
 import { listExercises, parseJsonArray } from '../../src/db/repository';
@@ -11,7 +11,7 @@ import { titleCase } from '../../src/domain/utils';
 import { useLayout } from '../../src/hooks/useLayout';
 import { colors, fonts, radius, spacing, typography, makeStyles } from '../../src/theme';
 
-const CATEGORIES = ['all', 'push', 'pull', 'squat', 'lunge', 'hinge', 'core', 'cardio', 'conditioning', 'accessory', 'mobility', 'recovery'] as const;
+const CATEGORIES = ['all', 'push', 'pull', 'squat', 'lunge', 'hinge', 'core', 'combat', 'cardio', 'conditioning', 'accessory', 'mobility', 'recovery'] as const;
 
 export default function ExercisesScreen() {
   const styles = useStyles();
@@ -44,6 +44,8 @@ export default function ExercisesScreen() {
 
   const columns = contentWidth >= 1000 ? 5 : contentWidth >= 760 ? 4 : contentWidth >= 520 ? 3 : 2;
   const tileSize = Math.floor((contentWidth - (isWide ? 64 : 40) - (columns - 1) * 12) / columns);
+  const demoSize = Math.max(120, Math.min(tileSize, 200));
+  const drawn = useDrawnDemos(filtered.length);
   const activeFilters = (muscle ? 1 : 0) + (equipment ? 1 : 0);
 
   return (
@@ -90,7 +92,7 @@ export default function ExercisesScreen() {
         <EmptyState icon="search" title="No exercises match" body="Clear a filter to see more." />
       ) : (
         <Grid columns={columns}>
-          {filtered.map((e) => (
+          {filtered.map((e, i) => (
             <Pressable
               key={e.id}
               onPress={() => router.push(`/exercise/${e.id}`)}
@@ -100,8 +102,8 @@ export default function ExercisesScreen() {
               accessibilityLabel={`${e.name}, ${e.category}`}
               style={(s) => [styles.tile, (s as { hovered?: boolean }).hovered && styles.tileHover, s.pressed && { opacity: 0.8 }]}
             >
-              <View style={styles.tileArt}>
-                <ExerciseAnimation exerciseId={e.id} category={e.category} size={Math.max(120, Math.min(tileSize, 200))} playing={hovered === e.id} background={null} />
+              <View style={[styles.tileArt, { minHeight: demoSize + 8 }]}>
+                {i < drawn && <ExerciseAnimation exerciseId={e.id} category={e.category} size={demoSize} playing={hovered === e.id} background={null} />}
               </View>
               <View style={styles.tileText}>
                 <Text style={styles.tileName} numberOfLines={1}>

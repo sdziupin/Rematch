@@ -1,5 +1,5 @@
 import type { Motion, Prop } from '../skeleton';
-import { SEAT, STAND_Y, animate, jointsOf, key, loop, neckAt, solveBody, type Body, type Target } from '../poses';
+import { SEAT, STAND_Y, TORSO, animate, jointsOf, key, loop, neckAt, solveBody, type Body, type Target } from '../poses';
 import { CARDIO_SHAPES } from './cardio';
 import { LEG_SHAPES } from './legs';
 import { PLANK } from './push';
@@ -15,6 +15,9 @@ const handsAt = (x: number, y: number, torso: number, dx: number, dy: number) =>
   return { armL: { x: n.x + dx + 0.6, y: n.y + dy } as Target, armR: { x: n.x + dx, y: n.y + dy } as Target };
 };
 
+/** Arms locked out overhead, shoulders open to the viewer so the near arm doesn't cover the face. */
+const OVERHEAD = { armL: [177, 179] as [number, number], armR: [175, 177] as [number, number], twist: -26, head: 174 };
+
 /** Side-view squat body with the hands held relative to the neck. */
 const squatWith = (x: number, y: number, torso: number, head: number, dx: number, dy: number): Body => ({
   x,
@@ -27,7 +30,7 @@ const squatWith = (x: number, y: number, torso: number, head: number, dx: number
 });
 
 const gobletSquat = animate('side', 2400, [key(0, squatWith(50, STAND_Y, 180, 180, 6.5, 6)), key(0.5, squatWith(39, 76, 148, 166, 6.5, 6))], {
-  props: DB_ONE,
+  props: [{ kind: 'dumbbell', hands: 'R', upright: true }],
   thumbT: 0.5,
 });
 
@@ -39,7 +42,7 @@ const thruster = animate(
     key(0, squatWith(50, STAND_Y, 180, 180, 6, 1)),
     key(0.3, squatWith(40, 75, 150, 166, 6, 1)),
     key(0.55, { ...squatWith(49, STAND_Y + 1, 176, 178, 4, -12) }),
-    key(0.7, { ...standSide(50), armL: [177, 179], armR: [175, 177] }),
+    key(0.7, { ...standSide(50), ...OVERHEAD }),
     key(0.86, squatWith(50, STAND_Y, 180, 180, 6, 1)),
   ],
   { props: DB_BOTH, thumbT: 0.7 },
@@ -50,8 +53,8 @@ const press = animate(
   2200,
   [
     key(0, { ...standSide(50), ...handsAt(50, STAND_Y, 180, 5.5, 1) }),
-    key(0.42, { ...standSide(50), armL: [177, 179], armR: [175, 177] }),
-    key(0.56, { ...standSide(50), armL: [177, 179], armR: [175, 177] }),
+    key(0.42, { ...standSide(50), ...OVERHEAD }),
+    key(0.56, { ...standSide(50), ...OVERHEAD }),
   ],
   { props: DB_BOTH, thumbT: 0.42 },
 );
@@ -76,8 +79,8 @@ const snatch = animate(
     key(0, snatchBottom),
     key(0.17, { x: 50, torso: 176, head: 178, armL: [-20, 0], armR: [70, 86], legL: [2, 0], legR: [0, -2], footL: 40, footR: 40 }, 'in'),
     key(0.31, { x: 50, torso: 178, head: 178, armL: [-15, 5], armR: [142, 168], legL: [2, 0], legR: [0, -2], footL: 50, footR: 50 }, 'out'),
-    key(0.43, { x: 47, y: 63, torso: 172, head: 176, armL: [40, 60], armR: [176, 178], legL: ankle(52), legR: ankle(51) }),
-    key(0.58, { ...standSide(51), armL: [10, 20], armR: [177, 178] }),
+    key(0.43, { x: 47, y: 63, torso: 172, head: 176, armL: [40, 60], armR: [176, 178], twist: -26, legL: ankle(52), legR: ankle(51) }),
+    key(0.58, { ...standSide(51), armL: [10, 20], armR: [177, 178], twist: -26, head: 174 }),
     key(0.78, { ...standSide(51), armL: [10, 20], armR: [24, 168] }),
   ],
   { props: DB_ONE, thumbT: 0.43 },
@@ -139,7 +142,7 @@ const devilPress = animate(
     key(0.53, squatHands()),
     key(0.63, { x: 38, y: 68, torso: 122, head: 140, armL: [-24, -24], armR: [-26, -26], legL: ankle(48), legR: ankle(47) }),
     key(0.71, { x: 45, y: 61, torso: 165, head: 172, armL: [84, 96], armR: [80, 92], legL: ankle(48), legR: ankle(47) }, 'in'),
-    key(0.8, { ...standSide(47), armL: [177, 179], armR: [175, 177] }, 'out'),
+    key(0.8, { ...standSide(47), ...OVERHEAD }, 'out'),
     key(0.9, { ...standSide(47), armL: [60, 70], armR: [56, 66] }),
   ],
   { props: DB_BOTH, thumbT: 0.76 },
@@ -212,7 +215,7 @@ const kbDeadlift = animate(
   { props: KB, thumbT: 0.5 },
 );
 
-const HALO_NECK_Y = STAND_Y - 25;
+const HALO_NECK_Y = STAND_Y - TORSO;
 const halo = (hx: number, hy: number, bend: { L: 1 | -1; R: 1 | -1 }): Body => ({
   x: 50,
   y: STAND_Y,

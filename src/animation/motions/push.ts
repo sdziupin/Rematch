@@ -1,5 +1,6 @@
 import type { Motion } from '../skeleton';
-import { FLOOR, angleTo, animate, key, lineFrom, offset, onTop, reach, spanFrom, type Body, type Target } from '../poses';
+import { ARM, FLOOR, LEG, TORSO, angleTo, animate, key, lineFrom, offset, onTop, reach, spanFrom, type Body, type Target } from '../poses';
+import { SEGMENT } from '../skeleton';
 
 /** Planted hand on the floor. */
 const hand = (x: number, y = FLOOR): Target => ({ x, y });
@@ -51,7 +52,7 @@ const diamondPushUp: Motion = animate(
 // Knee push-up: the line pivots on the knees; shins raised behind.
 const KNEE = { x: 28, y: FLOOR };
 function kneePlank(angle: number, handX: number, head: number): Body {
-  const l = lineFrom(KNEE, angle, 16);
+  const l = lineFrom(KNEE, angle, SEGMENT.thigh);
   return {
     x: l.x,
     y: l.y,
@@ -66,7 +67,7 @@ function kneePlank(angle: number, handX: number, head: number): Body {
     footR: -155,
   };
 }
-const kneeTop = lineFrom(KNEE, 124, 16).neck;
+const kneeTop = lineFrom(KNEE, 124, SEGMENT.thigh).neck;
 const kneePushUp: Motion = animate('side', 1800, [key(0, kneePlank(124, kneeTop.x - 3, 118)), key(0.5, kneePlank(101, kneeTop.x - 3, 95))], {
   thumbT: 0.5,
 });
@@ -79,7 +80,7 @@ function wallLean(angle: number, head: number): Body {
   const handWall: Target = { x: WALL - 2.5, y: 41 };
   return { x: l.x, y: l.y, pivot: l.pivot, torso: l.torso, head, armL: { ...handWall, x: handWall.x - 0.5 }, armR: handWall, legL: [l.legAngle + 1, l.legAngle + 1], legR: [l.legAngle, l.legAngle] };
 }
-const wallPushUp: Motion = animate('side', 1800, [key(0, wallLean(165, 168)), key(0.5, wallLean(148, 158))], {
+const wallPushUp: Motion = animate('side', 1800, [key(0, wallLean(165, 168)), key(0.5, wallLean(152, 166))], {
   props: [{ kind: 'wall', x: WALL }],
   thumbT: 0.5,
 });
@@ -102,8 +103,8 @@ const declinePushUp: Motion = animate(
 const pikeAnkle = { x: 26, y: 86 };
 const pikeHand = { x: 70, y: FLOOR };
 function pikeTop(): Body {
-  const [toHip] = reach(pikeAnkle, pikeHand, 31, 48, 1);
-  const hip = offset(pikeAnkle, toHip, 31);
+  const [toHip] = reach(pikeAnkle, pikeHand, LEG, TORSO + ARM, 1);
+  const hip = offset(pikeAnkle, toHip, LEG);
   const torso = angleTo(hip, pikeHand);
   return { x: hip.x, y: hip.y, pivot: pikeAnkle, torso, head: torso - 8, armL: { ...pikeHand, x: pikeHand.x + 1 }, armR: pikeHand, legL: [toHip + 181, toHip + 181], legR: [toHip + 180, toHip + 180], footL: 40, footR: 40 };
 }
@@ -135,14 +136,14 @@ const hinduHand = { x: 76, y: FLOOR };
 const hinduAnkle = { x: 24, y: FLOOR };
 const hinduArms = { armL: { ...hinduHand, x: hinduHand.x + 1 }, armR: hinduHand };
 function downDog(head?: number): Body {
-  const [toHip] = reach(hinduAnkle, hinduHand, 31, 48, 1);
-  const hip = offset(hinduAnkle, toHip, 31);
+  const [toHip] = reach(hinduAnkle, hinduHand, LEG, TORSO + ARM, 1);
+  const hip = offset(hinduAnkle, toHip, LEG);
   const torso = angleTo(hip, hinduHand);
   const legs: [number, number] = [toHip + 180, toHip + 180];
   return { x: hip.x, y: hip.y, pivot: hinduAnkle, torso, head: head ?? torso, ...hinduArms, legL: [legs[0] + 1, legs[1] + 1], legR: legs, footL: 90, footR: 90 };
 }
 function hinduSpan(neck: { x: number; y: number }, bend: 1 | -1, extra: Partial<Body>): Body {
-  const s = spanFrom(hinduAnkle, neck, 31, bend);
+  const s = spanFrom(hinduAnkle, neck, LEG, bend);
   return { x: s.x, y: s.y, pivot: s.pivot, torso: s.torso, ...hinduArms, legL: [s.legAngle + 1, s.legAngle + 1], legR: [s.legAngle, s.legAngle], ...extra };
 }
 const dive = hinduSpan({ x: hinduHand.x - 5, y: 80.5 }, 1, { head: 84, spine: -8, footL: 40, footR: 40 });
@@ -154,7 +155,7 @@ const DIP_BENCH = { x: 18, width: 22, height: 18 };
 const dipEdge = DIP_BENCH.x + DIP_BENCH.width;
 const dipHands = { armL: { x: dipEdge - 1, y: onTop(DIP_BENCH.height) }, armR: { x: dipEdge - 0.5, y: onTop(DIP_BENCH.height) } };
 const dipBody = (neck: { x: number; y: number }, torso: number): Body => {
-  const hip = offset(neck, torso, -25);
+  const hip = offset(neck, torso, -TORSO);
   return { x: hip.x, y: hip.y, torso, head: torso + 4, ...dipHands, legL: { x: dipEdge + 25, y: FLOOR }, legR: { x: dipEdge + 24, y: FLOOR } };
 };
 const tricepDip = animate('side', 2000, [key(0, dipBody({ x: dipEdge + 6.5, y: 49.5 }, 175)), key(0.5, dipBody({ x: dipEdge + 5.5, y: 60.5 }, 176))], {

@@ -50,8 +50,8 @@ There's no leaderboard and no stranger to chase. Just you and the last version o
     <td><img src="./docs/screenshots/phone-program.png" alt="Program" /></td>
   </tr>
   <tr>
-    <td align="center"><sub><b>Workouts</b><br/>73 benchmarks, programs, your own</sub></td>
-    <td align="center"><sub><b>Exercises</b><br/>103 animated demos with cues</sub></td>
+    <td align="center"><sub><b>Workouts</b><br/>82 benchmarks, programs, your own</sub></td>
+    <td align="center"><sub><b>Exercises</b><br/>118 animated demos with cues</sub></td>
     <td align="center"><sub><b>Progress</b><br/>Totals, calendar, muscle map</sub></td>
     <td align="center"><sub><b>Programs</b><br/>Multi-week plans that re-test</sub></td>
   </tr>
@@ -77,9 +77,10 @@ On wide screens the tab bar becomes a sidebar and every screen gets a two-column
 | **Honest personal bests** | Kept separately for each workout version, size (full, ¾, ½, ¼) and scaling (RX, scaled, modified). Editing a workout creates a new version, so old results stay comparable. |
 | **Every format** | For time, chippers, ladders and pyramids, AMRAP, EMOM (and every 2 or 3 minutes), intervals, Tabata, Death by, time caps and prescribed rest. Timed holds and rests run their own clocks. |
 | **Scaling** | Swap any movement for its easier variant before or during a workout. The result is filed as scaled or modified automatically. |
-| **Exercise library** | 103 movements, each with an original animated demo, coaching cues, common mistakes, a muscle map and easier or harder progressions. |
+| **Exercise library** | 118 movements, each demonstrated by an original anime-style hero in your accent colour, with coaching cues, common mistakes, a muscle map and easier or harder progressions. |
 | **Programs** | Seven multi-week plans. Each opens and closes on the same benchmark, so the last session is a rematch against the person who started. |
 | **Neck collection** | Strength, posture and mobility sessions that keep load off the neck, in their own tab: KEEL, MAST and BEACON with easier versions, warm-up and cool-down. |
+| **Combat collection** | Strength built from fight moves, in its own tab: nine sessions from DOJO to KAIJU (horse stances, knuckle and explosive push-ups, uppercut squats, kicks, dumbbells and pull-ups), with a warm-up, a cool-down and the four-week FIGHT CAMP. |
 | **Workout of the day** | On featured days Today shows the whole session on one card. One button starts the next part, and each result hands over to the one after it. |
 | **Builder** | Make your own benchmarks in any format, ladders and pyramids included. They race, version and track bests like the built-in ones. |
 | **Make it yours** | Four themes (Automatic, Graphite, Midnight for OLED, Daylight) and six accents, applied instantly. Choose who the Rematch button races, turn the live movement demos off, set the extra-rest step. |
@@ -92,16 +93,16 @@ On wide screens the tab bar becomes a sidebar and every screen gets a two-column
 
 ## Content
 
-**73 original benchmarks** (TEMPEST, EMBER, RIPTIDE, AVALANCHE, SUMMIT, VORTEX, ONYX, FLINT, ECHO, CAIRN and more), **5 warm-ups**, **5 cool-downs** and **7 programs**.
+**82 original benchmarks** (TEMPEST, EMBER, RIPTIDE, AVALANCHE, SUMMIT, VORTEX, ONYX, FLINT, ECHO, CAIRN and more), **6 warm-ups**, **6 cool-downs** and **8 programs**.
 
 | Format | Benchmarks | Scored by |
 |---|---:|---|
-| For time | 35 | time |
+| For time | 41 | time |
 | Chipper | 6 | time |
-| Ladder and pyramid | 4 | time |
-| Intervals | 10 | total reps |
+| Ladder and pyramid | 5 | time |
+| Intervals | 11 | total reps |
 | AMRAP | 5 | rounds + reps |
-| EMOM, E2MOM, E3MOM | 6 | total reps |
+| EMOM, E2MOM, E3MOM | 7 | total reps |
 | Tabata (8 × 20 s on / 10 s off per movement) | 4 | total reps |
 | Death by (one more rep every minute until you miss one) | 3 | total reps |
 
@@ -116,6 +117,7 @@ Workouts are tagged by equipment (bodyweight, mat, pull-up bar, dumbbells, kettl
 | ASCENT | 4 weeks, 3 sessions a week (pull-up bar) |
 | GAUNTLET | 4 weeks, 4 sessions a week |
 | FURNACE | 3 weeks, 3 sessions a week (Tabata, Death by, pyramids) |
+| FIGHT CAMP | 4 weeks, 3 sessions a week (fight moves, no equipment) |
 
 ## Design
 
@@ -137,6 +139,7 @@ Graphite tokens:
 - **Type.** Inter Tight for names and numbers, Inter for everything else. All figures are tabular so clocks and splits never jitter.
 - **One accent.** Selected chips invert to white instead of turning green, which keeps the signal colour for actions and race state.
 - **No emoji.** Each workout gets its own colour and a monogram, so it looks the same on every platform.
+- **The hero.** Every demo is drawn in code, frame by frame: a bald, deadpan hero with ink contours, cel shading, a cape that follows the movement and a few manga effects. The suit takes your accent colour. No images or video.
 - **The mark.** A solid disc (you) just ahead of an outlined one (past you). `npm run generate:icons` renders it into every app and web icon.
 
 Tokens live in [`src/theme`](./src/theme). `colors` is a live palette: `makeStyles` sheets rebuild once per theme change, so switching theme or accent re-tints every screen without a reload. Every screen builds on the kit in [`src/components/ui.tsx`](./src/components/ui.tsx) and the motion primitives in [`src/components/motion.tsx`](./src/components/motion.tsx).
@@ -230,7 +233,7 @@ Secrets: `IOS_DIST_P12_BASE64`, `IOS_DIST_P12_PASSWORD` (Apple Distribution cert
 ### Checks
 
 ```bash
-npm test           # 417 tests: engine, race, scoring, stats, DB lifecycle, migrations, backup, content, animations, Health, widgets, reminders
+npm test           # 592 tests: engine, race, scoring, stats, DB lifecycle, migrations, backup, content, animations, Health, widgets, reminders
 npm run typecheck
 ```
 
@@ -241,7 +244,7 @@ npm run typecheck
 | `npm run screenshots` | Races TEMPEST twice in a fresh browser and captures every screen in `docs/screenshots/` (needs `serve:web` running). `--appearance light --accent aqua` shoots another look, `--phone-only` skips desktop |
 | `npm run generate:icons` | Renders the brand mark into the app, splash, adaptive and web icons |
 | `npm run generate:sounds` | Re-synthesises the cue sounds in `assets/sounds/` |
-| `npm run motion-sheet -- out.html --only burpee,pull-up` | Renders exercise animations as a contact sheet |
+| `npm run motion-sheet -- out.html --only burpee,pull-up` | Renders exercise animations as a contact sheet. `--accent aqua --appearance light` shows another look, `--thumbs` the small stills used in lists |
 
 Both Playwright scripts accept `CHROMIUM_PATH` to use an existing Chromium.
 
@@ -261,7 +264,7 @@ app/                 Expo Router screens
   workout/           Detail, live workout, recovery, result
   exercise/ program/ opponent/  builder.tsx  challenge.tsx  onboarding.tsx
 src/
-  animation/         Skeleton and pose solver, motions for every exercise
+  animation/         Skeleton and pose solver, the drawn hero (figure, cape, gear, effects), motions for every exercise
   components/        UI kit, charts, race UI, dialogs, wordmark
   content/           Exercises, workouts, programs (+ validation tests)
   db/                Schema, migrations, async driver, content sync

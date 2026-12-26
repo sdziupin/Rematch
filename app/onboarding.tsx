@@ -48,7 +48,7 @@ export default function Onboarding() {
           </Text>
         </View>
         <View style={styles.demo}>
-          <ExerciseAnimation exerciseId="burpee" size={isWide ? 200 : 168} color={colors.accent} background={null} />
+          <ExerciseAnimation exerciseId="burpee" size={isWide ? 200 : 168} background={null} />
         </View>
       </View>
 
@@ -96,7 +96,7 @@ const useStyles = makeStyles(() => ({
   heroWide: { flexDirection: 'row', alignItems: 'center' },
   headline: { ...typography.display, fontSize: 44, lineHeight: 48, color: colors.text, marginTop: spacing.xl },
   intro: { ...typography.body, fontSize: 16, lineHeight: 24, color: colors.textSecondary, marginTop: spacing.md },
-  demo: { alignSelf: 'center', borderRadius: 999, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, padding: spacing.md },
+  demo: { alignSelf: 'center', borderRadius: 999, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, padding: spacing.md, overflow: 'hidden' },
   setupTitle: { ...typography.overline, color: colors.textMuted, marginBottom: spacing.sm },
   section: { paddingVertical: spacing.md + 4, gap: spacing.sm + 4, borderBottomWidth: 1, borderBottomColor: colors.border },
   sectionLast: { borderBottomWidth: 0 },

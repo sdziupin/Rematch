@@ -39,22 +39,22 @@ const childPose = holdBody('side', childBody(0), childBody(1), { props: MAT, dur
 
 // Cobra: from prone, press the chest up with the hips on the floor.
 const COBRA_HIP = { x: 40, y: SEAT };
-const cobraHands = { armL: { x: 63.5, y: FLOOR } as Target, armR: { x: 63, y: FLOOR } as Target };
+const cobraHands = { armL: { x: 59.5, y: FLOOR } as Target, armR: { x: 59, y: FLOOR } as Target };
 const prone: Body = { ...COBRA_HIP, torso: 90, head: 96, ...cobraHands, legL: [-90, -90], legR: [-89, -89], footL: -88, footR: -88 };
-const cobra: Body = { ...COBRA_HIP, torso: 124, head: 150, spine: -38, ...cobraHands, legL: [-90, -90], legR: [-89, -89], footL: -88, footR: -88 };
+const cobra: Body = { ...COBRA_HIP, torso: 138, head: 160, spine: -46, ...cobraHands, legL: [-90, -90], legR: [-89, -89], footL: -88, footR: -88 };
 const cobraStretch = animate('side', 4400, [key(0, prone), key(0.38, cobra), key(0.68, cobra)], { props: MAT, thumbT: 0.5 });
 
-// Half-kneeling hip flexor stretch: near knee down, hips drift forward, arm reaches up.
+// Half-kneeling hip flexor stretch: far knee down, hips drift forward, the arm above it reaches up.
 const hipFlexor = (push: number): Body => ({
   x: 50 + push,
-  y: 74.5,
+  y: 73.5,
   torso: 180 - push * 1.2,
   head: 180 - push,
-  armL: { x: 64, y: 73 },
-  armR: [178 - push * 2, 184 - push * 2],
-  legL: ankle(67),
-  legR: [-20 - push * 3, -90],
-  footR: -90,
+  armL: [178 - push * 2, 184 - push * 2],
+  armR: { x: 63, y: 71 },
+  legR: ankle(67),
+  legL: [-20 - push * 3, -90],
+  footL: -90,
 });
 const hipFlexorStretch = holdBody('side', hipFlexor(0), hipFlexor(2), { props: MAT, durationMs: 4400 });
 
@@ -65,6 +65,7 @@ const wgsBody = (phase: 'down' | 'elbow' | 'reach'): Body => ({
   y: phase === 'elbow' ? 77.5 : 76,
   torso: phase === 'elbow' ? 99 : 106,
   head: phase === 'reach' ? 150 : phase === 'elbow' ? 96 : 104,
+  twist: phase === 'reach' ? -62 : phase === 'elbow' ? 14 : -12,
   armL: { x: 63.5, y: FLOOR },
   armR: phase === 'reach' ? [178, 180] : phase === 'elbow' ? [-22, 62] : { x: 62.5, y: FLOOR },
   legR: ankle(62),

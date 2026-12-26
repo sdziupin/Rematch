@@ -688,7 +688,7 @@ export default function ActiveWorkoutScreen() {
         </ProgressRing>
         {upcoming && (
           <View style={styles.upFirst}>
-            <ExerciseAnimation exerciseId={upcoming.scaledExerciseId} category={meta.get(upcoming.scaledExerciseId)?.category} size={84} color={colors.rest} playing={liveDemos} />
+            <ExerciseAnimation exerciseId={upcoming.scaledExerciseId} category={meta.get(upcoming.scaledExerciseId)?.category} size={84} playing={liveDemos} />
             <View style={styles.flex}>
               <Text style={styles.label}>Next</Text>
               <Text style={styles.upFirstName}>{meta.get(upcoming.scaledExerciseId)?.name ?? upcoming.scaledExerciseId}</Text>
@@ -728,7 +728,7 @@ export default function ActiveWorkoutScreen() {
           <>
             <ProgressRing progress={stepLeft / ((ex?.durationSec ?? 1) * 1000)} size={liveDemos ? animSize + 24 : animSize} stroke={4} glideMs={TICK_MS + 40}>
               {liveDemos ? (
-                <ExerciseAnimation exerciseId={ex!.scaledExerciseId} category={exMeta?.category} size={animSize - 48} background={null} color={colors.accent} playing={state.phase === 'active'} />
+                <ExerciseAnimation exerciseId={ex!.scaledExerciseId} category={exMeta?.category} size={animSize - 48} background={null} playing={state.phase === 'active'} />
               ) : (
                 <Text style={styles.ringNumber}>{formatCountdown(stepLeft)}</Text>
               )}
@@ -743,7 +743,7 @@ export default function ActiveWorkoutScreen() {
           ex &&
           liveDemos && (
             <Animated.View key={`fig-${stepKey}`} entering={fadeIn(80, 300)}>
-              <ExerciseAnimation exerciseId={ex.scaledExerciseId} category={exMeta?.category} size={animSize} playing={state.phase === 'active'} color={colors.accent} background={null} style={styles.figure} />
+              <ExerciseAnimation exerciseId={ex.scaledExerciseId} category={exMeta?.category} size={animSize} playing={state.phase === 'active'} background={null} style={styles.figure} />
             </Animated.View>
           )
         )}

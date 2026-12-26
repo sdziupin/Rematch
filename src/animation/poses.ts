@@ -11,6 +11,7 @@ import {
   type Keyframe,
   type Limb,
   type Motion,
+  type Near,
   type Point,
   type Pose,
   type Prop,
@@ -78,8 +79,12 @@ export function hold(view: View, p: Pose, sway: Partial<Pose> = {}, props?: Prop
 export const FLOOR = GROUND_Y - STROKE.limb / 2;
 /** y of the hip (or shoulders) resting on the floor. */
 export const SEAT = GROUND_Y - STROKE.torso / 2;
+/** Hip to ankle with a straight leg, and hip to shoulder. */
+export const LEG = SEGMENT.thigh + SEGMENT.shin;
+export const TORSO = SEGMENT.torso;
+export const ARM = SEGMENT.upperArm + SEGMENT.forearm;
 /** Hip height when standing tall on flat feet. */
-export const STAND_Y = FLOOR - SEGMENT.thigh - SEGMENT.shin;
+export const STAND_Y = FLOOR - LEG;
 /** y of a hand/foot resting on top of a bench or box of the given height. */
 export const onTop = (height: number) => GROUND_Y - height - STROKE.limb / 2;
 
@@ -110,7 +115,12 @@ export interface Body {
   head?: number;
   /** Front view: head turn, -1 to 1 (see Pose.look). */
   look?: number;
+  /** Side view: shoulder and hip rotation (see Pose.twist). */
+  twist?: number;
+  hipTwist?: number;
   spine?: number;
+  /** Front view: foreshortened upper arms and thighs (see Near). */
+  near?: Near;
   armL: LimbSpec;
   armR: LimbSpec;
   legL: LimbSpec;
@@ -153,9 +163,9 @@ export function reach(root: Point, target: Point, l1: number, l2: number, bend: 
 type Kind = 'arm' | 'leg';
 type Side = 'L' | 'R';
 
-function solveLimb(spec: LimbSpec, root: Point, kind: Kind, side: Side, view: View): Limb {
+function solveLimb(spec: LimbSpec, root: Point, kind: Kind, side: Side, view: View, near = 1): Limb {
   if (!isTarget(spec)) return spec;
-  const l1 = kind === 'arm' ? SEGMENT.upperArm : SEGMENT.thigh;
+  const l1 = (kind === 'arm' ? SEGMENT.upperArm : SEGMENT.thigh) * near;
   const l2 = kind === 'arm' ? SEGMENT.forearm : SEGMENT.shin;
   let end: Point = spec;
   if (kind === 'leg' && spec.foot !== undefined && view === 'side') end = along(spec, spec.foot, -SEGMENT.foot);
@@ -190,14 +200,17 @@ function anglesOf(view: View, b: Body, y: number): Pose {
   const p: Pose = {
     x: b.x,
     torso: b.torso,
-    armL: solveLimb(b.armL, sL, 'arm', 'L', view),
-    armR: solveLimb(b.armR, sR, 'arm', 'R', view),
-    legL: solveLimb(b.legL, hL, 'leg', 'L', view),
-    legR: solveLimb(b.legR, hR, 'leg', 'R', view),
+    armL: solveLimb(b.armL, sL, 'arm', 'L', view, b.near?.armL),
+    armR: solveLimb(b.armR, sR, 'arm', 'R', view, b.near?.armR),
+    legL: solveLimb(b.legL, hL, 'leg', 'L', view, b.near?.legL),
+    legR: solveLimb(b.legR, hR, 'leg', 'R', view, b.near?.legR),
   };
   if (b.head !== undefined) p.head = b.head;
   if (b.look !== undefined) p.look = b.look;
+  if (b.twist !== undefined) p.twist = b.twist;
+  if (b.hipTwist !== undefined) p.hipTwist = b.hipTwist;
   if (b.spine) p.spine = b.spine;
+  if (b.near) p.near = b.near;
   const fL = footOf(b.legL, b.footL, view);
   const fR = footOf(b.legR, b.footR, view);
   if (fL !== undefined) p.footL = fL;
@@ -283,7 +296,10 @@ function blendResolved(view: View, ra: Resolved, rb: Resolved, k: number): Pose 
     torso: base.torso,
     head: base.head,
     look: base.look,
+    twist: base.twist,
+    hipTwist: base.hipTwist,
     spine: base.spine,
+    near: base.near,
     armL: mixLimb(a.armL, b.armL, k, base.armL),
     armR: mixLimb(a.armR, b.armR, k, base.armR),
     legL,
@@ -310,11 +326,7 @@ export interface BodyKey {
 
 export const key = (t: number, body: Body, ease?: Ease): BodyKey => ({ t, body, ease });
 
-export interface MotionExtra {
-  props?: Prop[];
-  thumbT?: number;
-  fixedX?: boolean;
-  crop?: Motion['crop'];
+export interface MotionExtra extends Pick<Motion, 'props' | 'thumbT' | 'fixedX' | 'crop' | 'mood' | 'grit' | 'hands' | 'fx'> {
   /** Sub-keyframes per full cycle used to keep IK contacts planted (default 32). */
   density?: number;
 }
@@ -347,13 +359,12 @@ export function animate(view: View, durationMs: number, keys: BodyKey[], extra: 
   };
   // Keyframes are solved on first use, so importing the motion table stays cheap at app start.
   let cache: Keyframe[] | undefined;
+  const { density: _density, ...shown } = extra;
   return {
     view,
     durationMs,
-    props: extra.props,
+    ...shown,
     thumbT: extra.thumbT ?? 0.5,
-    fixedX: extra.fixedX,
-    crop: extra.crop,
     get keyframes() {
       return (cache ??= build());
     },
@@ -423,6 +434,7 @@ export function mirrorBody(b: Body): Body {
     head: b.head === undefined ? undefined : norm(360 - b.head),
     look: b.look === undefined ? undefined : -b.look,
     spine: b.spine === undefined ? undefined : -b.spine,
+    near: b.near && { armL: b.near.armR, armR: b.near.armL, legL: b.near.legR, legR: b.near.legL },
     armL: flipLimb(b.armR),
     armR: flipLimb(b.armL),
     legL: flipLimb(b.legR),
@@ -436,20 +448,20 @@ export function mirrorBody(b: Body): Body {
  * A straight-legged body hinged at the hip, from a planted ankle (or knee, with `lower` = thigh)
  * up to the neck. The hip is found with IK (bend +1 piks the hips up when the span is short).
  */
-export function spanFrom(root: Point, neck: Point, lower: number = SEGMENT.thigh + SEGMENT.shin, bend: 1 | -1 = 1) {
+export function spanFrom(root: Point, neck: Point, lower: number = LEG, bend: 1 | -1 = 1) {
   const [toHip, torso] = reach(root, neck, lower, SEGMENT.torso, bend);
   const hip = along(root, toHip, lower);
   return { x: hip.x, y: hip.y, torso, legAngle: norm(toHip + 180), pivot: root };
 }
 
 /** A straight-legged hip placed at `angle` from a planted ankle (with the ankle as pivot). */
-export function hipFrom(ankle: Point, angle: number, lower: number = SEGMENT.thigh + SEGMENT.shin) {
+export function hipFrom(ankle: Point, angle: number, lower: number = LEG) {
   const hip = along(ankle, angle, lower);
   return { x: hip.x, y: hip.y, legAngle: norm(angle + 180), pivot: ankle };
 }
 
 /** A straight line from the ankle at `angle` (plank-like); returns hip, torso and leg angle. */
-export function lineFrom(ankle: Point, angle: number, lower: number = SEGMENT.thigh + SEGMENT.shin) {
+export function lineFrom(ankle: Point, angle: number, lower: number = LEG) {
   const hip = along(ankle, angle, lower);
   return { x: hip.x, y: hip.y, torso: norm(angle), legAngle: norm(angle + 180), neck: along(hip, angle, SEGMENT.torso), pivot: ankle };
 }

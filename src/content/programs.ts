@@ -262,4 +262,41 @@ export const PROGRAM_SEEDS: ProgramSeed[] = [
       ],
     ]),
   },
+  {
+    id: 'p-fight-camp',
+    slug: 'fight-camp',
+    name: 'FIGHT CAMP',
+    symbol: '拳',
+    identityColor: '#F97316',
+    tagline: 'Four weeks from the first class to one hundred of everything.',
+    description:
+      'Three bodyweight sessions a week built from fight moves. Week 1 sets your marks in DOJO and half a HUNDRED, weeks 2 and 3 build legs, fists and power, and week 4 rematches DOJO before the full HUNDRED. Start with BOW IN, finish with BOW OUT.',
+    level: 'intermediate',
+    goal: 'strength_endurance',
+    weeks: 4,
+    daysPerWeek: 3,
+    equipment: [],
+    sessions: schedule([
+      [
+        { workoutId: 'w-dojo', partialKey: 'full', note: 'Baseline. Slow kicks, quiet feet, and note your time.' },
+        { workoutId: 'w-tiger', partialKey: 'half', note: 'Three rounds. Learn the knuckle position on a soft mat before you count reps.' },
+        { workoutId: 'w-hundred', partialKey: 'half', note: 'Fifty of everything. Find a pace you could hold for ten rounds.' },
+      ],
+      [
+        { workoutId: 'w-ronin', partialKey: 'half', note: 'Three rounds for the legs. Stay low in the horse stance.' },
+        { workoutId: 'w-spar', partialKey: 'full', note: 'Twelve bouts. Same rep count on the last trip as on the first.' },
+        { workoutId: 'w-hundred', partialKey: 'three_quarter', note: 'Eight rounds: eighty of everything.' },
+      ],
+      [
+        { workoutId: 'w-shogun', partialKey: 'full', note: 'The full pyramid. Save something for the way down.' },
+        { workoutId: 'w-tiger', partialKey: 'full', note: 'All five rounds. Leave one clean push-up in the tank each time.' },
+        { workoutId: 'w-katana', partialKey: 'three_quarter', note: 'Six windows, every rep fast. Rest is part of the work.' },
+      ],
+      [
+        { workoutId: 'w-dojo', partialKey: 'full', note: 'Rematch week 1. Same class, different student.' },
+        { workoutId: 'w-ronin', partialKey: 'full', note: 'The full five rounds. Then rest: the big one is next.' },
+        { workoutId: 'w-hundred', partialKey: 'full', note: 'One hundred of everything. This is what the camp was for.' },
+      ],
+    ]),
+  },
 ];

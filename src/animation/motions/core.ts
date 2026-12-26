@@ -1,4 +1,4 @@
-import type { Motion, Prop } from '../skeleton';
+import { SEGMENT, type Motion, type Prop } from '../skeleton';
 import { FLOOR, SEAT, animate, armRel, holdBody, key, lineFrom, loop, type Body, type Target } from '../poses';
 import { PLANK } from './push';
 
@@ -128,7 +128,7 @@ const supermanHold = holdBody('side', superman(0), superman(3), { props: MAT });
 
 // --- Quadruped ------------------------------------------------------------------
 
-const QUAD_HIP = { x: 40, y: FLOOR - 16 };
+const QUAD_HIP = { x: 40, y: FLOOR - SEGMENT.thigh };
 const quad = (extra: Partial<Body> = {}): Body => ({
   x: QUAD_HIP.x,
   y: QUAD_HIP.y,
@@ -275,12 +275,14 @@ const reversePlankBody = (angle: number, head: number): Body => {
 const reversePlank = holdBody('side', reversePlankBody(-114.3, -140), reversePlankBody(-112.5, -136), { props: MAT });
 
 // Russian twist (side view): seated V with feet up; clasped hands sweep from hip to hip.
-const twist = (hands: { x: number; y: number }, torso: number, head: number): Body => ({
+const twist = (hands: { x: number; y: number }, turned: number, head: number): Body => ({
   x: 50,
   y: SEAT,
-  torso,
+  torso: -142,
   head,
   spine: 12,
+  twist: turned,
+  hipTwist: -8,
   armL: { x: hands.x + 0.8, y: hands.y },
   armR: hands,
   legL: [131, 76],
@@ -292,10 +294,10 @@ const russianTwist = animate(
   'side',
   2000,
   [
-    key(0, twist({ x: 51, y: 84.5 }, -136, -120)),
-    key(0.25, twist({ x: 44, y: 70 }, -142, -150)),
-    key(0.5, twist({ x: 41, y: 84 }, -146, -165)),
-    key(0.75, twist({ x: 44, y: 70 }, -142, -150)),
+    key(0, twist({ x: 45, y: 84 }, -58, -146)),
+    key(0.25, twist({ x: 51, y: 72 }, -8, -154)),
+    key(0.5, twist({ x: 53, y: 82 }, 52, -158)),
+    key(0.75, twist({ x: 51, y: 72 }, -8, -154)),
   ],
   { props: MAT, thumbT: 0 },
 );
