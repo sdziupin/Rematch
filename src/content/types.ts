@@ -103,7 +103,8 @@ export interface ExerciseSeed {
   visualAsset: string;
 }
 
-export type WorkoutKind = 'benchmark' | 'warmup' | 'cooldown';
+/** Only benchmarks are raced; the rest are warm-ups, cool-downs and slow mobility flows. */
+export type WorkoutKind = 'benchmark' | 'warmup' | 'cooldown' | 'flow';
 
 /** Themed groups of workouts with their own tab in the library. */
 export type WorkoutCollection = 'neck' | 'combat';
@@ -124,13 +125,16 @@ export interface WorkoutSeed {
   structure: WorkoutStructure;
   /** One sentence shown on the workout page. */
   description?: string;
-  /** Defaults to 'benchmark'. Warm-ups and cool-downs are not raced. */
+  /** Defaults to 'benchmark'. Everything else is not raced. */
   kind?: WorkoutKind;
   /** Themed group this workout belongs to, on top of its kind. */
   collection?: WorkoutCollection;
   /** Short coaching notes shown under the description (form and safety), one line each. */
   notes?: string[];
 }
+
+/** A workout as written down; its length is computed. */
+export type WorkoutDraft = Omit<WorkoutSeed, 'estimatedMinutesMin' | 'estimatedMinutesMax'>;
 
 export interface ProgramSession {
   week: number;

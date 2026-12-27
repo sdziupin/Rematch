@@ -1,10 +1,12 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Button } from '../../src/components/Button';
 import { Icon } from '../../src/components/Icon';
-import { WorkoutTile } from '../../src/components/WorkoutCard';
-import { Card, Chip, ChipRow, EmptyState, FilterButton, FilterGroup, Grid, Pill, Screen, ScreenHeader, SearchField, Segmented, WorkoutMark } from '../../src/components/ui';
+import { MonsterLineup, WorkoutTile } from '../../src/components/WorkoutCard';
+import { Card, Chip, ChipRow, EmptyState, FilterButton, FilterGroup, Grid, ListScreen, Pill, ScreenHeader, SearchField, Segmented, type ListSection } from '../../src/components/ui';
+import { monsterCard } from '../../src/content/monsters';
+import { insideOf } from '../../src/content/moves';
 import { WORKOUT_SEEDS } from '../../src/content/seed';
 import type { ProgramSeed, WorkoutCollection } from '../../src/content/types';
 import { getProfile, listWorkouts, parseJsonArray, profileEquipment } from '../../src/db/repository';
@@ -13,18 +15,18 @@ import type { WorkoutStructure } from '../../src/domain/types';
 import { formatLabel } from '../../src/engine/workoutEngine';
 import { useLayout } from '../../src/hooks/useLayout';
 import { getActiveEnrollment, listPrograms } from '../../src/services/programService';
-import { difficultyLabel, focusLabel } from '../../src/services/recommendationService';
-import { getWorkoutStatsMap } from '../../src/services/sessionService';
+import { difficultyLabel } from '../../src/services/recommendationService';
+import { getBeaten, getWorkoutStatsMap, type Beaten } from '../../src/services/sessionService';
 import { useSettings } from '../../src/store/settingsStore';
-import { colors, radius, spacing, typography, makeStyles } from '../../src/theme';
+import { colors, makeStyles, radius, spacing, typography } from '../../src/theme';
 
-const TABS = ['benchmarks', 'neck', 'combat', 'programs', 'mine', 'prep'] as const;
+const TABS = ['benchmarks', 'neck', 'combat', 'prep', 'programs', 'mine'] as const;
 type Tab = (typeof TABS)[number];
-const TAB_LABEL: Record<Tab, string> = { benchmarks: 'All', neck: 'Neck', combat: 'Combat', programs: 'Programs', mine: 'Mine', prep: 'Warm-ups' };
+const TAB_LABEL: Record<Tab, string> = { benchmarks: 'All', neck: 'Neck', combat: 'Combat', prep: 'Mobility', programs: 'Programs', mine: 'Mine' };
 
 const collectionIds = (collection: WorkoutCollection) => WORKOUT_SEEDS.filter((w) => w.collection === collection).map((w) => w.id);
 /** Tabs that show one themed collection with its own warm-ups and cool-downs. */
-const COLLECTIONS: Record<WorkoutCollection, { ids: string[]; intro: string; /** A path to climb: listed in its written order, not by name. */ path?: boolean }> = {
+const COLLECTIONS: Record<WorkoutCollection, { ids: string[]; intro: string; /** A path to climb: listed in its written order. */ path?: boolean }> = {
   neck: {
     ids: collectionIds('neck'),
     intro: 'Strength, posture and mobility that keep load off the neck. Move in an easy range, and stop if anything feels sharp, numb or tingling.',
@@ -35,13 +37,35 @@ const COLLECTIONS: Record<WorkoutCollection, { ids: string[]; intro: string; /**
     intro: 'Strength built from fight moves: horse stances, knuckle push-ups, uppercut squats and kicks. Start at DOJO and climb to KAIJU. Punches and sit-ups do load the neck, so on a sore day pick the Neck tab instead.',
   },
 };
-/** Order of a collection tab: main workouts, then warm-ups, then cool-downs. */
-const KIND_ORDER: Record<string, number> = { benchmark: 0, warmup: 1, cooldown: 2 };
-const KIND_TAG: Record<string, string> = { warmup: 'Warm-up', cooldown: 'Cool-down' };
+
+/** How a list is cut into sections: by level for the big one, by what a workout is for in the others. */
+const LEVELS = [
+  { key: 'beginner', title: 'Beginner', line: 'Small monsters. They still bite.' },
+  { key: 'intermediate', title: 'Intermediate', line: 'They have a gym membership.' },
+  { key: 'advanced', title: 'Advanced', line: 'Bring water and a plan.' },
+  { key: 'elite', title: 'Elite', line: 'Nobody asked you to do this.' },
+] as const;
+const KINDS = [
+  { key: 'benchmark', title: 'Workouts', line: undefined },
+  { key: 'flow', title: 'Slow flows', line: 'A whole easy session on its own.' },
+  { key: 'warmup', title: 'Warm-ups', line: 'Wake them up first.' },
+  { key: 'cooldown', title: 'Cool-downs', line: 'Then put them to sleep.' },
+] as const;
 
 const FORMATS = ['all', 'fixed_rounds', 'chipper', 'ladder', 'amrap', 'emom', 'intervals', 'tabata', 'death_by'] as const;
 const DIFFICULTIES = ['all', 'beginner', 'intermediate', 'advanced', 'elite'] as const;
 const DURATIONS = ['any', '≤10', '10–20', '20+'] as const;
+
+const needsNothing = (w: WorkoutRow) => parseJsonArray(w.equipmentJson).every((e) => e === 'bodyweight' || e === 'mat');
+const middle = (w: WorkoutRow) => (w.estimatedMinutesMin + w.estimatedMinutesMax) / 2;
+
+/** One tap for the questions people actually ask. */
+const QUICK = [
+  { key: 'neck', label: 'Easy on the neck', fits: (w: WorkoutRow) => insideOf(w.id)?.loadsNeck === false },
+  { key: 'short', label: 'Up to 10 min', fits: (w: WorkoutRow) => middle(w) <= 10 },
+  { key: 'bare', label: 'No equipment', fits: needsNothing },
+] as const;
+type QuickKey = (typeof QUICK)[number]['key'] | 'new';
 
 export default function LibraryScreen() {
   const styles = useStyles();
@@ -49,12 +73,15 @@ export default function LibraryScreen() {
   const params = useLocalSearchParams<{ tab?: string }>();
   const { columns, isWide } = useLayout();
   const revision = useSettings((s) => s.revision);
+  const neckFriendly = useSettings((s) => s.neckFriendly);
   const [tab, setTab] = useState<Tab>((TABS as readonly string[]).includes(params.tab ?? '') ? (params.tab as Tab) : 'benchmarks');
   const [workouts, setWorkouts] = useState<WorkoutRow[]>([]);
   const [stats, setStats] = useState<Awaited<ReturnType<typeof getWorkoutStatsMap>>>({});
+  const [beaten, setBeaten] = useState<Map<string, Beaten>>(new Map());
   const [owned, setOwned] = useState<string[]>(['bodyweight']);
   const [activeProgramId, setActiveProgramId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  const [quick, setQuick] = useState<QuickKey[]>([]);
   const [format, setFormat] = useState<(typeof FORMATS)[number]>('all');
   const [difficulty, setDifficulty] = useState<(typeof DIFFICULTIES)[number]>('all');
   const [duration, setDuration] = useState<(typeof DURATIONS)[number]>('any');
@@ -64,9 +91,10 @@ export default function LibraryScreen() {
   useFocusEffect(
     useCallback(() => {
       (async () => {
-        const [rows, s, profile, enrollment] = await Promise.all([listWorkouts(), getWorkoutStatsMap(), getProfile(), getActiveEnrollment()]);
+        const [rows, s, b, profile, enrollment] = await Promise.all([listWorkouts(), getWorkoutStatsMap(), getBeaten(), getProfile(), getActiveEnrollment()]);
         setWorkouts(rows);
         setStats(s);
+        setBeaten(b);
         setOwned(profileEquipment(profile));
         setActiveProgramId(enrollment?.programId ?? null);
       })();
@@ -80,27 +108,36 @@ export default function LibraryScreen() {
   const collection = tab === 'neck' || tab === 'combat' ? COLLECTIONS[tab] : null;
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const rows = workouts.filter((w) => {
+    // Your own workouts have no quick chips, so the ones picked elsewhere do not hide them.
+    const chips: readonly QuickKey[] = tab === 'mine' ? [] : quick;
+    return workouts.filter((w) => {
       const kind = w.kind ?? 'benchmark';
       if (tab === 'benchmarks' && (kind !== 'benchmark' || w.source === 'custom')) return false;
       if (collection && !collection.ids.includes(w.id)) return false;
       if (tab === 'mine' && w.source !== 'custom') return false;
       if (tab === 'prep' && kind === 'benchmark') return false;
-      if (q && !`${w.name} ${w.focus} ${w.description ?? ''}`.toLowerCase().includes(q)) return false;
+      // Movements and monsters are searchable too: "wall sit", "walrus".
+      if (q && !`${w.name} ${w.focus} ${w.description ?? ''} ${insideOf(w.id)?.moves ?? ''} ${monsterCard(w.id).species}`.toLowerCase().includes(q)) return false;
+      if (chips.includes('new') && beaten.has(w.id)) return false;
+      if (!QUICK.every((f) => !chips.includes(f.key) || f.fits(w))) return false;
       if (format !== 'all' && w.format !== format) return false;
       if (difficulty !== 'all' && w.difficulty !== difficulty) return false;
-      const mid = (w.estimatedMinutesMin + w.estimatedMinutesMax) / 2;
-      if (duration === '≤10' && mid > 10) return false;
-      if (duration === '10–20' && (mid < 10 || mid > 20)) return false;
-      if (duration === '20+' && mid < 20) return false;
-      if (onlyOwned && !parseJsonArray(w.equipmentJson).every((e) => e === 'bodyweight' || e === 'mat' || owned.includes(e))) return false;
-      return true;
+      if (duration === '≤10' && middle(w) > 10) return false;
+      if (duration === '10–20' && (middle(w) < 10 || middle(w) > 20)) return false;
+      if (duration === '20+' && middle(w) < 20) return false;
+      return !onlyOwned || parseJsonArray(w.equipmentJson).every((e) => e === 'bodyweight' || e === 'mat' || owned.includes(e));
     });
-    if (!collection) return rows;
-    const kind = (w: WorkoutRow) => KIND_ORDER[w.kind ?? 'benchmark'] ?? 0;
-    const place = (w: WorkoutRow) => (collection.path ? collection.ids.indexOf(w.id) : 0);
-    return rows.sort((a, b) => kind(a) - kind(b) || place(a) - place(b));
-  }, [workouts, tab, collection, query, format, difficulty, duration, onlyOwned, owned]);
+  }, [workouts, beaten, tab, collection, query, quick, format, difficulty, duration, onlyOwned, owned]);
+
+  const sections = useMemo((): ListSection<WorkoutRow>[] => {
+    if (tab === 'programs') return [];
+    const byLength = (a: WorkoutRow, b: WorkoutRow) => middle(a) - middle(b) || a.name.localeCompare(b.name);
+    const byPath = (a: WorkoutRow, b: WorkoutRow) => collection!.ids.indexOf(a.id) - collection!.ids.indexOf(b.id);
+    const cuts = tab === 'benchmarks' ? LEVELS.map((l) => ({ ...l, of: (w: WorkoutRow) => w.difficulty === l.key })) : KINDS.map((k) => ({ ...k, of: (w: WorkoutRow) => (w.kind ?? 'benchmark') === k.key }));
+    return cuts
+      .map((c) => ({ key: c.key, title: tab === 'mine' ? undefined : c.title, line: c.line, data: filtered.filter(c.of).sort(collection?.path ? byPath : byLength) }))
+      .filter((c) => c.data.length > 0);
+  }, [filtered, tab, collection]);
 
   const programs = listPrograms();
   const activeFilters = (format !== 'all' ? 1 : 0) + (difficulty !== 'all' ? 1 : 0) + (duration !== 'any' ? 1 : 0) + (onlyOwned ? 1 : 0);
@@ -110,15 +147,23 @@ export default function LibraryScreen() {
     setDuration('any');
     setOnlyOwned(false);
   };
+  const toggleQuick = (key: QuickKey) => setQuick((q) => (q.includes(key) ? q.filter((k) => k !== key) : [...q, key]));
+  const beatenHere = filtered.filter((w) => beaten.has(w.id)).length;
+  const noneBuilt = tab === 'mine' && !workouts.some((w) => w.source === 'custom');
+  const onTab = (next: Tab) => {
+    setTab(next);
+    // Keeps the link honest: coming back to a tab by its link works a second time too.
+    router.setParams({ tab: next });
+  };
 
-  return (
-    <Screen>
+  const header = (
+    <View>
       <ScreenHeader
         title="Workouts"
-        subtitle="Original benchmarks, multi-week programs and your own creations."
+        subtitle="Every monster has a weak spot."
         right={isWide ? <Button title="Build your own" icon="plus" variant="secondary" size="sm" onPress={() => router.push('/builder')} /> : undefined}
       />
-      <Segmented options={TABS.map((t) => ({ key: t, label: TAB_LABEL[t] }))} value={tab} onChange={setTab} scroll={!isWide} />
+      <Segmented options={TABS.map((t) => ({ key: t, label: TAB_LABEL[t] }))} value={tab} onChange={onTab} scroll={!isWide} />
 
       {tab === 'programs' ? (
         <View style={styles.section}>
@@ -134,6 +179,14 @@ export default function LibraryScreen() {
             <SearchField value={query} onChange={setQuery} label="Search workouts" />
             <FilterButton open={showFilters} count={activeFilters} onPress={() => setShowFilters((v) => !v)} />
           </View>
+          {tab !== 'mine' ? (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.quick} style={styles.quickRow} keyboardShouldPersistTaps="handled">
+              {QUICK.map((f) => (
+                <Chip key={f.key} label={f.label} selected={quick.includes(f.key)} onPress={() => toggleQuick(f.key)} />
+              ))}
+              <Chip label="Not beaten yet" selected={quick.includes('new')} onPress={() => toggleQuick('new')} />
+            </ScrollView>
+          ) : null}
           {showFilters && (
             <View style={styles.filters}>
               {tab !== 'prep' && (
@@ -156,43 +209,44 @@ export default function LibraryScreen() {
             </View>
           )}
           {collection && <Text style={styles.intro}>{collection.intro}</Text>}
-          <Text style={styles.count}>
-            {filtered.length} workout{filtered.length === 1 ? '' : 's'}
-          </Text>
-          {filtered.length === 0 ? (
-            tab === 'mine' ? (
-              <EmptyState
-                icon="edit"
-                title="Build your own benchmark"
-                body="Pick movements, set the format, and race every attempt like any other workout."
-                action={<Button title="Create a workout" icon="plus" onPress={() => router.push('/builder')} />}
-              />
-            ) : (
-              <EmptyState icon="search" title="Nothing matches" body="Try a different length, level or format." />
-            )
+          {filtered.length > 0 ? (
+            <Text style={styles.count}>
+              {filtered.length} workout{filtered.length === 1 ? '' : 's'}
+              {beatenHere > 0 ? ` · ${beatenHere} beaten` : ''}
+            </Text>
+          ) : workouts.length === 0 ? null : noneBuilt ? (
+            <EmptyState
+              icon="edit"
+              title="Build your own monster"
+              body="Pick movements, set the format, and race every attempt like any other workout."
+              action={<Button title="Create a workout" icon="plus" onPress={() => router.push('/builder')} />}
+            />
           ) : (
-            <Grid columns={columns}>
-              {filtered.map((w) => (
-                <WorkoutTile
-                  key={w.id}
-                  name={w.name}
-                  color={w.identityColor}
-                  format={formatLabel(w.format as WorkoutStructure['format'])}
-                  meta={`${difficultyLabel(w.difficulty)} · ${w.estimatedMinutesMin}–${w.estimatedMinutesMax} min`}
-                  pb={stats[w.id]?.pb ?? null}
-                  attempts={stats[w.id]?.attempts}
-                  tag={w.source === 'custom' ? 'Mine' : collection ? KIND_TAG[w.kind ?? ''] : undefined}
-                  onPress={() => router.push(`/workout/${w.id}`)}
-                />
-              ))}
-            </Grid>
-          )}
-          {!isWide && (
-            <Button title="Build your own workout" icon="plus" variant="secondary" onPress={() => router.push('/builder')} style={{ marginTop: spacing.md }} />
+            <EmptyState icon="search" title="They are all hiding" body="Nothing matches. Try fewer filters or another word." />
           )}
         </View>
       )}
-    </Screen>
+    </View>
+  );
+
+  return (
+    <ListScreen
+      header={header}
+      sections={sections}
+      columns={columns}
+      keyOf={(w) => w.id}
+      renderItem={(w) => (
+        <WorkoutTile
+          workout={w}
+          pb={stats[w.id]?.pb ?? null}
+          beaten={beaten.has(w.id)}
+          markNeck={neckFriendly && !quick.includes('neck') && tab !== 'neck'}
+          tag={w.source === 'custom' && tab !== 'mine' ? 'Mine' : undefined}
+          onPress={() => router.push(`/workout/${w.id}`)}
+        />
+      )}
+      footer={!isWide && tab !== 'programs' && !noneBuilt ? <Button title="Build your own workout" icon="plus" variant="secondary" onPress={() => router.push('/builder')} /> : null}
+    />
   );
 }
 
@@ -201,7 +255,7 @@ function ProgramCard({ program, active, onPress }: { program: ProgramSeed; activ
   return (
     <Card onPress={onPress} style={styles.programCard} accessibilityLabel={`${program.name}. ${program.tagline}`}>
       <View style={styles.programTop}>
-        <WorkoutMark name={program.name} color={program.identityColor} size={40} />
+        <MonsterLineup ids={program.sessions.map((s) => s.workoutId)} />
         {active ? <Pill label="Active" color={colors.accent} /> : <Pill label={difficultyLabel(program.level)} />}
       </View>
       <View style={styles.programBody}>
@@ -219,13 +273,14 @@ function ProgramCard({ program, active, onPress }: { program: ProgramSeed; activ
 }
 
 const useStyles = makeStyles(() => ({
-  flex: { flex: 1 },
-  section: { gap: spacing.sm + 4, marginTop: spacing.lg },
+  section: { gap: spacing.sm + 4, marginTop: spacing.md + 4 },
   searchRow: { flexDirection: 'row', gap: spacing.sm },
+  quickRow: { marginHorizontal: -spacing.md, flexGrow: 0 },
+  quick: { gap: 6, paddingHorizontal: spacing.md },
   filters: { backgroundColor: colors.surface, borderRadius: radius.xl, borderWidth: 1, borderColor: colors.border, padding: spacing.md, gap: spacing.md },
   filterFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, flexWrap: 'wrap' },
   intro: { ...typography.callout, color: colors.textSecondary, maxWidth: 620 },
-  count: { ...typography.caption, color: colors.textMuted, marginTop: spacing.xs },
+  count: { ...typography.caption, color: colors.textMuted },
   programCard: { gap: spacing.md, padding: spacing.lg - 4 },
   programTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   programBody: { gap: 6 },

@@ -1,34 +1,47 @@
-import React, { useCallback, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { useFocusEffect, useRouter } from 'expo-router';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { arenaTint, FocusLines } from '../../src/components/Arena';
 import { Button } from '../../src/components/Button';
 import { BodyMap, Heatmap, WeeklyBars } from '../../src/components/charts';
-import { Card, EmptyState, Grid, Pill, ProgressBar, Screen, ScreenHeader, Segmented, Stat, WorkoutMark } from '../../src/components/ui';
+import { HeroFigure } from '../../src/components/ExerciseAnimation';
+import { Icon } from '../../src/components/Icon';
+import { MonsterTile } from '../../src/components/Monster';
+import { Card, EmptyState, Grid, ListScreen, Pill, ProgressBar, Screen, ScreenHeader, Segmented, Stat, type ListSection } from '../../src/components/ui';
 import { MUSCLE_LABELS, type MuscleId } from '../../src/content/types';
+import { listWorkouts } from '../../src/db/repository';
+import type { WorkoutRow } from '../../src/db/schema';
+import { battleStyle, finalMood } from '../../src/domain/battle';
+import { monstersBeaten, rankFor, RANKS } from '../../src/domain/ranks';
 import { SCALING_LABELS } from '../../src/domain/scaling';
 import type { ScalingCategory } from '../../src/domain/types';
 import { compareScores } from '../../src/domain/rematch';
 import { formatDelta, formatMinutes, formatRepDelta, formatScore, relativeDay } from '../../src/domain/utils';
 import { useLayout } from '../../src/hooks/useLayout';
-import { listHistory, toScore, type HistoryItem } from '../../src/services/sessionService';
+import { getBeaten, listHistory, toScore, type Beaten, type HistoryItem } from '../../src/services/sessionService';
 import { getBenchmarkProgress, getTrainingStats, type BenchmarkProgress, type TrainingStats } from '../../src/services/statsService';
 import { useSettings } from '../../src/store/settingsStore';
-import { colors, fonts, radius, spacing, typography, makeStyles } from '../../src/theme';
+import { colors, fonts, makeStyles, radius, spacing, typography, withAlpha } from '../../src/theme';
 
+const LEVEL_ORDER = ['beginner', 'intermediate', 'advanced', 'elite'];
 const VARIANT_LABEL: Record<string, string> = { full: 'Full', three_quarter: '¾', half: '½', quarter: '¼' };
 
-const VIEWS = ['overview', 'benchmarks', 'history'] as const;
+const VIEWS = ['overview', 'monsters', 'benchmarks', 'history'] as const;
 type ViewKey = (typeof VIEWS)[number];
-const VIEW_LABEL: Record<ViewKey, string> = { overview: 'Overview', benchmarks: 'Benchmarks', history: 'History' };
+const VIEW_LABEL: Record<ViewKey, string> = { overview: 'Overview', monsters: 'Monsters', benchmarks: 'Bests', history: 'History' };
+const isView = (v: string | undefined): v is ViewKey => (VIEWS as readonly string[]).includes(v ?? '');
 
 export default function ProgressScreen() {
   const styles = useStyles();
   const router = useRouter();
-  const { isWide, columns } = useLayout();
+  const params = useLocalSearchParams<{ tab?: string }>();
+  const { isWide, columns, contentWidth, gutter } = useLayout();
   const revision = useSettings((s) => s.revision);
   const weeklyGoal = useSettings((s) => s.weeklyGoal);
   const weekStartsOn = useSettings((s) => s.weekStartsOn);
-  const [view, setView] = useState<ViewKey>('overview');
+  const [view, setView] = useState<ViewKey>(isView(params.tab) ? params.tab : 'overview');
+  const [workouts, setWorkouts] = useState<WorkoutRow[]>([]);
+  const [beaten, setBeaten] = useState<Map<string, Beaten>>(new Map());
   const [stats, setStats] = useState<TrainingStats | null>(null);
   const [benchmarks, setBenchmarks] = useState<BenchmarkProgress[]>([]);
   const [history, setHistory] = useState<HistoryItem[]>([]);
@@ -36,13 +49,37 @@ export default function ProgressScreen() {
   useFocusEffect(
     useCallback(() => {
       (async () => {
-        const [s, b, h] = await Promise.all([getTrainingStats({ weeklyGoal, weekStartsOn }), getBenchmarkProgress(), listHistory(300)]);
+        const [s, b, h, w, won] = await Promise.all([getTrainingStats({ weeklyGoal, weekStartsOn }), getBenchmarkProgress(), listHistory(300), listWorkouts(), getBeaten()]);
         setStats(s);
         setBenchmarks(b);
         setHistory(h);
+        setWorkouts(w);
+        setBeaten(won);
       })();
     }, [revision, weeklyGoal, weekStartsOn]),
   );
+  useEffect(() => {
+    if (isView(params.tab)) setView(params.tab);
+  }, [params.tab]);
+
+  const onView = (next: ViewKey) => {
+    setView(next);
+    // Keeps the link honest: the rank on Today opens the collection a second time too.
+    router.setParams({ tab: next });
+  };
+
+  /** The collection: the beaten first, the latest on top, then everyone still out there by level. */
+  const shelf = useMemo((): ListSection<WorkoutRow>[] => {
+    const helps = (w: WorkoutRow) => w.kind === 'warmup' || w.kind === 'cooldown';
+    const monsters = workouts.filter((w) => !helps(w));
+    const down = monsters.filter((w) => beaten.has(w.id)).sort((a, b) => beaten.get(b.id)!.lastAt - beaten.get(a.id)!.lastAt);
+    const up = monsters.filter((w) => !beaten.has(w.id)).sort((a, b) => LEVEL_ORDER.indexOf(a.difficulty) - LEVEL_ORDER.indexOf(b.difficulty) || a.name.localeCompare(b.name));
+    return [
+      { key: 'down', title: `Beaten · ${down.length}`, line: down.length === 0 ? 'Nobody yet. They are getting comfortable.' : undefined, data: down },
+      { key: 'up', title: `Still out there · ${up.length}`, line: up.length === 0 ? 'Nobody. You did it. Now what?' : 'Outlines only. Beat one to see its face.', data: up },
+      { key: 'help', title: 'Little helpers', line: 'Warm-ups and cool-downs. On your side, mostly.', data: workouts.filter(helps) },
+    ];
+  }, [workouts, beaten]);
 
   if (!stats) return <Screen>{null}</Screen>;
 
@@ -89,7 +126,7 @@ export default function ProgressScreen() {
 
   const benchmarkList =
     benchmarks.length === 0 ? (
-      <EmptyState icon="trophy" title="No benchmarks yet" body="Finish a workout to set your first mark. Every attempt after it is a rematch." />
+      <EmptyState icon="trophy" title="No bests yet" body="Finish a workout to set your first mark. Every attempt after it is a rematch." />
     ) : (
       <Grid columns={Math.min(columns, 2)}>
         {benchmarks.map((b) => {
@@ -99,7 +136,7 @@ export default function ProgressScreen() {
           return (
             <Card key={`${b.workout.id}-${b.first.workoutVariantId}-${b.first.scalingCategory}`} onPress={() => router.push(`/workout/${b.workout.id}`)} style={styles.bench}>
               <View style={styles.benchTop}>
-                <WorkoutMark name={b.workout.name} color={b.workout.identityColor} size={36} />
+                <MonsterTile workoutId={b.workout.id} color={b.workout.identityColor} size={44} />
                 <View style={styles.flex}>
                   <Text style={styles.benchName}>{b.workout.name}</Text>
                   <Text style={styles.caption}>
@@ -131,7 +168,7 @@ export default function ProgressScreen() {
             accessibilityRole="button"
             style={(st) => [styles.historyRow, i > 0 && styles.historyDivider, (st as { hovered?: boolean }).hovered && styles.historyHover]}
           >
-            <WorkoutMark name={workout?.name ?? '?'} color={workout?.identityColor ?? colors.accent} size={36} />
+            <MonsterTile workoutId={result.workoutId} color={workout?.identityColor ?? colors.accent} size={42} mood={finalMood(battleStyle(workout?.kind), !result.isAbandoned && !result.timeCapped)} />
             <View style={styles.flex}>
               <Text style={styles.historyName} numberOfLines={1}>
                 {workout?.name ?? 'Workout'}
@@ -148,23 +185,115 @@ export default function ProgressScreen() {
       </View>
     );
 
+  const header = (
+    <View>
+      <ScreenHeader title="Progress" subtitle={empty ? undefined : `${stats.totalSessions} session${stats.totalSessions === 1 ? '' : 's'} logged. Every one of them is a past you to beat.`} />
+      <Segmented options={VIEWS.map((v) => ({ key: v, label: VIEW_LABEL[v] }))} value={view} onChange={onView} fill={!isWide} />
+    </View>
+  );
+
+  if (view === 'monsters') {
+    const across = isWide ? 8 : 4;
+    const gap = 10;
+    const tile = Math.floor((contentWidth - gutter * 2 - gap * (across - 1)) / across);
+    return (
+      <ListScreen
+        header={
+          <View>
+            {header}
+            <RankCard beaten={monstersBeaten(beaten.keys(), (id) => workouts.find((w) => w.id === id)?.kind)} />
+          </View>
+        }
+        sections={shelf}
+        columns={across}
+        gap={gap}
+        keyOf={(w) => w.id}
+        renderItem={(w) => <Trophy workout={w} wins={beaten.get(w.id)?.wins ?? 0} size={tile} onPress={() => router.push(`/workout/${w.id}`)} />}
+      />
+    );
+  }
+
   return (
     <Screen>
-      <ScreenHeader title="Progress" subtitle={empty ? undefined : `${stats.totalSessions} session${stats.totalSessions === 1 ? '' : 's'} logged. Every one of them is a past you to beat.`} />
-      {empty ? (
-        <EmptyState
-          icon="progress"
-          title="Your progress lives here"
-          body="Streaks, weekly goals, a training calendar, the muscles you've worked and how every benchmark is trending."
-          action={<Button title="Start a workout" icon="play" onPress={() => router.push('/today')} />}
-        />
-      ) : (
-        <>
-          <Segmented options={VIEWS.map((v) => ({ key: v, label: VIEW_LABEL[v] }))} value={view} onChange={setView} fill={!isWide} />
-          <View style={{ marginTop: spacing.lg }}>{view === 'overview' ? overview : view === 'benchmarks' ? benchmarkList : historyList}</View>
-        </>
-      )}
+      {header}
+      <View style={{ marginTop: spacing.lg }}>
+        {empty ? (
+          <EmptyState
+            icon="progress"
+            title="Your progress lives here"
+            body="Streaks, weekly goals, a training calendar, the muscles you've worked and how every workout is trending."
+            action={<Button title="Start a workout" icon="play" onPress={() => router.push('/today')} />}
+          />
+        ) : view === 'overview' ? (
+          overview
+        ) : view === 'benchmarks' ? (
+          benchmarkList
+        ) : (
+          historyList
+        )}
+      </View>
     </Screen>
+  );
+}
+
+/** Who you are to the neighbourhood, and what it takes to be somebody else. */
+function RankCard({ beaten }: { beaten: number }) {
+  const styles = useStyles();
+  const [open, setOpen] = useState(false);
+  const { rank, next, toNext, progress } = rankFor(beaten);
+  return (
+    <View style={[styles.rank, { backgroundColor: arenaTint(colors.pb, 0.08) }]}>
+      <FocusLines color={colors.pb} x={16} inner={20} opacity={colors.scheme === 'light' ? 0.16 : 0.08} />
+      <Pressable
+        onPress={() => setOpen((v) => !v)}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel={`Your rank: ${rank.title}. ${beaten} monsters beaten.${next ? ` ${toNext} more for ${next.title}.` : ''}`}
+        accessibilityHint="Shows every rank"
+        style={styles.rankTop}
+      >
+        <HeroFigure act={beaten > 0 ? 'cheer' : 'idle'} size={112} style={styles.rankHero} />
+        <View style={styles.flex}>
+          <Text style={styles.rankTitle}>{rank.title}</Text>
+          <Text style={styles.rankLine}>{rank.line}</Text>
+          <ProgressBar progress={progress} color={colors.pb} height={6} style={styles.rankBar} />
+          <Text style={styles.caption}>{next ? `${beaten} of ${next.from} for ${next.title}` : `${beaten} monsters. There is no rank above this one.`}</Text>
+        </View>
+      </Pressable>
+      {open ? (
+        <View style={styles.ranks}>
+          {RANKS.map((r) => {
+            const got = beaten >= r.from;
+            return (
+              <View key={r.title} style={styles.rankRow} accessible accessibilityLabel={`${r.title}, from ${r.from} monsters${got ? ', reached' : ''}`}>
+                <Icon name={got ? 'check' : 'trophy'} size={14} color={got ? colors.pb : colors.textMuted} strokeWidth={got ? 3 : 2} />
+                <Text style={[styles.rankName, !got && { color: colors.textMuted }, r === rank && { color: colors.pb }]}>{r.title}</Text>
+                <Text style={styles.caption}>{r.from}</Text>
+              </View>
+            );
+          })}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/** A monster on the shelf: knocked out once it has been beaten, an outline until then. */
+function Trophy({ workout: w, wins, size, onPress }: { workout: WorkoutRow; wins: number; size: number; onPress: () => void }) {
+  const styles = useStyles();
+  const outline = colors.scheme === 'light' ? '#B4B6C0' : '#50515E';
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`${w.name}, ${wins ? `beaten ${wins} time${wins === 1 ? '' : 's'}` : 'not beaten yet'}`} style={(st) => [styles.trophy, st.pressed && styles.pressed]}>
+      <MonsterTile workoutId={w.id} color={w.identityColor} size={size} mood={wins ? finalMood(battleStyle(w.kind), true) : 'idle'} silhouette={wins ? undefined : outline} style={wins ? undefined : styles.unknown} />
+      {wins > 1 ? (
+        <View style={styles.wins}>
+          <Text style={styles.winsText}>×{wins}</Text>
+        </View>
+      ) : null}
+      <Text style={[styles.trophyName, !wins && { color: colors.textMuted }]} numberOfLines={1}>
+        {w.name}
+      </Text>
+    </Pressable>
   );
 }
 
@@ -189,6 +318,21 @@ function ChartHeader({ title, note }: { title: string; note?: string }) {
 }
 
 const useStyles = makeStyles(() => ({
+  pressed: { opacity: 0.7 },
+  rank: { marginTop: spacing.lg, borderRadius: radius.xl + 4, borderWidth: 1, borderColor: colors.border, overflow: 'hidden', paddingRight: spacing.md + 2 },
+  rankTop: { flexDirection: 'row', alignItems: 'center' },
+  rankHero: { marginLeft: -2, marginRight: 2, marginVertical: 6 },
+  rankTitle: { ...typography.heading, color: colors.text },
+  rankLine: { ...typography.caption, color: colors.textSecondary, marginTop: 1 },
+  rankBar: { marginTop: spacing.sm + 2, marginBottom: 6, backgroundColor: withAlpha(colors.text, 0.12) },
+  ranks: { paddingLeft: spacing.md + 2, paddingBottom: spacing.md, gap: 9 },
+  rankRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  rankName: { ...typography.callout, fontFamily: fonts.semibold, color: colors.text, flex: 1 },
+  trophy: { alignItems: 'center', gap: 4 },
+  unknown: { opacity: 0.85 },
+  trophyName: { ...typography.caption, fontSize: 11.5, lineHeight: 15, fontFamily: fonts.semibold, color: colors.text, textAlign: 'center', alignSelf: 'stretch' },
+  wins: { position: 'absolute', right: -3, top: -3, minWidth: 24, height: 20, borderRadius: 10, borderWidth: 2, borderColor: colors.background, backgroundColor: colors.pb, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5 },
+  winsText: { fontFamily: fonts.display, fontSize: 11, lineHeight: 13, color: '#141218' },
   flex: { flex: 1 },
   stack: { gap: spacing.sm + 4 },
   caption: { ...typography.caption, color: colors.textMuted },

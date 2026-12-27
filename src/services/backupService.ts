@@ -1,4 +1,4 @@
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { getDb, withTransaction, type Db } from '../db/client';
 import { versionIdentity } from '../db/contentSync';
 import { SCHEMA_VERSION } from '../db/migrations';
@@ -191,6 +191,7 @@ export async function restoreBackup(backup: Backup): Promise<{ sessions: number;
 
     // 4. Versions: match by identity so ids from another install map onto ours.
     const versionMap = new Map<string, string>();
+    const raced = new Set(d.sessions.map((s) => s.workoutVariantId));
     const localVersions = await tx.select().from(schema.workoutVersions);
     const usedIds = new Set(localVersions.map((v) => v.id));
     for (const v of d.versions) {
@@ -198,6 +199,13 @@ export async function restoreBackup(backup: Backup): Promise<{ sessions: number;
       const match = localVersions.find((l) => l.workoutId === v.workoutId && (l.contentHash ?? identityOf(l)) === identity);
       if (match) {
         versionMap.set(v.id, match.id);
+        // Sizes are cut better from time to time. A time only means something against the cut it was raced with.
+        for (const variant of d.variants.filter((x) => x.workoutVersionId === v.id && raced.has(x.id))) {
+          await tx
+            .update(schema.workoutVariants)
+            .set({ structureJson: variant.structureJson })
+            .where(and(eq(schema.workoutVariants.workoutVersionId, match.id), eq(schema.workoutVariants.partialKey, variant.partialKey)));
+        }
         continue;
       }
       let id = v.id;

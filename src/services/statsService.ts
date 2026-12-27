@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray } from 'drizzle-orm';
 import { getDb } from '../db/client';
 import * as schema from '../db/schema';
 import { parseJsonArray } from '../db/repository';
@@ -38,13 +38,22 @@ export function workFromState(state: ActiveWorkoutState): MuscleWork[] {
   return out;
 }
 
+/** Warm-ups and cool-downs. */
+export async function helperWorkoutIds(): Promise<Set<string>> {
+  const rows = await getDb().select({ id: schema.workouts.id }).from(schema.workouts).where(inArray(schema.workouts.kind, ['warmup', 'cooldown']));
+  return new Set(rows.map((r) => r.id));
+}
+
 export async function getTrainingStats(options: { weeklyGoal: number; weekStartsOn: number; muscleDays?: number }): Promise<TrainingStats> {
   const db = getDb();
   const results = await db.select().from(schema.workoutResults).orderBy(asc(schema.workoutResults.createdAt));
   const counted = results.filter((r) => !r.isAbandoned || r.completionMs > 60_000);
   const timestamps = counted.map((r) => r.createdAt);
+  // A warm-up or a cool-down is part of a day, not another workout towards the goal.
+  const helpers = await helperWorkoutIds();
+  const workouts = counted.filter((r) => !helpers.has(r.workoutId)).map((r) => r.createdAt);
   const now = Date.now();
-  const weekly = weeklyCounts(timestamps, 12, now, options.weekStartsOn);
+  const weekly = weeklyCounts(workouts, 12, now, options.weekStartsOn);
 
   const since = now - (options.muscleDays ?? 30) * DAY;
   const recentSessions = await db
@@ -71,7 +80,7 @@ export async function getTrainingStats(options: { weeklyGoal: number; weekStarts
     totalReps: counted.reduce((sum, r) => sum + (r.totalReps ?? 0), 0),
     thisWeek: weekly[weekly.length - 1]?.count ?? 0,
     weeklyGoal: options.weeklyGoal,
-    weekStreak: weeklyGoalStreak(timestamps, options.weeklyGoal, now, options.weekStartsOn),
+    weekStreak: weeklyGoalStreak(workouts, options.weeklyGoal, now, options.weekStartsOn),
     dayStreak: dayStreak(timestamps, now),
     weekly,
     heatmap: heatmap(timestamps, 18, now, options.weekStartsOn),

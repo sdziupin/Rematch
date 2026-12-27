@@ -1,130 +1,46 @@
-import type { WorkoutExerciseStep, WorkoutStructure } from '../domain/types';
-import type { WorkoutSeed } from './types';
-
-// ---------------------------------------------------------------------------
-// Structure builders
-// ---------------------------------------------------------------------------
-
-type Step = WorkoutExerciseStep;
-
-const rep = (exerciseId: string, reps: number): Step => ({ exerciseId, reps });
-const hold = (exerciseId: string, durationSec: number): Step => ({ exerciseId, durationSec });
-
-/** Same steps every round, scored for time. */
-function rounds(count: number, steps: Step[], restBetweenRoundsSec?: number): WorkoutStructure {
-  const structure: WorkoutStructure = {
-    format: 'fixed_rounds',
-    rounds: Array.from({ length: count }, (_, i) => ({ roundNumber: i + 1, steps: steps.map((s) => ({ ...s })) })),
-  };
-  if (restBetweenRoundsSec) structure.restBetweenRoundsSec = restBetweenRoundsSec;
-  return structure;
-}
-
-/** One pass through a long list, for time. */
-function chipper(steps: Step[]): WorkoutStructure {
-  return { format: 'chipper', rounds: [{ roundNumber: 1, steps }] };
-}
-
-/** Rungs whose reps change with the rung number (1-based), for time. */
-function ladder(rungs: number, stepsFor: (rung: number) => Step[]): WorkoutStructure {
-  return { format: 'ladder', rounds: Array.from({ length: rungs }, (_, i) => ({ roundNumber: i + 1, steps: stepsFor(i + 1) })) };
-}
-
-/** As many rounds as possible of one round, scored by reps. */
-function amrap(minutes: number, steps: Step[]): WorkoutStructure {
-  return { format: 'amrap', timeCapSec: minutes * 60, rounds: [{ roundNumber: 1, steps }] };
-}
-
-/** Every minute on the minute; templates are cycled minute by minute. */
-function emom(minutes: number, templates: Step[][]): WorkoutStructure {
-  return {
-    format: 'emom',
-    intervalRounds: minutes,
-    intervalWorkSec: 60,
-    rounds: templates.map((steps, i) => ({ roundNumber: i + 1, steps })),
-  };
-}
-
-/** `count` work intervals cycling through the exercises; the athlete counts max reps. */
-function intervals(workSec: number, restSec: number, count: number, exerciseIds: string[]): WorkoutStructure {
-  return {
-    format: 'intervals',
-    intervalWorkSec: workSec,
-    intervalRestSec: restSec,
-    intervalRounds: count,
-    rounds: [{ roundNumber: 1, steps: exerciseIds.map((id) => hold(id, workSec)) }],
-  };
-}
-
-/** One Tabata block per movement: 8 × 20 s on / 10 s off, a minute between movements. */
-function tabata(exerciseIds: string[], options: { intervals?: number; workSec?: number; restSec?: number; blockRestSec?: number } = {}): WorkoutStructure {
-  return {
-    format: 'tabata',
-    intervalWorkSec: options.workSec ?? 20,
-    intervalRestSec: options.restSec ?? 10,
-    intervalRounds: options.intervals ?? 8,
-    restBetweenRoundsSec: options.blockRestSec ?? 60,
-    rounds: [{ roundNumber: 1, steps: exerciseIds.map((exerciseId) => ({ exerciseId })) }],
-  };
-}
-
-/** Minute n asks for n × each base rep count, until a minute is missed (or `maxMinutes`). */
-function deathBy(steps: Step[], maxMinutes = 20): WorkoutStructure {
-  return { format: 'death_by', intervalWorkSec: 60, intervalRounds: maxMinutes, rounds: [{ roundNumber: 1, steps }] };
-}
-
-/** One set at the top of every `everyMin`-minute window. */
-function everyMinutes(everyMin: number, sets: number, steps: Step[]): WorkoutStructure {
-  return { format: 'emom', intervalRounds: sets, intervalWorkSec: everyMin * 60, rounds: [{ roundNumber: 1, steps }] };
-}
-
-/** Reps climb rung by rung to `peak`, then come back down; rung n asks for base × n. */
-function pyramid(peak: number, base: Step[]): WorkoutStructure {
-  const order = [...Array.from({ length: peak }, (_, i) => i + 1), ...Array.from({ length: peak - 1 }, (_, i) => peak - 1 - i)];
-  return {
-    format: 'ladder',
-    rounds: order.map((n, i) => ({ roundNumber: i + 1, steps: base.map((st) => (st.reps ? { ...st, reps: st.reps * n } : { ...st })) })),
-  };
-}
+import { minutesRange } from '../engine/workoutEngine';
+import { DAILIES } from './dailies';
+import { amrap, chipper, deathBy, emom, everyMinutes, hold, intervals, ladder, pyramid, rep, rounds, tabata } from './structures';
+import type { WorkoutDraft, WorkoutSeed } from './types';
 
 // ---------------------------------------------------------------------------
 // Workouts
 // ---------------------------------------------------------------------------
 
-export const WORKOUT_SEEDS: WorkoutSeed[] = [
+const BENCHMARKS: WorkoutDraft[] = [
   // Original benchmarks. Their structures are frozen: personal bests are tied to them
   // (see __fixtures__/legacy-structures.json).
-  { id: 'w-tempest', slug: 'tempest', name: 'TEMPEST', symbol: '⛈', focus: 'full_body', difficulty: 'advanced', estimatedMinutesMin: 12, estimatedMinutesMax: 18, equipment: ['bodyweight'], format: 'fixed_rounds', identityColor: '#4ECDC4', progressionTier: 'standard', description: 'Five rounds of squats, push-ups and burpees where the burpees always land on legs that are already cooked.', structure: rounds(5, [{ exerciseId: 'air-squat', reps: 20 }, { exerciseId: 'push-up', reps: 15 }, { exerciseId: 'burpee', reps: 10 }]) },
-  { id: 'w-ember', slug: 'ember', name: 'EMBER', symbol: '🔥', focus: 'core', difficulty: 'intermediate', estimatedMinutesMin: 10, estimatedMinutesMax: 14, equipment: ['mat'], format: 'fixed_rounds', identityColor: '#F4A261', progressionTier: 'foundation', description: 'Lunges and sit-ups light the fuse; the plank at the end of every round never gets shorter, however fast you move.', structure: rounds(4, [{ exerciseId: 'walking-lunge', reps: 12 }, { exerciseId: 'sit-up', reps: 12 }, { exerciseId: 'plank-hold', durationSec: 30 }]) },
-  { id: 'w-riptide', slug: 'riptide', name: 'RIPTIDE', symbol: '🌊', focus: 'cardio', difficulty: 'intermediate', estimatedMinutesMin: 14, estimatedMinutesMax: 20, equipment: ['bodyweight'], format: 'chipper', identityColor: '#5B8DEF', progressionTier: 'standard', description: 'A descending chipper from 50 jacks to 10 burpees: easy to enter, hard to escape once the push-ups pull you under.', structure: { format: 'chipper', rounds: [{ roundNumber: 1, steps: [{ exerciseId: 'jumping-jack', reps: 50 }, { exerciseId: 'air-squat', reps: 40 }, { exerciseId: 'mountain-climber', reps: 30 }, { exerciseId: 'push-up', reps: 20 }, { exerciseId: 'burpee', reps: 10 }] }] } },
-  { id: 'w-avalanche', slug: 'avalanche', name: 'AVALANCHE', symbol: '🏔', focus: 'lower', difficulty: 'advanced', estimatedMinutesMin: 14, estimatedMinutesMax: 20, equipment: ['bodyweight'], format: 'fixed_rounds', identityColor: '#E8ECF4', progressionTier: 'advanced', description: 'Three hundred leg reps in five rounds, and the jump squats arrive just as your quads run out.', structure: rounds(5, [{ exerciseId: 'air-squat', reps: 25 }, { exerciseId: 'walking-lunge', reps: 20 }, { exerciseId: 'jump-squat', reps: 15 }]) },
-  { id: 'w-summit', slug: 'summit', name: 'SUMMIT', symbol: '△', focus: 'full_body', difficulty: 'elite', estimatedMinutesMin: 15, estimatedMinutesMax: 25, equipment: ['bodyweight'], format: 'ladder', identityColor: '#C9B1FF', progressionTier: 'elite', description: 'A ten-rung burpee ladder with 10 squats on every rung; the top three rungs are where the race is decided.', structure: { format: 'ladder', rounds: Array.from({ length: 10 }, (_, i) => ({ roundNumber: i + 1, steps: [{ exerciseId: 'burpee', reps: i + 1 }, { exerciseId: 'air-squat', reps: 10 }] })) } },
-  { id: 'w-drift', slug: 'drift', name: 'DRIFT', symbol: '〰', focus: 'cardio', difficulty: 'beginner', estimatedMinutesMin: 8, estimatedMinutesMax: 12, equipment: ['bodyweight'], format: 'intervals', identityColor: '#7DD3FC', progressionTier: 'foundation', description: 'Eight 45-second bursts of easy cardio that teach you to pace before you learn to race.', structure: { format: 'intervals', intervalWorkSec: 45, intervalRestSec: 15, intervalRounds: 8, rounds: [{ roundNumber: 1, steps: [{ exerciseId: 'high-knees', durationSec: 45 }, { exerciseId: 'jumping-jack', durationSec: 45 }, { exerciseId: 'butt-kicks', durationSec: 45 }, { exerciseId: 'mountain-climber', durationSec: 45 }] }] } },
-  { id: 'w-flare', slug: 'flare', name: 'FLARE', symbol: '☀', focus: 'upper', difficulty: 'intermediate', estimatedMinutesMin: 12, estimatedMinutesMax: 16, equipment: ['bench'], format: 'fixed_rounds', identityColor: '#FFD166', progressionTier: 'standard', description: 'Pike push-ups, dips and shoulder taps until your shoulders and triceps burn all the way through round four.', structure: rounds(4, [{ exerciseId: 'pike-push-up', reps: 15 }, { exerciseId: 'tricep-dip', reps: 20 }, { exerciseId: 'shoulder-tap', reps: 24 }]) },
-  { id: 'w-cascade', slug: 'cascade', name: 'CASCADE', symbol: '▽', focus: 'lower', difficulty: 'intermediate', estimatedMinutesMin: 6, estimatedMinutesMax: 10, equipment: ['bodyweight'], format: 'chipper', identityColor: '#6BCB77', progressionTier: 'standard', description: 'A single-leg chipper that falls from 30 deadlifts to 6 jump squats: balance first, power last.', structure: { format: 'chipper', rounds: [{ roundNumber: 1, steps: [{ exerciseId: 'single-leg-deadlift', reps: 30 }, { exerciseId: 'reverse-lunge', reps: 24 }, { exerciseId: 'air-squat', reps: 18 }, { exerciseId: 'calf-raise', reps: 12 }, { exerciseId: 'jump-squat', reps: 6 }] }] } },
-  { id: 'w-gale', slug: 'gale', name: 'GALE', symbol: '💨', focus: 'conditioning', difficulty: 'advanced', estimatedMinutesMin: 18, estimatedMinutesMax: 25, equipment: ['bodyweight'], format: 'amrap', identityColor: '#94A3B8', progressionTier: 'advanced', description: 'Twenty minutes of burpees, squats and jacks; your score is how long you refuse to slow down.', structure: { format: 'amrap', timeCapSec: 1200, rounds: [{ roundNumber: 1, steps: [{ exerciseId: 'burpee', reps: 5 }, { exerciseId: 'air-squat', reps: 10 }, { exerciseId: 'jumping-jack', reps: 15 }] }] } },
-  { id: 'w-frost', slug: 'frost', name: 'FROST', symbol: '❄', focus: 'core', difficulty: 'intermediate', estimatedMinutesMin: 10, estimatedMinutesMax: 14, equipment: ['mat'], format: 'fixed_rounds', identityColor: '#BAE6FD', progressionTier: 'foundation', description: 'Five rounds of plank, bicycles and leg raises with no hiding place for a soft midline.', structure: rounds(5, [{ exerciseId: 'plank-hold', durationSec: 45 }, { exerciseId: 'bicycle-crunch', reps: 20 }, { exerciseId: 'leg-raise', reps: 15 }]) },
-  { id: 'w-ridge', slug: 'ridge', name: 'RIDGE', symbol: '⛰', focus: 'full_body', difficulty: 'beginner', estimatedMinutesMin: 8, estimatedMinutesMax: 12, equipment: ['mat'], format: 'fixed_rounds', identityColor: '#A3E635', progressionTier: 'foundation', description: 'Three short rounds of squats, knee push-ups and half burpees: your first opponent, and your first rematch.', structure: rounds(3, [{ exerciseId: 'air-squat', reps: 15 }, { exerciseId: 'knee-push-up', reps: 10 }, { exerciseId: 'half-burpee', reps: 8 }]) },
-  { id: 'w-surge', slug: 'surge', name: 'SURGE', symbol: '⚡', focus: 'cardio', difficulty: 'advanced', estimatedMinutesMin: 10, estimatedMinutesMax: 15, equipment: ['bodyweight'], format: 'intervals', identityColor: '#FDE047', progressionTier: 'advanced', description: 'Ten 40-second sprints of burpees, skaters and climbers with only 20 seconds to recover between them.', structure: { format: 'intervals', intervalWorkSec: 40, intervalRestSec: 20, intervalRounds: 10, rounds: [{ roundNumber: 1, steps: [{ exerciseId: 'burpee', durationSec: 40 }, { exerciseId: 'skater-hop', durationSec: 40 }, { exerciseId: 'mountain-climber', durationSec: 40 }] }] } },
-  { id: 'w-horizon', slug: 'horizon', name: 'HORIZON', symbol: '◐', focus: 'mixed', difficulty: 'intermediate', estimatedMinutesMin: 14, estimatedMinutesMax: 20, equipment: ['bodyweight'], format: 'fixed_rounds', identityColor: '#FB7185', progressionTier: 'standard', description: 'Inchworms, push-ups, lunges and sprawls in four long rounds that test every link in the chain.', structure: rounds(4, [{ exerciseId: 'inchworm', reps: 8 }, { exerciseId: 'push-up', reps: 12 }, { exerciseId: 'walking-lunge', reps: 16 }, { exerciseId: 'sprawl', reps: 10 }]) },
-  { id: 'w-quake', slug: 'quake', name: 'QUAKE', symbol: '◎', focus: 'lower', difficulty: 'elite', estimatedMinutesMin: 16, estimatedMinutesMax: 22, equipment: ['bodyweight'], format: 'fixed_rounds', identityColor: '#F97316', progressionTier: 'elite', description: 'Six rounds of nothing but jumping: 264 landings that punish tired legs and sloppy knees.', structure: rounds(6, [{ exerciseId: 'jump-squat', reps: 20 }, { exerciseId: 'jumping-lunge', reps: 16 }, { exerciseId: 'broad-jump', reps: 8 }]) },
-  { id: 'w-mirage', slug: 'mirage', name: 'MIRAGE', symbol: '◈', focus: 'core', difficulty: 'beginner', estimatedMinutesMin: 6, estimatedMinutesMax: 10, equipment: ['mat'], format: 'fixed_rounds', identityColor: '#C4B5FD', progressionTier: 'foundation', description: 'Dead bugs, bird dogs and bridges: slow, controlled, and harder to do well than it looks.', structure: rounds(3, [{ exerciseId: 'dead-bug', reps: 10 }, { exerciseId: 'bird-dog', reps: 10 }, { exerciseId: 'glute-bridge', reps: 15 }]) },
-  { id: 'w-vortex', slug: 'vortex', name: 'VORTEX', symbol: '🌀', focus: 'conditioning', difficulty: 'intermediate', estimatedMinutesMin: 12, estimatedMinutesMax: 16, equipment: ['bodyweight'], format: 'fixed_rounds', identityColor: '#38BDF8', progressionTier: 'standard', description: 'Squat thrusts and push-ups chased by 30 seconds of high knees, five times, with no rest built in.', structure: rounds(5, [{ exerciseId: 'squat-thrust', reps: 12 }, { exerciseId: 'push-up', reps: 10 }, { exerciseId: 'high-knees', durationSec: 30 }]) },
-  { id: 'w-eclipse', slug: 'eclipse', name: 'ECLIPSE', symbol: '◉', focus: 'upper', difficulty: 'advanced', estimatedMinutesMin: 12, estimatedMinutesMax: 18, equipment: ['bodyweight'], format: 'fixed_rounds', identityColor: '#6366F1', progressionTier: 'advanced', description: '210 push-ups across three variations; when the diamonds go, so does your pace.', structure: rounds(5, [{ exerciseId: 'push-up', reps: 20 }, { exerciseId: 'diamond-push-up', reps: 10 }, { exerciseId: 'pike-push-up', reps: 12 }]) },
-  { id: 'w-dune', slug: 'dune', name: 'DUNE', symbol: '⌒', focus: 'lower', difficulty: 'beginner', estimatedMinutesMin: 8, estimatedMinutesMax: 12, equipment: ['bodyweight'], format: 'fixed_rounds', identityColor: '#EAB308', progressionTier: 'foundation', description: 'Squats, reverse lunges and a 30-second wall sit: gentle on the joints, relentless on the quads.', structure: rounds(4, [{ exerciseId: 'air-squat', reps: 20 }, { exerciseId: 'reverse-lunge', reps: 12 }, { exerciseId: 'wall-sit', durationSec: 30 }]) },
-  { id: 'w-current', slug: 'current', name: 'CURRENT', symbol: '⟿', focus: 'cardio', difficulty: 'intermediate', estimatedMinutesMin: 10, estimatedMinutesMax: 14, equipment: ['jump-rope'], format: 'intervals', identityColor: '#22D3EE', progressionTier: 'standard', description: 'Eight 50-second rounds alternating rope and jacks with only 10 seconds to breathe.', structure: { format: 'intervals', intervalWorkSec: 50, intervalRestSec: 10, intervalRounds: 8, rounds: [{ roundNumber: 1, steps: [{ exerciseId: 'jump-rope', durationSec: 50 }, { exerciseId: 'jumping-jack', durationSec: 50 }] }] } },
-  { id: 'w-apex', slug: 'apex', name: 'APEX', symbol: '▲', focus: 'full_body', difficulty: 'elite', estimatedMinutesMin: 10, estimatedMinutesMax: 16, equipment: ['bodyweight'], format: 'chipper', identityColor: '#EF4444', progressionTier: 'elite', description: '160 reps, four movements, one pass, and the 40 burpees up front set the tone for everything after.', structure: { format: 'chipper', rounds: [{ roundNumber: 1, steps: [{ exerciseId: 'burpee', reps: 40 }, { exerciseId: 'push-up', reps: 40 }, { exerciseId: 'air-squat', reps: 40 }, { exerciseId: 'walking-lunge', reps: 40 }] }] } },
-  { id: 'w-zenith', slug: 'zenith', name: 'ZENITH', symbol: '✦', focus: 'mixed', difficulty: 'advanced', estimatedMinutesMin: 15, estimatedMinutesMax: 22, equipment: ['bench'], format: 'fixed_rounds', identityColor: '#A78BFA', progressionTier: 'advanced', description: 'Step-ups, dips and bear crawls for five rounds: legs, then arms, then everything at once.', structure: rounds(5, [{ exerciseId: 'step-up', reps: 16 }, { exerciseId: 'tricep-dip', reps: 15 }, { exerciseId: 'bear-crawl', durationSec: 30 }]) },
-  { id: 'w-rust', slug: 'rust', name: 'RUST', symbol: '⊛', focus: 'strength_endurance', difficulty: 'intermediate', estimatedMinutesMin: 12, estimatedMinutesMax: 16, equipment: ['mat'], format: 'fixed_rounds', identityColor: '#B45309', progressionTier: 'standard', description: 'Squat holds and planks bookend 15 push-ups every round; staying still is the hard part.', structure: rounds(4, [{ exerciseId: 'squat-hold', durationSec: 45 }, { exerciseId: 'push-up', reps: 15 }, { exerciseId: 'plank-hold', durationSec: 45 }]) },
-  { id: 'w-nova', slug: 'nova', name: 'NOVA', symbol: '✹', focus: 'explosive', difficulty: 'advanced', estimatedMinutesMin: 10, estimatedMinutesMax: 14, equipment: ['bodyweight'], format: 'fixed_rounds', identityColor: '#F472B6', progressionTier: 'advanced', description: 'Jump squats, broad jumps and burpees in four explosive rounds; power fades fast, and so does your lead.', structure: rounds(4, [{ exerciseId: 'jump-squat', reps: 15 }, { exerciseId: 'broad-jump', reps: 6 }, { exerciseId: 'burpee', reps: 8 }]) },
-  { id: 'w-shoal', slug: 'shoal', name: 'SHOAL', symbol: '≋', focus: 'low_impact', difficulty: 'beginner', estimatedMinutesMin: 8, estimatedMinutesMax: 12, equipment: ['mat'], format: 'fixed_rounds', identityColor: '#2DD4BF', progressionTier: 'foundation', description: 'Wall push-ups, bridges and bird dogs: a low-impact first race you win on control alone.', structure: rounds(3, [{ exerciseId: 'wall-push-up', reps: 12 }, { exerciseId: 'glute-bridge', reps: 15 }, { exerciseId: 'bird-dog', reps: 10 }]) },
-  { id: 'w-cinder', slug: 'cinder', name: 'CINDER', symbol: '▪', focus: 'core', difficulty: 'advanced', estimatedMinutesMin: 12, estimatedMinutesMax: 16, equipment: ['mat'], format: 'fixed_rounds', identityColor: '#78716C', progressionTier: 'advanced', description: 'Hollow holds, V-ups and Russian twists for five rounds; your abs quit long before your lungs do.', structure: rounds(5, [{ exerciseId: 'hollow-hold', durationSec: 30 }, { exerciseId: 'v-up', reps: 12 }, { exerciseId: 'russian-twist', reps: 20 }]) },
-  { id: 'w-stratus', slug: 'stratus', name: 'STRATUS', symbol: '☁', focus: 'mixed', difficulty: 'intermediate', estimatedMinutesMin: 14, estimatedMinutesMax: 18, equipment: ['bodyweight'], format: 'fixed_rounds', identityColor: '#CBD5E1', progressionTier: 'standard', description: 'Plank jacks, squats and shoulder taps in four rounds that keep you bouncing between floor and feet.', structure: rounds(4, [{ exerciseId: 'plank-jack', reps: 20 }, { exerciseId: 'air-squat', reps: 20 }, { exerciseId: 'shoulder-tap', reps: 20 }]) },
-  { id: 'w-bastion', slug: 'bastion', name: 'BASTION', symbol: '⬡', focus: 'strength_endurance', difficulty: 'elite', estimatedMinutesMin: 18, estimatedMinutesMax: 25, equipment: ['bench'], format: 'fixed_rounds', identityColor: '#64748B', progressionTier: 'elite', description: 'Six rounds of decline push-ups, Cossack squats and plank-to-push-ups: strength endurance with nowhere to hide.', structure: rounds(6, [{ exerciseId: 'decline-push-up', reps: 12 }, { exerciseId: 'cossack-squat', reps: 12 }, { exerciseId: 'plank-to-push-up', reps: 16 }]) },
-  { id: 'w-pulse', slug: 'pulse', name: 'PULSE', symbol: '♥', focus: 'cardio', difficulty: 'beginner', estimatedMinutesMin: 5, estimatedMinutesMax: 8, equipment: ['bodyweight'], format: 'intervals', identityColor: '#FB923C', progressionTier: 'foundation', description: 'Six 30-second rounds of high knees: the shortest race in the library, and the best place to start one.', structure: { format: 'intervals', intervalWorkSec: 30, intervalRestSec: 15, intervalRounds: 6, rounds: [{ roundNumber: 1, steps: [{ exerciseId: 'high-knees', durationSec: 30 }] }] } },
-  { id: 'w-onyx', slug: 'onyx', name: 'ONYX', symbol: '◼', focus: 'full_body', difficulty: 'intermediate', estimatedMinutesMin: 12, estimatedMinutesMax: 18, equipment: ['bodyweight'], format: 'fixed_rounds', identityColor: '#1E293B', progressionTier: 'standard', description: 'Crab walks, push-ups and lunges for four rounds; the crab walk taxes your shoulders right before every push-up set.', structure: rounds(4, [{ exerciseId: 'crab-walk', durationSec: 30 }, { exerciseId: 'push-up', reps: 12 }, { exerciseId: 'walking-lunge', reps: 12 }]) },
-  { id: 'w-aurora', slug: 'aurora', name: 'AURORA', symbol: '⌇', focus: 'mixed', difficulty: 'intermediate', estimatedMinutesMin: 16, estimatedMinutesMax: 22, equipment: ['mat'], format: 'fixed_rounds', identityColor: '#86EFAC', progressionTier: 'standard', description: 'Single-leg deadlifts, push-ups and side planks across five rounds that reward balance over speed.', structure: rounds(5, [{ exerciseId: 'single-leg-deadlift', reps: 10 }, { exerciseId: 'push-up', reps: 10 }, { exerciseId: 'side-plank', durationSec: 30 }]) },
-  { id: 'w-reef', slug: 'reef', name: 'REEF', symbol: '❋', focus: 'low_impact', difficulty: 'beginner', estimatedMinutesMin: 10, estimatedMinutesMax: 14, equipment: ['mat'], format: 'fixed_rounds', identityColor: '#14B8A6', progressionTier: 'foundation', description: 'Box breathing, dead bugs and reverse lunges: a calm, low-impact race against your own control.', structure: rounds(4, [{ exerciseId: 'box-breather', durationSec: 30 }, { exerciseId: 'dead-bug', reps: 12 }, { exerciseId: 'reverse-lunge', reps: 10 }]) },
+  { id: 'w-tempest', slug: 'tempest', name: 'TEMPEST', symbol: '⛈', focus: 'full_body', difficulty: 'advanced', equipment: ['bodyweight'], format: 'fixed_rounds', identityColor: '#4ECDC4', progressionTier: 'standard', description: 'Five rounds of squats, push-ups and burpees where the burpees always land on legs that are already cooked.', structure: rounds(5, [{ exerciseId: 'air-squat', reps: 20 }, { exerciseId: 'push-up', reps: 15 }, { exerciseId: 'burpee', reps: 10 }]) },
+  { id: 'w-ember', slug: 'ember', name: 'EMBER', symbol: '🔥', focus: 'core', difficulty: 'intermediate', equipment: ['mat'], format: 'fixed_rounds', identityColor: '#F4A261', progressionTier: 'foundation', description: 'Lunges and sit-ups light the fuse; the plank at the end of every round never gets shorter, however fast you move.', structure: rounds(4, [{ exerciseId: 'walking-lunge', reps: 12 }, { exerciseId: 'sit-up', reps: 12 }, { exerciseId: 'plank-hold', durationSec: 30 }]) },
+  { id: 'w-riptide', slug: 'riptide', name: 'RIPTIDE', symbol: '🌊', focus: 'cardio', difficulty: 'intermediate', equipment: ['bodyweight'], format: 'chipper', identityColor: '#5B8DEF', progressionTier: 'standard', description: 'A descending chipper from 50 jacks to 10 burpees: easy to enter, hard to escape once the push-ups pull you under.', structure: { format: 'chipper', rounds: [{ roundNumber: 1, steps: [{ exerciseId: 'jumping-jack', reps: 50 }, { exerciseId: 'air-squat', reps: 40 }, { exerciseId: 'mountain-climber', reps: 30 }, { exerciseId: 'push-up', reps: 20 }, { exerciseId: 'burpee', reps: 10 }] }] } },
+  { id: 'w-avalanche', slug: 'avalanche', name: 'AVALANCHE', symbol: '🏔', focus: 'lower', difficulty: 'advanced', equipment: ['bodyweight'], format: 'fixed_rounds', identityColor: '#E8ECF4', progressionTier: 'advanced', description: 'Three hundred leg reps in five rounds, and the jump squats arrive just as your quads run out.', structure: rounds(5, [{ exerciseId: 'air-squat', reps: 25 }, { exerciseId: 'walking-lunge', reps: 20 }, { exerciseId: 'jump-squat', reps: 15 }]) },
+  { id: 'w-summit', slug: 'summit', name: 'SUMMIT', symbol: '△', focus: 'full_body', difficulty: 'elite', equipment: ['bodyweight'], format: 'ladder', identityColor: '#C9B1FF', progressionTier: 'elite', description: 'A ten-rung burpee ladder with 10 squats on every rung; the top three rungs are where the race is decided.', structure: { format: 'ladder', rounds: Array.from({ length: 10 }, (_, i) => ({ roundNumber: i + 1, steps: [{ exerciseId: 'burpee', reps: i + 1 }, { exerciseId: 'air-squat', reps: 10 }] })) } },
+  { id: 'w-drift', slug: 'drift', name: 'DRIFT', symbol: '〰', focus: 'cardio', difficulty: 'beginner', equipment: ['bodyweight'], format: 'intervals', identityColor: '#7DD3FC', progressionTier: 'foundation', description: 'Eight 45-second bursts of easy cardio that teach you to pace before you learn to race.', structure: { format: 'intervals', intervalWorkSec: 45, intervalRestSec: 15, intervalRounds: 8, rounds: [{ roundNumber: 1, steps: [{ exerciseId: 'high-knees', durationSec: 45 }, { exerciseId: 'jumping-jack', durationSec: 45 }, { exerciseId: 'butt-kicks', durationSec: 45 }, { exerciseId: 'mountain-climber', durationSec: 45 }] }] } },
+  { id: 'w-flare', slug: 'flare', name: 'FLARE', symbol: '☀', focus: 'upper', difficulty: 'intermediate', equipment: ['bench'], format: 'fixed_rounds', identityColor: '#FFD166', progressionTier: 'standard', description: 'Pike push-ups, dips and shoulder taps until your shoulders and triceps burn all the way through round four.', structure: rounds(4, [{ exerciseId: 'pike-push-up', reps: 15 }, { exerciseId: 'tricep-dip', reps: 20 }, { exerciseId: 'shoulder-tap', reps: 24 }]) },
+  { id: 'w-cascade', slug: 'cascade', name: 'CASCADE', symbol: '▽', focus: 'lower', difficulty: 'intermediate', equipment: ['bodyweight'], format: 'chipper', identityColor: '#6BCB77', progressionTier: 'standard', description: 'A single-leg chipper that falls from 30 deadlifts to 6 jump squats: balance first, power last.', structure: { format: 'chipper', rounds: [{ roundNumber: 1, steps: [{ exerciseId: 'single-leg-deadlift', reps: 30 }, { exerciseId: 'reverse-lunge', reps: 24 }, { exerciseId: 'air-squat', reps: 18 }, { exerciseId: 'calf-raise', reps: 12 }, { exerciseId: 'jump-squat', reps: 6 }] }] } },
+  { id: 'w-gale', slug: 'gale', name: 'GALE', symbol: '💨', focus: 'conditioning', difficulty: 'advanced', equipment: ['bodyweight'], format: 'amrap', identityColor: '#94A3B8', progressionTier: 'advanced', description: 'Twenty minutes of burpees, squats and jacks; your score is how long you refuse to slow down.', structure: { format: 'amrap', timeCapSec: 1200, rounds: [{ roundNumber: 1, steps: [{ exerciseId: 'burpee', reps: 5 }, { exerciseId: 'air-squat', reps: 10 }, { exerciseId: 'jumping-jack', reps: 15 }] }] } },
+  { id: 'w-frost', slug: 'frost', name: 'FROST', symbol: '❄', focus: 'core', difficulty: 'intermediate', equipment: ['mat'], format: 'fixed_rounds', identityColor: '#BAE6FD', progressionTier: 'foundation', description: 'Five rounds of plank, bicycles and leg raises with no hiding place for a soft midline.', structure: rounds(5, [{ exerciseId: 'plank-hold', durationSec: 45 }, { exerciseId: 'bicycle-crunch', reps: 20 }, { exerciseId: 'leg-raise', reps: 15 }]) },
+  { id: 'w-ridge', slug: 'ridge', name: 'RIDGE', symbol: '⛰', focus: 'full_body', difficulty: 'beginner', equipment: ['mat'], format: 'fixed_rounds', identityColor: '#A3E635', progressionTier: 'foundation', description: 'Three short rounds of squats, knee push-ups and half burpees: your first opponent, and your first rematch.', structure: rounds(3, [{ exerciseId: 'air-squat', reps: 15 }, { exerciseId: 'knee-push-up', reps: 10 }, { exerciseId: 'half-burpee', reps: 8 }]) },
+  { id: 'w-surge', slug: 'surge', name: 'SURGE', symbol: '⚡', focus: 'cardio', difficulty: 'advanced', equipment: ['bodyweight'], format: 'intervals', identityColor: '#FDE047', progressionTier: 'advanced', description: 'Ten 40-second sprints of burpees, skaters and climbers with only 20 seconds to recover between them.', structure: { format: 'intervals', intervalWorkSec: 40, intervalRestSec: 20, intervalRounds: 10, rounds: [{ roundNumber: 1, steps: [{ exerciseId: 'burpee', durationSec: 40 }, { exerciseId: 'skater-hop', durationSec: 40 }, { exerciseId: 'mountain-climber', durationSec: 40 }] }] } },
+  { id: 'w-horizon', slug: 'horizon', name: 'HORIZON', symbol: '◐', focus: 'mixed', difficulty: 'intermediate', equipment: ['bodyweight'], format: 'fixed_rounds', identityColor: '#FB7185', progressionTier: 'standard', description: 'Inchworms, push-ups, lunges and sprawls in four long rounds that test every link in the chain.', structure: rounds(4, [{ exerciseId: 'inchworm', reps: 8 }, { exerciseId: 'push-up', reps: 12 }, { exerciseId: 'walking-lunge', reps: 16 }, { exerciseId: 'sprawl', reps: 10 }]) },
+  { id: 'w-quake', slug: 'quake', name: 'QUAKE', symbol: '◎', focus: 'lower', difficulty: 'elite', equipment: ['bodyweight'], format: 'fixed_rounds', identityColor: '#F97316', progressionTier: 'elite', description: 'Six rounds of nothing but jumping: 264 landings that punish tired legs and sloppy knees.', structure: rounds(6, [{ exerciseId: 'jump-squat', reps: 20 }, { exerciseId: 'jumping-lunge', reps: 16 }, { exerciseId: 'broad-jump', reps: 8 }]) },
+  { id: 'w-mirage', slug: 'mirage', name: 'MIRAGE', symbol: '◈', focus: 'core', difficulty: 'beginner', equipment: ['mat'], format: 'fixed_rounds', identityColor: '#C4B5FD', progressionTier: 'foundation', description: 'Dead bugs, bird dogs and bridges: slow, controlled, and harder to do well than it looks.', structure: rounds(3, [{ exerciseId: 'dead-bug', reps: 10 }, { exerciseId: 'bird-dog', reps: 10 }, { exerciseId: 'glute-bridge', reps: 15 }]) },
+  { id: 'w-vortex', slug: 'vortex', name: 'VORTEX', symbol: '🌀', focus: 'conditioning', difficulty: 'intermediate', equipment: ['bodyweight'], format: 'fixed_rounds', identityColor: '#38BDF8', progressionTier: 'standard', description: 'Squat thrusts and push-ups chased by 30 seconds of high knees, five times, with no rest built in.', structure: rounds(5, [{ exerciseId: 'squat-thrust', reps: 12 }, { exerciseId: 'push-up', reps: 10 }, { exerciseId: 'high-knees', durationSec: 30 }]) },
+  { id: 'w-eclipse', slug: 'eclipse', name: 'ECLIPSE', symbol: '◉', focus: 'upper', difficulty: 'advanced', equipment: ['bodyweight'], format: 'fixed_rounds', identityColor: '#6366F1', progressionTier: 'advanced', description: '210 push-ups across three variations; when the diamonds go, so does your pace.', structure: rounds(5, [{ exerciseId: 'push-up', reps: 20 }, { exerciseId: 'diamond-push-up', reps: 10 }, { exerciseId: 'pike-push-up', reps: 12 }]) },
+  { id: 'w-dune', slug: 'dune', name: 'DUNE', symbol: '⌒', focus: 'lower', difficulty: 'beginner', equipment: ['bodyweight'], format: 'fixed_rounds', identityColor: '#EAB308', progressionTier: 'foundation', description: 'Squats, reverse lunges and a 30-second wall sit: gentle on the joints, relentless on the quads.', structure: rounds(4, [{ exerciseId: 'air-squat', reps: 20 }, { exerciseId: 'reverse-lunge', reps: 12 }, { exerciseId: 'wall-sit', durationSec: 30 }]) },
+  { id: 'w-current', slug: 'current', name: 'CURRENT', symbol: '⟿', focus: 'cardio', difficulty: 'intermediate', equipment: ['jump-rope'], format: 'intervals', identityColor: '#22D3EE', progressionTier: 'standard', description: 'Eight 50-second rounds alternating rope and jacks with only 10 seconds to breathe.', structure: { format: 'intervals', intervalWorkSec: 50, intervalRestSec: 10, intervalRounds: 8, rounds: [{ roundNumber: 1, steps: [{ exerciseId: 'jump-rope', durationSec: 50 }, { exerciseId: 'jumping-jack', durationSec: 50 }] }] } },
+  { id: 'w-apex', slug: 'apex', name: 'APEX', symbol: '▲', focus: 'full_body', difficulty: 'elite', equipment: ['bodyweight'], format: 'chipper', identityColor: '#EF4444', progressionTier: 'elite', description: '160 reps, four movements, one pass, and the 40 burpees up front set the tone for everything after.', structure: { format: 'chipper', rounds: [{ roundNumber: 1, steps: [{ exerciseId: 'burpee', reps: 40 }, { exerciseId: 'push-up', reps: 40 }, { exerciseId: 'air-squat', reps: 40 }, { exerciseId: 'walking-lunge', reps: 40 }] }] } },
+  { id: 'w-zenith', slug: 'zenith', name: 'ZENITH', symbol: '✦', focus: 'mixed', difficulty: 'advanced', equipment: ['bench'], format: 'fixed_rounds', identityColor: '#A78BFA', progressionTier: 'advanced', description: 'Step-ups, dips and bear crawls for five rounds: legs, then arms, then everything at once.', structure: rounds(5, [{ exerciseId: 'step-up', reps: 16 }, { exerciseId: 'tricep-dip', reps: 15 }, { exerciseId: 'bear-crawl', durationSec: 30 }]) },
+  { id: 'w-rust', slug: 'rust', name: 'RUST', symbol: '⊛', focus: 'strength_endurance', difficulty: 'intermediate', equipment: ['mat'], format: 'fixed_rounds', identityColor: '#B45309', progressionTier: 'standard', description: 'Squat holds and planks bookend 15 push-ups every round; staying still is the hard part.', structure: rounds(4, [{ exerciseId: 'squat-hold', durationSec: 45 }, { exerciseId: 'push-up', reps: 15 }, { exerciseId: 'plank-hold', durationSec: 45 }]) },
+  { id: 'w-nova', slug: 'nova', name: 'NOVA', symbol: '✹', focus: 'explosive', difficulty: 'advanced', equipment: ['bodyweight'], format: 'fixed_rounds', identityColor: '#F472B6', progressionTier: 'advanced', description: 'Jump squats, broad jumps and burpees in four explosive rounds; power fades fast, and so does your lead.', structure: rounds(4, [{ exerciseId: 'jump-squat', reps: 15 }, { exerciseId: 'broad-jump', reps: 6 }, { exerciseId: 'burpee', reps: 8 }]) },
+  { id: 'w-shoal', slug: 'shoal', name: 'SHOAL', symbol: '≋', focus: 'low_impact', difficulty: 'beginner', equipment: ['mat'], format: 'fixed_rounds', identityColor: '#2DD4BF', progressionTier: 'foundation', description: 'Wall push-ups, bridges and bird dogs: a low-impact first race you win on control alone.', structure: rounds(3, [{ exerciseId: 'wall-push-up', reps: 12 }, { exerciseId: 'glute-bridge', reps: 15 }, { exerciseId: 'bird-dog', reps: 10 }]) },
+  { id: 'w-cinder', slug: 'cinder', name: 'CINDER', symbol: '▪', focus: 'core', difficulty: 'advanced', equipment: ['mat'], format: 'fixed_rounds', identityColor: '#78716C', progressionTier: 'advanced', description: 'Hollow holds, V-ups and Russian twists for five rounds; your abs quit long before your lungs do.', structure: rounds(5, [{ exerciseId: 'hollow-hold', durationSec: 30 }, { exerciseId: 'v-up', reps: 12 }, { exerciseId: 'russian-twist', reps: 20 }]) },
+  { id: 'w-stratus', slug: 'stratus', name: 'STRATUS', symbol: '☁', focus: 'mixed', difficulty: 'intermediate', equipment: ['bodyweight'], format: 'fixed_rounds', identityColor: '#CBD5E1', progressionTier: 'standard', description: 'Plank jacks, squats and shoulder taps in four rounds that keep you bouncing between floor and feet.', structure: rounds(4, [{ exerciseId: 'plank-jack', reps: 20 }, { exerciseId: 'air-squat', reps: 20 }, { exerciseId: 'shoulder-tap', reps: 20 }]) },
+  { id: 'w-bastion', slug: 'bastion', name: 'BASTION', symbol: '⬡', focus: 'strength_endurance', difficulty: 'elite', equipment: ['bench'], format: 'fixed_rounds', identityColor: '#64748B', progressionTier: 'elite', description: 'Six rounds of decline push-ups, Cossack squats and plank-to-push-ups: strength endurance with nowhere to hide.', structure: rounds(6, [{ exerciseId: 'decline-push-up', reps: 12 }, { exerciseId: 'cossack-squat', reps: 12 }, { exerciseId: 'plank-to-push-up', reps: 16 }]) },
+  { id: 'w-pulse', slug: 'pulse', name: 'PULSE', symbol: '♥', focus: 'cardio', difficulty: 'beginner', equipment: ['bodyweight'], format: 'intervals', identityColor: '#FB923C', progressionTier: 'foundation', description: 'Six 30-second rounds of high knees: the shortest race in the library, and the best place to start one.', structure: { format: 'intervals', intervalWorkSec: 30, intervalRestSec: 15, intervalRounds: 6, rounds: [{ roundNumber: 1, steps: [{ exerciseId: 'high-knees', durationSec: 30 }] }] } },
+  { id: 'w-onyx', slug: 'onyx', name: 'ONYX', symbol: '◼', focus: 'full_body', difficulty: 'intermediate', equipment: ['bodyweight'], format: 'fixed_rounds', identityColor: '#1E293B', progressionTier: 'standard', description: 'Crab walks, push-ups and lunges for four rounds; the crab walk taxes your shoulders right before every push-up set.', structure: rounds(4, [{ exerciseId: 'crab-walk', durationSec: 30 }, { exerciseId: 'push-up', reps: 12 }, { exerciseId: 'walking-lunge', reps: 12 }]) },
+  { id: 'w-aurora', slug: 'aurora', name: 'AURORA', symbol: '⌇', focus: 'mixed', difficulty: 'intermediate', equipment: ['mat'], format: 'fixed_rounds', identityColor: '#86EFAC', progressionTier: 'standard', description: 'Single-leg deadlifts, push-ups and side planks across five rounds that reward balance over speed.', structure: rounds(5, [{ exerciseId: 'single-leg-deadlift', reps: 10 }, { exerciseId: 'push-up', reps: 10 }, { exerciseId: 'side-plank', durationSec: 30 }]) },
+  { id: 'w-reef', slug: 'reef', name: 'REEF', symbol: '❋', focus: 'low_impact', difficulty: 'beginner', equipment: ['mat'], format: 'fixed_rounds', identityColor: '#14B8A6', progressionTier: 'foundation', description: 'Box breathing, dead bugs and reverse lunges: a calm, low-impact race against your own control.', structure: rounds(4, [{ exerciseId: 'box-breather', durationSec: 30 }, { exerciseId: 'dead-bug', reps: 12 }, { exerciseId: 'reverse-lunge', reps: 10 }]) },
 
   // ---------------------------------------------------------------------------
   // Tabata, Death by, longer windows and pyramids
@@ -136,8 +52,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '✶',
     focus: 'cardio',
     difficulty: 'beginner',
-    estimatedMinutesMin: 8,
-    estimatedMinutesMax: 10,
     equipment: ['bodyweight'],
     format: 'tabata',
     identityColor: '#FACC15',
@@ -152,8 +66,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '◭',
     focus: 'full_body',
     difficulty: 'intermediate',
-    estimatedMinutesMin: 13,
-    estimatedMinutesMax: 15,
     equipment: ['bodyweight'],
     format: 'tabata',
     identityColor: '#FB923C',
@@ -168,8 +80,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '⏚',
     focus: 'core',
     difficulty: 'intermediate',
-    estimatedMinutesMin: 13,
-    estimatedMinutesMax: 15,
     equipment: ['mat'],
     format: 'tabata',
     identityColor: '#E879F9',
@@ -184,8 +94,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '⊓',
     focus: 'strength_endurance',
     difficulty: 'advanced',
-    estimatedMinutesMin: 8,
-    estimatedMinutesMax: 10,
     equipment: ['dumbbells'],
     format: 'tabata',
     identityColor: '#A8A29E',
@@ -200,8 +108,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '◌',
     focus: 'conditioning',
     difficulty: 'advanced',
-    estimatedMinutesMin: 10,
-    estimatedMinutesMax: 16,
     equipment: ['bodyweight'],
     format: 'death_by',
     identityColor: '#F87171',
@@ -216,8 +122,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '▼',
     focus: 'full_body',
     difficulty: 'intermediate',
-    estimatedMinutesMin: 7,
-    estimatedMinutesMax: 11,
     equipment: ['bodyweight'],
     format: 'death_by',
     identityColor: '#818CF8',
@@ -232,8 +136,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '⊚',
     focus: 'conditioning',
     difficulty: 'intermediate',
-    estimatedMinutesMin: 9,
-    estimatedMinutesMax: 13,
     equipment: ['kettlebell'],
     format: 'death_by',
     identityColor: '#2DD4BF',
@@ -248,8 +150,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '⩓',
     focus: 'full_body',
     difficulty: 'intermediate',
-    estimatedMinutesMin: 8,
-    estimatedMinutesMax: 12,
     equipment: ['mat'],
     format: 'ladder',
     identityColor: '#D6D3D1',
@@ -264,8 +164,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '≈',
     focus: 'conditioning',
     difficulty: 'advanced',
-    estimatedMinutesMin: 16,
-    estimatedMinutesMax: 17,
     equipment: ['bodyweight'],
     format: 'emom',
     identityColor: '#38BDF8',
@@ -280,8 +178,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '⦶',
     focus: 'upper',
     difficulty: 'advanced',
-    estimatedMinutesMin: 15,
-    estimatedMinutesMax: 16,
     equipment: ['pull-up-bar'],
     format: 'emom',
     identityColor: '#A5B4FC',
@@ -300,8 +196,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '◬',
     focus: 'full_body',
     difficulty: 'beginner',
-    estimatedMinutesMin: 10,
-    estimatedMinutesMax: 11,
     equipment: ['bodyweight'],
     format: 'emom',
     identityColor: '#60A5FA',
@@ -316,8 +210,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '⁂',
     focus: 'conditioning',
     difficulty: 'intermediate',
-    estimatedMinutesMin: 12,
-    estimatedMinutesMax: 13,
     equipment: ['kettlebell'],
     format: 'emom',
     identityColor: '#3B82F6',
@@ -332,8 +224,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '⬢',
     focus: 'strength_endurance',
     difficulty: 'intermediate',
-    estimatedMinutesMin: 16,
-    estimatedMinutesMax: 17,
     equipment: ['pull-up-bar'],
     format: 'emom',
     identityColor: '#9CA3AF',
@@ -348,8 +238,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '✶',
     focus: 'full_body',
     difficulty: 'advanced',
-    estimatedMinutesMin: 10,
-    estimatedMinutesMax: 11,
     equipment: ['dumbbells'],
     format: 'emom',
     identityColor: '#F43F5E',
@@ -368,8 +256,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '◡',
     focus: 'full_body',
     difficulty: 'beginner',
-    estimatedMinutesMin: 10,
-    estimatedMinutesMax: 11,
     equipment: ['mat'],
     format: 'amrap',
     identityColor: '#34D399',
@@ -384,8 +270,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '⊚',
     focus: 'conditioning',
     difficulty: 'intermediate',
-    estimatedMinutesMin: 12,
-    estimatedMinutesMax: 13,
     equipment: ['kettlebell'],
     format: 'amrap',
     identityColor: '#8B5CF6',
@@ -400,8 +284,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '⌂',
     focus: 'strength_endurance',
     difficulty: 'intermediate',
-    estimatedMinutesMin: 18,
-    estimatedMinutesMax: 19,
     equipment: ['dumbbells'],
     format: 'amrap',
     identityColor: '#D97706',
@@ -416,8 +298,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '◢',
     focus: 'mixed',
     difficulty: 'advanced',
-    estimatedMinutesMin: 14,
-    estimatedMinutesMax: 15,
     equipment: ['pull-up-bar'],
     format: 'amrap',
     identityColor: '#0EA5E9',
@@ -436,8 +316,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '✷',
     focus: 'cardio',
     difficulty: 'advanced',
-    estimatedMinutesMin: 4,
-    estimatedMinutesMax: 5,
     equipment: ['bodyweight'],
     format: 'intervals',
     identityColor: '#DC2626',
@@ -452,8 +330,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '◒',
     focus: 'upper',
     difficulty: 'intermediate',
-    estimatedMinutesMin: 8,
-    estimatedMinutesMax: 9,
     equipment: ['band'],
     format: 'intervals',
     identityColor: '#1D4ED8',
@@ -468,8 +344,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '❖',
     focus: 'cardio',
     difficulty: 'intermediate',
-    estimatedMinutesMin: 9,
-    estimatedMinutesMax: 10,
     equipment: ['jump-rope'],
     format: 'intervals',
     identityColor: '#7FD8F5',
@@ -484,8 +358,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '▿',
     focus: 'core',
     difficulty: 'intermediate',
-    estimatedMinutesMin: 11,
-    estimatedMinutesMax: 13,
     equipment: ['mat'],
     format: 'intervals',
     identityColor: '#0F766E',
@@ -500,8 +372,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '⬟',
     focus: 'strength_endurance',
     difficulty: 'advanced',
-    estimatedMinutesMin: 10,
-    estimatedMinutesMax: 11,
     equipment: ['dumbbells'],
     format: 'intervals',
     identityColor: '#EA580C',
@@ -516,8 +386,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '✺',
     focus: 'conditioning',
     difficulty: 'elite',
-    estimatedMinutesMin: 10,
-    estimatedMinutesMax: 12,
     equipment: ['bodyweight'],
     format: 'intervals',
     identityColor: '#B91C1C',
@@ -536,8 +404,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '◠',
     focus: 'low_impact',
     difficulty: 'beginner',
-    estimatedMinutesMin: 9,
-    estimatedMinutesMax: 12,
     equipment: ['mat'],
     format: 'fixed_rounds',
     identityColor: '#A5F3FC',
@@ -552,8 +418,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '◍',
     focus: 'strength_endurance',
     difficulty: 'beginner',
-    estimatedMinutesMin: 8,
-    estimatedMinutesMax: 11,
     equipment: ['dumbbells'],
     format: 'fixed_rounds',
     identityColor: '#D6D3D1',
@@ -568,8 +432,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '⟁',
     focus: 'upper',
     difficulty: 'beginner',
-    estimatedMinutesMin: 7,
-    estimatedMinutesMax: 10,
     equipment: ['pull-up-bar', 'mat'],
     format: 'fixed_rounds',
     identityColor: '#A8A29E',
@@ -584,8 +446,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '⬣',
     focus: 'strength_endurance',
     difficulty: 'intermediate',
-    estimatedMinutesMin: 12,
-    estimatedMinutesMax: 16,
     equipment: ['dumbbells'],
     format: 'fixed_rounds',
     identityColor: '#475569',
@@ -600,8 +460,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '◮',
     focus: 'upper',
     difficulty: 'intermediate',
-    estimatedMinutesMin: 9,
-    estimatedMinutesMax: 13,
     equipment: ['pull-up-bar'],
     format: 'fixed_rounds',
     identityColor: '#84CC16',
@@ -616,8 +474,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '▰',
     focus: 'lower',
     difficulty: 'intermediate',
-    estimatedMinutesMin: 12,
-    estimatedMinutesMax: 16,
     equipment: ['bench'],
     format: 'fixed_rounds',
     identityColor: '#C2410C',
@@ -632,8 +488,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '⌁',
     focus: 'explosive',
     difficulty: 'advanced',
-    estimatedMinutesMin: 12,
-    estimatedMinutesMax: 16,
     equipment: ['bodyweight'],
     format: 'fixed_rounds',
     identityColor: '#FACC15',
@@ -648,8 +502,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '◆',
     focus: 'strength_endurance',
     difficulty: 'advanced',
-    estimatedMinutesMin: 14,
-    estimatedMinutesMax: 20,
     equipment: ['kettlebell'],
     format: 'fixed_rounds',
     identityColor: '#6D28D9',
@@ -668,8 +520,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '▱',
     focus: 'full_body',
     difficulty: 'beginner',
-    estimatedMinutesMin: 8,
-    estimatedMinutesMax: 12,
     equipment: ['mat'],
     format: 'chipper',
     identityColor: '#FCD34D',
@@ -684,8 +534,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '◩',
     focus: 'mixed',
     difficulty: 'intermediate',
-    estimatedMinutesMin: 9,
-    estimatedMinutesMax: 13,
     equipment: ['bench'],
     format: 'chipper',
     identityColor: '#65A30D',
@@ -700,8 +548,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '⊗',
     focus: 'full_body',
     difficulty: 'elite',
-    estimatedMinutesMin: 12,
-    estimatedMinutesMax: 18,
     equipment: ['dumbbells'],
     format: 'chipper',
     identityColor: '#FF5722',
@@ -720,8 +566,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '⬠',
     focus: 'conditioning',
     difficulty: 'intermediate',
-    estimatedMinutesMin: 8,
-    estimatedMinutesMax: 12,
     equipment: ['kettlebell'],
     format: 'ladder',
     identityColor: '#A16207',
@@ -736,8 +580,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '◭',
     focus: 'full_body',
     difficulty: 'elite',
-    estimatedMinutesMin: 18,
-    estimatedMinutesMax: 26,
     equipment: ['pull-up-bar'],
     format: 'ladder',
     identityColor: '#E879F9',
@@ -758,14 +600,12 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '⚓',
     focus: 'full_body',
     difficulty: 'intermediate',
-    estimatedMinutesMin: 20,
-    estimatedMinutesMax: 26,
     equipment: ['band'],
     format: 'fixed_rounds',
     identityColor: '#34D399',
     progressionTier: 'standard',
     description:
-      'Neck-safe strength: four rounds of tempo squats, band rows, push-ups, reverse lunges and dead bugs, then a wall-sit finisher. Nothing loads the neck; tempo and volume do the work.',
+      'Neck-friendly strength: four rounds of tempo squats, band rows, push-ups, reverse lunges and dead bugs, then a wall-sit finisher. Nothing loads the neck; tempo and volume do the work.',
     notes: [
       'Session: PLUMB warm-up (5 min), KEEL (about 22 min), STILL cool-down (5 min).',
       'Effort: RPE 7-8. The last two reps of each set are hard, form still clean. Rest 60 s between rounds.',
@@ -798,8 +638,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '◒',
     focus: 'low_impact',
     difficulty: 'beginner',
-    estimatedMinutesMin: 4,
-    estimatedMinutesMax: 6,
     equipment: ['band'],
     format: 'fixed_rounds',
     identityColor: '#6EE7B7',
@@ -822,8 +660,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '△',
     focus: 'full_body',
     difficulty: 'intermediate',
-    estimatedMinutesMin: 14,
-    estimatedMinutesMax: 19,
     equipment: ['band', 'mat'],
     format: 'fixed_rounds',
     identityColor: '#38BDF8',
@@ -849,8 +685,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '▵',
     focus: 'low_impact',
     difficulty: 'beginner',
-    estimatedMinutesMin: 4,
-    estimatedMinutesMax: 6,
     equipment: ['band', 'mat'],
     format: 'fixed_rounds',
     identityColor: '#7DD3FC',
@@ -871,8 +705,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '◬',
     focus: 'upper',
     difficulty: 'beginner',
-    estimatedMinutesMin: 8,
-    estimatedMinutesMax: 12,
     equipment: ['band'],
     format: 'fixed_rounds',
     identityColor: '#FBBF24',
@@ -900,8 +732,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '道',
     focus: 'full_body',
     difficulty: 'beginner',
-    estimatedMinutesMin: 9,
-    estimatedMinutesMax: 13,
     equipment: ['mat'],
     format: 'fixed_rounds',
     identityColor: '#E2E8F0',
@@ -923,8 +753,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '拳',
     focus: 'conditioning',
     difficulty: 'intermediate',
-    estimatedMinutesMin: 11,
-    estimatedMinutesMax: 13,
     equipment: ['bodyweight'],
     format: 'intervals',
     identityColor: '#FACC15',
@@ -945,8 +773,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '浪',
     focus: 'lower',
     difficulty: 'intermediate',
-    estimatedMinutesMin: 15,
-    estimatedMinutesMax: 21,
     equipment: ['bodyweight'],
     format: 'fixed_rounds',
     identityColor: '#22C55E',
@@ -967,8 +793,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '虎',
     focus: 'upper',
     difficulty: 'intermediate',
-    estimatedMinutesMin: 13,
-    estimatedMinutesMax: 18,
     equipment: ['mat'],
     format: 'fixed_rounds',
     identityColor: '#F97316',
@@ -989,8 +813,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '巨',
     focus: 'strength_endurance',
     difficulty: 'intermediate',
-    estimatedMinutesMin: 16,
-    estimatedMinutesMax: 22,
     equipment: ['dumbbells'],
     format: 'fixed_rounds',
     identityColor: '#3B82F6',
@@ -1012,8 +834,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '刀',
     focus: 'explosive',
     difficulty: 'advanced',
-    estimatedMinutesMin: 16,
-    estimatedMinutesMax: 17,
     equipment: ['bodyweight'],
     format: 'emom',
     identityColor: '#A855F7',
@@ -1034,8 +854,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '将',
     focus: 'strength_endurance',
     difficulty: 'advanced',
-    estimatedMinutesMin: 10,
-    estimatedMinutesMax: 15,
     equipment: ['bodyweight'],
     format: 'ladder',
     identityColor: '#DC2626',
@@ -1056,8 +874,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '百',
     focus: 'full_body',
     difficulty: 'advanced',
-    estimatedMinutesMin: 15,
-    estimatedMinutesMax: 24,
     equipment: ['mat'],
     format: 'fixed_rounds',
     identityColor: '#FDE047',
@@ -1078,8 +894,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '獣',
     focus: 'full_body',
     difficulty: 'elite',
-    estimatedMinutesMin: 20,
-    estimatedMinutesMax: 27,
     equipment: ['pull-up-bar'],
     format: 'fixed_rounds',
     identityColor: '#0D9488',
@@ -1103,8 +917,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '◓',
     focus: 'mobility',
     difficulty: 'beginner',
-    estimatedMinutesMin: 5,
-    estimatedMinutesMax: 7,
     equipment: ['mat'],
     format: 'intervals',
     identityColor: '#FDBA74',
@@ -1120,8 +932,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '◇',
     focus: 'mobility',
     difficulty: 'beginner',
-    estimatedMinutesMin: 4,
-    estimatedMinutesMax: 6,
     equipment: ['mat'],
     format: 'fixed_rounds',
     identityColor: '#93C5FD',
@@ -1137,8 +947,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '✧',
     focus: 'mobility',
     difficulty: 'beginner',
-    estimatedMinutesMin: 4,
-    estimatedMinutesMax: 6,
     equipment: ['mat'],
     format: 'intervals',
     identityColor: '#FDE68A',
@@ -1154,8 +962,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '⟐',
     focus: 'mobility',
     difficulty: 'beginner',
-    estimatedMinutesMin: 6,
-    estimatedMinutesMax: 8,
     equipment: ['bodyweight'],
     format: 'intervals',
     identityColor: '#FCA5A5',
@@ -1173,8 +979,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '⊥',
     focus: 'mobility',
     difficulty: 'beginner',
-    estimatedMinutesMin: 5,
-    estimatedMinutesMax: 6,
     equipment: ['band'],
     format: 'fixed_rounds',
     identityColor: '#A7F3D0',
@@ -1197,8 +1001,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '礼',
     focus: 'mobility',
     difficulty: 'beginner',
-    estimatedMinutesMin: 5,
-    estimatedMinutesMax: 7,
     equipment: ['bodyweight'],
     format: 'intervals',
     identityColor: '#FECDD3',
@@ -1222,8 +1024,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '◑',
     focus: 'mobility',
     difficulty: 'beginner',
-    estimatedMinutesMin: 6,
-    estimatedMinutesMax: 8,
     equipment: ['mat'],
     format: 'intervals',
     identityColor: '#818CF8',
@@ -1239,8 +1039,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '◖',
     focus: 'mobility',
     difficulty: 'beginner',
-    estimatedMinutesMin: 5,
-    estimatedMinutesMax: 7,
     equipment: ['mat'],
     format: 'fixed_rounds',
     identityColor: '#5EEAD4',
@@ -1263,8 +1061,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '○',
     focus: 'mobility',
     difficulty: 'beginner',
-    estimatedMinutesMin: 7,
-    estimatedMinutesMax: 9,
     equipment: ['mat'],
     format: 'intervals',
     identityColor: '#C7D2FE',
@@ -1281,8 +1077,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '◌',
     focus: 'mobility',
     difficulty: 'beginner',
-    estimatedMinutesMin: 5,
-    estimatedMinutesMax: 6,
     equipment: ['mat'],
     format: 'fixed_rounds',
     identityColor: '#99F6E4',
@@ -1304,8 +1098,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '◎',
     focus: 'mobility',
     difficulty: 'beginner',
-    estimatedMinutesMin: 5,
-    estimatedMinutesMax: 6,
     equipment: ['bodyweight'],
     format: 'fixed_rounds',
     identityColor: '#C4B5FD',
@@ -1328,8 +1120,6 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     symbol: '礼',
     focus: 'mobility',
     difficulty: 'beginner',
-    estimatedMinutesMin: 6,
-    estimatedMinutesMax: 7,
     equipment: ['mat'],
     format: 'fixed_rounds',
     identityColor: '#BFDBFE',
@@ -1344,3 +1134,9 @@ export const WORKOUT_SEEDS: WorkoutSeed[] = [
     structure: rounds(1, [hold('hip-flexor-stretch', 60), hold('downward-dog', 45), hold('cobra-stretch', 40), hold('open-book', 60), hold('doorway-chest-stretch', 60), hold('child-pose', 45), hold('box-breather', 60)]),
   },
 ];
+
+/** Minutes are worked out from the structure, so a page never promises something the clock disagrees with. */
+export const WORKOUT_SEEDS: WorkoutSeed[] = [...BENCHMARKS, ...DAILIES].map((w) => {
+  const { min, max } = minutesRange(w.structure);
+  return { ...w, estimatedMinutesMin: min, estimatedMinutesMax: max };
+});

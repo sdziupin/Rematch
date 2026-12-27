@@ -1,51 +1,66 @@
-import React, { useCallback, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { arenaTint, Bubble, FocusLines } from '../../src/components/Arena';
 import { Button } from '../../src/components/Button';
 import { TrendChart } from '../../src/components/charts';
 import { confirmAction, showToast } from '../../src/components/Dialogs';
 import { ExerciseAnimation } from '../../src/components/ExerciseAnimation';
-import { StructurePreview } from '../../src/components/StructurePreview';
 import { Icon } from '../../src/components/Icon';
-import { Card, Chip, EmptyState, Pill, Screen, ScreenHeader, SectionTitle, Segmented, Stat, WorkoutMark } from '../../src/components/ui';
+import { headroom, Monster, MonsterTile } from '../../src/components/Monster';
+import { StructurePreview } from '../../src/components/StructurePreview';
+import { Card, Chip, EmptyState, Pill, Screen, ScreenHeader, SectionTitle, Segmented, Stat } from '../../src/components/ui';
+import { helpersFor } from '../../src/content/daily';
+import { banter, monsterCard } from '../../src/content/monsters';
+import { insideOf } from '../../src/content/moves';
 import { WORKOUT_SEEDS } from '../../src/content/seed';
 import { EQUIPMENT_LABELS, type EquipmentId } from '../../src/content/types';
-import { getExercisesByIds, loadWorkoutPlan, parseJsonArray } from '../../src/db/repository';
-import type { ExerciseRow, PersonalBestRow, ResultRow } from '../../src/db/schema';
+import { getExercisesByIds, getWorkoutById, loadWorkoutPlan, parseJsonArray } from '../../src/db/repository';
+import type { ExerciseRow, PersonalBestRow, ResultRow, WorkoutRow } from '../../src/db/schema';
+import { battleStyle } from '../../src/domain/battle';
 import { categoryForSwaps, easierChain, presetSwaps, SCALING_LABELS } from '../../src/domain/scaling';
 import type { PartialKey, ScalingCategory, WorkoutStructure } from '../../src/domain/types';
-import { formatDuration, formatScore, titleCase } from '../../src/domain/utils';
-import { formatLabel, structureLabel } from '../../src/engine/workoutEngine';
+import { formatDuration, formatScore, minutesLabel, titleCase } from '../../src/domain/utils';
+import { minutesRange, structureLabel } from '../../src/engine/workoutEngine';
 import { useLayout } from '../../src/hooks/useLayout';
 import { archiveCustomWorkout } from '../../src/services/customWorkoutService';
 import { difficultyLabel } from '../../src/services/recommendationService';
-import { getPb, listResults } from '../../src/services/sessionService';
+import { getBeaten, getLastSize, getPb, listResults } from '../../src/services/sessionService';
 import { getWorkoutTrend, type TrendPoint } from '../../src/services/statsService';
 import { beginWorkout, resolveDanglingSession } from '../../src/services/startWorkout';
 import { useSettings } from '../../src/store/settingsStore';
-import { colors, fonts, radius, readable, spacing, typography, makeStyles } from '../../src/theme';
+import { colors, elevation, fonts, makeStyles, radius, readable, spacing, typography, withAlpha } from '../../src/theme';
 
 const VARIANTS: PartialKey[] = ['full', 'three_quarter', 'half', 'quarter'];
 const VARIANT_LABEL: Record<PartialKey, string> = { full: 'Full', three_quarter: '¾', half: '½', quarter: '¼' };
+const MONSTER = 176;
 
 type Plan = NonNullable<Awaited<ReturnType<typeof loadWorkoutPlan>>>;
+/** Who runs next to you: your best, your last attempt, or nobody. */
+type Rival = 'best' | 'last' | 'none';
 
 export default function WorkoutDetailScreen() {
   const styles = useStyles();
   const defaultOpponent = useSettings((st) => st.defaultOpponent);
+  const neckFriendly = useSettings((st) => st.neckFriendly);
   const params = useLocalSearchParams<{ id: string; variant?: string; program?: string; key?: string }>();
   const router = useRouter();
   const { isWide } = useLayout();
   const insets = useSafeAreaInsets();
-  const [partialKey, setPartialKey] = useState<PartialKey>((VARIANTS as string[]).includes(params.variant ?? '') ? (params.variant as PartialKey) : 'full');
+  const [chosenSize, setPartialKey] = useState<PartialKey | null>((VARIANTS as string[]).includes(params.variant ?? '') ? (params.variant as PartialKey) : null);
+  const partialKey = chosenSize ?? 'full';
   const [plan, setPlan] = useState<Plan | null>(null);
   const [missing, setMissing] = useState(false);
   const [exercises, setExercises] = useState<Map<string, ExerciseRow>>(new Map());
   const [swaps, setSwaps] = useState<Record<string, string>>({});
+  const [easierOpen, setEasierOpen] = useState(false);
   const [pb, setPb] = useState<PersonalBestRow | null>(null);
   const [results, setResults] = useState<ResultRow[]>([]);
   const [trend, setTrend] = useState<TrendPoint[]>([]);
+  const [wins, setWins] = useState(0);
+  const [warmup, setWarmup] = useState<WorkoutRow | null>(null);
+  const [picked, setPicked] = useState<Rival | null>(null);
   const [starting, setStarting] = useState(false);
 
   const chainOf = useCallback((id: string) => easierChain(id, (x) => exercises.get(x)?.easierVariantId), [exercises]);
@@ -57,8 +72,14 @@ export default function WorkoutDetailScreen() {
   }, [plan, swaps]);
   const scaling: ScalingCategory = useMemo(() => categoryForSwaps(activeSwaps, chainOf), [activeSwaps, chainOf]);
 
+  // No size in the link: open the one finished here last, because that is the one with a time to beat.
+  useEffect(() => {
+    if (!chosenSize) void getLastSize(params.id).then((size) => setPartialKey((now) => now ?? size ?? 'full'));
+  }, [params.id, chosenSize]);
+
   const load = useCallback(async () => {
-    const p = await loadWorkoutPlan(params.id, partialKey);
+    if (!chosenSize) return;
+    const p = await loadWorkoutPlan(params.id, chosenSize);
     if (!p) {
       setMissing(true);
       return;
@@ -74,7 +95,8 @@ export default function WorkoutDetailScreen() {
     }
     setExercises(map);
     setTrend(await getWorkoutTrend(p.workout.id, p.version.id));
-  }, [params.id, partialKey]);
+    setWins((await getBeaten()).get(p.workout.id)?.wins ?? 0);
+  }, [params.id, chosenSize]);
 
   const loadScores = useCallback(async () => {
     if (!plan) return;
@@ -92,6 +114,12 @@ export default function WorkoutDetailScreen() {
       void loadScores();
     }, [loadScores]),
   );
+  useEffect(() => {
+    const helper = helpersFor(params.id);
+    if (helper) getWorkoutById(helper.warmupId).then(setWarmup);
+  }, [params.id]);
+
+  const sizes = useMemo(() => (plan ? VARIANTS.flatMap((key) => (plan.sizes[key] ? [{ key, minutes: minutesRange(plan.sizes[key]) }] : [])) : []), [plan]);
 
   if (missing) {
     return (
@@ -103,9 +131,13 @@ export default function WorkoutDetailScreen() {
   }
   if (!plan) return <Screen>{null}</Screen>;
 
-  const w = { ...plan.workout, identityColor: readable(plan.workout.identityColor) };
+  const w = plan.workout;
+  const color = w.identityColor;
+  const tint = readable(color);
+  const card = monsterCard(w.id);
+  const style = battleStyle(w.kind);
+  const fight = style === 'fight';
   const structure: WorkoutStructure = plan.structure;
-  const isBenchmark = (w.kind ?? 'benchmark') === 'benchmark';
   const uniqueMoves = [...new Set(plan.structure.rounds.flatMap((r) => r.steps.map((s) => s.exerciseId)))];
   const scalable = uniqueMoves.filter((id) => chainOf(id).length > 1);
   const last = results[0] ?? null;
@@ -113,7 +145,18 @@ export default function WorkoutDetailScreen() {
   const equipment = parseJsonArray(w.equipmentJson).filter((e) => e !== 'bodyweight') as EquipmentId[];
   const program = params.program ? { programEnrollmentId: params.program, programSessionKey: params.key ?? null } : {};
 
-  const start = async (opponentSessionId: string | null) => {
+  // Profile › "Rematch button races" decides who runs along by default.
+  const rivals: { key: Rival; label: string; sessionId: string | null }[] = fight
+    ? [
+        ...(pb ? [{ key: 'best' as const, label: `Best ${formatScore(pb)}`, sessionId: pb.sessionId }] : []),
+        ...(last && last.sessionId !== pb?.sessionId ? [{ key: 'last' as const, label: `Last ${formatScore(last)}`, sessionId: last.sessionId }] : []),
+        ...(pb || last ? [{ key: 'none' as const, label: 'Nobody', sessionId: null }] : []),
+      ]
+    : [];
+  const wanted: Rival[] = picked ? [picked] : defaultOpponent === 'last' ? ['last', 'best'] : ['best', 'last'];
+  const rival = wanted.map((k) => rivals.find((r) => r.key === k)).find((r) => !!r) ?? rivals[0] ?? null;
+
+  const start = async () => {
     if (starting) return;
     setStarting(true);
     try {
@@ -125,7 +168,7 @@ export default function WorkoutDetailScreen() {
         }),
       );
       if (!proceed) return;
-      await beginWorkout({ workoutId: w.id, partialKey, scalingCategory: scaling, swaps: activeSwaps, opponentSessionId, ...program });
+      await beginWorkout({ workoutId: w.id, partialKey, scalingCategory: scaling, swaps: activeSwaps, opponentSessionId: rival?.sessionId ?? null, ...program });
       router.push('/workout/active');
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'Could not start the workout.', { tone: 'error' });
@@ -156,70 +199,148 @@ export default function WorkoutDetailScreen() {
 
   const trendValues = trend.filter((t) => t.variantId === plan.variant.id && t.scaling === scaling).map((t) => t.value);
   const scoreType = plan.version.rulesJson.includes('"reps"') ? 'reps' : 'time';
-
-  // Profile › "Rematch button races" decides who the main button races when both exist.
-  const raceLastFirst = defaultOpponent === 'last' && !!last && !!pb && last.sessionId !== pb.sessionId;
-  const primary = isBenchmark && pb && !raceLastFirst
-    ? { title: 'Rematch your best', icon: 'trophy' as const, run: () => start(pb.sessionId) }
-    : isBenchmark && last
-      ? { title: 'Rematch last attempt', icon: 'bolt' as const, run: () => start(last.sessionId) }
-      : { title: isBenchmark ? 'Start first attempt' : 'Start', icon: 'play' as const, run: () => start(null) };
-  const secondary: { title: string; run: () => void }[] = [];
-  if (isBenchmark && pb && last && last.sessionId !== pb.sessionId)
-    secondary.push(raceLastFirst ? { title: 'Race your best', run: () => start(pb.sessionId) } : { title: 'Race last attempt', run: () => start(last.sessionId) });
-  if (isBenchmark && results.length > 1)
-    secondary.push({
-      title: 'Choose opponent',
-      run: () =>
-        router.push({
-          pathname: '/opponent/[workoutId]',
-          params: { workoutId: w.id, variant: partialKey, scaling, swaps: JSON.stringify(activeSwaps), ...(params.program ? { program: params.program, key: params.key } : {}) },
-        }),
-    });
-  if (results.length > 0) secondary.push({ title: 'Just train', run: () => start(null) });
+  const race = rival?.sessionId ? (rival.key === 'best' && pb ? pb : last) : null;
 
   const headerBlock = (
-    <View style={styles.hero}>
-      <WorkoutMark name={w.name} color={w.identityColor} size={52} />
-      <Text style={styles.eyebrow}>
-        {structureLabel(plan.structure)} · {difficultyLabel(w.difficulty)} · {titleCase(w.focus)}
-        {w.source === 'custom' ? ' · Custom' : ''}
-        {!isBenchmark ? (w.kind === 'warmup' ? ' · Warm-up' : ' · Cool-down') : ''}
-      </Text>
-      <Text style={styles.name} accessibilityRole="header">
+    <View style={[styles.arena, { backgroundColor: arenaTint(color, 0.13), borderColor: withAlpha(tint, 0.28) }]}>
+      <FocusLines color={tint} y={40} inner={26} opacity={colors.scheme === 'light' ? 0.2 : 0.13} />
+      <Bubble>{wins > 0 && fight ? banter('rematch', wins) : card.taunt}</Bubble>
+      <Monster
+        workoutId={w.id}
+        color={color}
+        size={MONSTER}
+        mood={style === 'wake' ? 'sleep' : 'idle'}
+        alive
+        style={{ marginTop: 14 - MONSTER * headroom(w.id, color) }}
+        accessibilityLabel={`${w.name}: ${card.species}`}
+      />
+      <Text style={styles.name} accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit>
         {w.name}
       </Text>
-      <Text style={styles.duration}>
-        {w.estimatedMinutesMin}–{w.estimatedMinutesMax} min · {equipment.length ? equipment.map((e) => EQUIPMENT_LABELS[e] ?? e).join(', ') : 'No equipment'}
-      </Text>
+      <Text style={styles.species}>{card.species}</Text>
+      <View style={styles.pills}>
+        <Pill label={structureLabel(plan.structure)} color={tint} />
+        <Pill label={difficultyLabel(w.difficulty)} />
+        <Pill label={w.kind === 'warmup' ? 'Warm-up' : w.kind === 'cooldown' ? 'Cool-down' : w.kind === 'flow' ? 'Slow flow' : titleCase(w.focus)} />
+        {(equipment.length ? equipment : []).map((e) => (
+          <Pill key={e} label={EQUIPMENT_LABELS[e] ?? e} />
+        ))}
+        {w.source === 'custom' ? <Pill label="Custom" /> : null}
+        {neckFriendly && insideOf(w.id)?.loadsNeck ? <Pill label="Loads the neck" color={colors.behind} /> : null}
+        {wins > 0 ? <Pill label={fight ? `Beaten ${wins}×` : `Done ${wins}×`} color={colors.pb} /> : null}
+      </View>
+    </View>
+  );
+
+  const about = (
+    <View style={styles.about}>
       {w.description ? <Text style={styles.description}>{w.description}</Text> : null}
+      <Card accent={tint} style={styles.tip}>
+        <View style={[styles.tipIcon, { backgroundColor: withAlpha(tint, 0.16) }]}>
+          <Icon name="target" size={18} color={tint} strokeWidth={2.2} />
+        </View>
+        <View style={styles.flex}>
+          <Text style={styles.tipTitle}>{fight ? 'How to beat it' : 'How to do it well'}</Text>
+          <Text style={styles.tipText}>{card.tip}</Text>
+        </View>
+      </Card>
+    </View>
+  );
+
+  const sizeBlock = (
+    <View style={styles.sizes} accessibilityRole="radiogroup" accessibilityLabel="Workout size">
+      {sizes.map(({ key, minutes }) => {
+        const on = key === partialKey;
+        return (
+          <Pressable
+            key={key}
+            onPress={() => setPartialKey(key)}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: on }}
+            accessibilityLabel={`${VARIANT_LABEL[key]} size, ${minutesLabel(minutes.min, minutes.max)}`}
+            style={(st) => [styles.size, on && { backgroundColor: withAlpha(tint, 0.16), borderColor: tint }, st.pressed && styles.pressed]}
+          >
+            <Text style={[styles.sizeLabel, on && { color: colors.text }]}>{VARIANT_LABEL[key]}</Text>
+            <Text style={styles.sizeMinutes}>{minutesLabel(minutes.min, minutes.max)}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+
+  const warmupRow = warmup && fight && (
+    <Card onPress={() => router.push(`/workout/${warmup.id}`)} style={styles.warmup} accessibilityLabel={`Warm up with ${warmup.name} first`}>
+      <MonsterTile workoutId={warmup.id} color={warmup.identityColor} size={44} />
+      <View style={styles.flex}>
+        <Text style={styles.warmupTitle}>Cold? Wake up {warmup.name} first</Text>
+        <Text style={styles.swapSub}>Warm-up, {minutesLabel(warmup.estimatedMinutesMin, warmup.estimatedMinutesMax)}</Text>
+      </View>
+      <Icon name="forward" size={16} color={colors.textMuted} />
+    </Card>
+  );
+
+  const workoutBlock = (
+    <View>
+      <SectionTitle style={styles.sectionHead} right={scaling === 'rx' ? undefined : <Pill label={SCALING_LABELS[scaling]} color={colors.behind} />}>{fight ? 'The fight' : 'The plan'}</SectionTitle>
+      <StructurePreview structure={structure} exercises={exercises} swaps={swaps} onExercisePress={(id) => router.push(`/exercise/${id}`)} />
       {notes.length > 0 ? (
         <View style={styles.notes} accessibilityLabel="Coaching notes">
           {notes.map((n) => (
-            <Text key={n} style={styles.note}>
-              {`•  ${n}`}
-            </Text>
+            <View key={n} style={styles.noteRow}>
+              <View style={[styles.noteDot, { backgroundColor: tint }]} />
+              <Text style={styles.note}>{n}</Text>
+            </View>
           ))}
         </View>
       ) : null}
     </View>
   );
 
-  const actions = (
-    <View style={styles.actions}>
-      <Button title={primary.title} icon={primary.icon} size="lg" loading={starting} onPress={primary.run} />
-      {secondary.length > 0 && (
-        <View style={styles.secondaryRow}>
-          {secondary.map((a) => (
-            <Button key={a.title} title={a.title} variant="secondary" size="sm" onPress={a.run} style={styles.flex} />
-          ))}
+  const easierBlock = scalable.length > 0 && (
+    <View style={styles.swapList}>
+      <Pressable onPress={() => setEasierOpen((v) => !v)} accessibilityRole="button" accessibilityState={{ expanded: easierOpen }} style={(st) => [styles.swapHead, st.pressed && styles.pressed]}>
+        <Icon name="swap" size={18} color={colors.textSecondary} />
+        <View style={styles.flex}>
+          <Text style={styles.swapName}>Make it easier</Text>
+          <Text style={styles.swapSub}>{scaling === 'rx' ? 'Swap any movement for a kinder one' : `${Object.keys(activeSwaps).length} swapped, saved as ${SCALING_LABELS[scaling].toLowerCase()}`}</Text>
         </View>
-      )}
-      {results.length === 0 && isBenchmark && <Text style={styles.hint}>Your first attempt becomes the opponent for every rematch after it.</Text>}
+        <View style={{ transform: [{ rotate: easierOpen ? '-90deg' : '90deg' }] }}>
+          <Icon name="forward" size={16} color={colors.textMuted} />
+        </View>
+      </Pressable>
+      {easierOpen ? (
+        <>
+          <View style={styles.presets}>
+            <Chip label="As written" selected={scaling === 'rx'} onPress={() => setSwaps({})} />
+            <Chip label="Easier" selected={scaling === 'scaled'} onPress={() => setSwaps(presetSwaps(scalable, chainOf, 1))} />
+            <Chip label="Easiest" selected={scaling === 'modified'} onPress={() => setSwaps(presetSwaps(scalable, chainOf, 2))} />
+          </View>
+          {scalable.map((rx) => {
+            const chosen = swaps[rx] ?? rx;
+            const level = chainOf(rx).indexOf(chosen);
+            return (
+              <Pressable
+                key={rx}
+                onPress={() => cycleSwap(rx)}
+                accessibilityRole="button"
+                accessibilityLabel={`${exercises.get(rx)?.name}: doing ${exercises.get(chosen)?.name}. Tap to change.`}
+                style={(st) => [styles.swapRow, (st as { hovered?: boolean }).hovered && styles.swapHover]}
+              >
+                <ExerciseAnimation exerciseId={chosen} category={exercises.get(chosen)?.category} size={40} playing={false} />
+                <View style={styles.flex}>
+                  <Text style={styles.swapName}>{exercises.get(chosen)?.name ?? chosen}</Text>
+                  <Text style={styles.swapSub}>{level === 0 ? 'As written' : `Instead of ${exercises.get(rx)?.name ?? rx}`}</Text>
+                </View>
+                <Icon name="swap" size={16} color={level === 0 ? colors.textMuted : colors.behind} />
+              </Pressable>
+            );
+          })}
+        </>
+      ) : null}
     </View>
   );
 
-  const stats = isBenchmark && (
+  const stats = fight && results.length > 0 && (
     <Card style={styles.statsCard}>
       <View style={styles.statsRow}>
         <Stat label="Best" value={pb ? formatScore(pb) : '—'} color={pb ? colors.pb : undefined} style={styles.flex} />
@@ -230,56 +351,35 @@ export default function WorkoutDetailScreen() {
         <TrendChart values={trendValues} lowerIsBetter={scoreType === 'time'} width={isWide ? 340 : 300} format={(v) => (scoreType === 'reps' ? `${v}` : formatDuration(v))} />
       )}
       <Text style={styles.statsNote}>
-        {VARIANT_LABEL[partialKey]} · {SCALING_LABELS[scaling]}. Scores only compare within the same version, size and scaling.
+        {VARIANT_LABEL[partialKey]}, {SCALING_LABELS[scaling]}. Scores only compare within the same version, size and scaling.
       </Text>
     </Card>
   );
 
-  const options = (
-    <>
-      <SectionTitle>Size</SectionTitle>
-      <Segmented options={VARIANTS.map((v) => ({ key: v, label: VARIANT_LABEL[v] }))} value={partialKey} onChange={setPartialKey} fill />
-      {isBenchmark && scalable.length > 0 && (
-        <>
-          <SectionTitle right={<Pill label={SCALING_LABELS[scaling]} color={scaling === 'rx' ? colors.accent : colors.behind} />}>Scaling</SectionTitle>
-          <View style={styles.presets}>
-            <Chip label="All RX" selected={scaling === 'rx'} onPress={() => setSwaps({})} />
-            <Chip label="All scaled" onPress={() => setSwaps(presetSwaps(scalable, chainOf, 1))} />
-            <Chip label="All modified" onPress={() => setSwaps(presetSwaps(scalable, chainOf, 2))} />
-          </View>
-          <View style={styles.swapList}>
-            {scalable.map((rx, i) => {
-              const chosen = swaps[rx] ?? rx;
-              const level = chainOf(rx).indexOf(chosen);
-              return (
-                <Pressable
-                  key={rx}
-                  onPress={() => cycleSwap(rx)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${exercises.get(rx)?.name}: doing ${exercises.get(chosen)?.name}. Tap to change.`}
-                  style={(st) => [styles.swapRow, i > 0 && styles.swapDivider, (st as { hovered?: boolean }).hovered && styles.swapHover]}
-                >
-                  <ExerciseAnimation exerciseId={chosen} category={exercises.get(chosen)?.category} size={40} playing={false} />
-                  <View style={styles.flex}>
-                    <Text style={styles.swapName}>{exercises.get(chosen)?.name ?? chosen}</Text>
-                    <Text style={styles.swapSub}>{level === 0 ? 'As prescribed' : `Instead of ${exercises.get(rx)?.name ?? rx}`}</Text>
-                  </View>
-                  <Pill label={level === 0 ? 'RX' : level === 1 ? 'Scaled' : 'Modified'} color={level === 0 ? undefined : colors.behind} />
-                  <Icon name="swap" size={16} color={colors.textMuted} />
-                </Pressable>
-              );
-            })}
-          </View>
-        </>
-      )}
-    </>
-  );
-
-  const workoutBlock = (
-    <>
-      <SectionTitle>The workout</SectionTitle>
-      <StructurePreview structure={structure} exercises={exercises} swaps={swaps} onExercisePress={(id) => router.push(`/exercise/${id}`)} />
-    </>
+  const actions = (
+    <View style={styles.actions}>
+      {rivals.length > 0 && rival ? (
+        <View style={styles.rivals}>
+          <Text style={styles.rivalLabel}>Racing</Text>
+          <Segmented options={rivals.map((r) => ({ key: r.key, label: r.label }))} value={rival.key} onChange={setPicked} fill style={styles.flex} />
+          {results.length > 2 ? (
+            <Button
+              title="More"
+              variant="ghost"
+              size="sm"
+              onPress={() =>
+                router.push({
+                  pathname: '/opponent/[workoutId]',
+                  params: { workoutId: w.id, variant: partialKey, scaling, swaps: JSON.stringify(activeSwaps), ...(params.program ? { program: params.program, key: params.key } : {}) },
+                })
+              }
+            />
+          ) : null}
+        </View>
+      ) : null}
+      <Button title={!fight ? `Start ${w.name}` : race ? `Rematch: beat ${formatScore(race)}` : `Fight ${w.name}`} icon={race ? 'bolt' : 'play'} size="lg" loading={starting} onPress={() => void start()} />
+      {results.length === 0 && fight ? <Text style={styles.hint}>Your first time becomes the one to beat.</Text> : null}
+    </View>
   );
 
   return (
@@ -306,23 +406,29 @@ export default function WorkoutDetailScreen() {
       />
       {isWide ? (
         <View style={styles.columns}>
-          <View style={styles.flex}>
+          <View style={styles.main}>
             {headerBlock}
             {workoutBlock}
           </View>
           <View style={styles.side}>
+            {sizeBlock}
+            {actions}
+            {about}
             {stats}
-            {options}
-            <View style={{ marginTop: spacing.xl }}>{actions}</View>
+            {easierBlock}
+            {warmupRow}
           </View>
         </View>
       ) : (
-        <>
+        <View style={styles.main}>
           {headerBlock}
-          {stats}
-          {options}
+          {sizeBlock}
+          {about}
           {workoutBlock}
-        </>
+          {warmupRow}
+          {stats}
+          {easierBlock}
+        </View>
       )}
     </Screen>
   );
@@ -330,29 +436,46 @@ export default function WorkoutDetailScreen() {
 
 const useStyles = makeStyles(() => ({
   flex: { flex: 1 },
+  pressed: { opacity: 0.7 },
+  sectionHead: { marginTop: spacing.sm },
   row: { flexDirection: 'row', gap: 4 },
-  hero: { gap: 6, marginBottom: spacing.lg },
-  eyebrow: { ...typography.overline, color: colors.textMuted, marginTop: spacing.md },
-  name: { ...typography.display, fontSize: 44, lineHeight: 48, color: colors.text },
-  duration: { ...typography.callout, color: colors.textSecondary },
-  description: { ...typography.body, color: colors.textSecondary, marginTop: spacing.sm, maxWidth: 620 },
-  notes: { marginTop: spacing.sm, gap: spacing.xs, maxWidth: 620 },
-  note: { ...typography.callout, color: colors.textSecondary },
+  main: { flex: 1, gap: spacing.md },
+  arena: { alignItems: 'center', borderRadius: radius.xl + 6, borderWidth: 1, overflow: 'hidden', paddingTop: spacing.md + 2, paddingBottom: spacing.md + 2, paddingHorizontal: spacing.md, ...elevation(1) },
+  name: { ...typography.display, fontSize: 44, lineHeight: 48, color: colors.text, textAlign: 'center' },
+  species: { ...typography.callout, color: colors.textSecondary, textAlign: 'center', marginTop: 2 },
+  pills: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 6, marginTop: spacing.sm + 4 },
+  about: { gap: spacing.md },
+  description: { ...typography.body, color: colors.textSecondary, maxWidth: 620 },
+  tip: { flexDirection: 'row', gap: spacing.sm + 4, alignItems: 'flex-start' },
+  tipIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  tipTitle: { ...typography.callout, fontFamily: fonts.semibold, color: colors.text },
+  tipText: { ...typography.callout, color: colors.textSecondary, marginTop: 2 },
+  sizes: { flexDirection: 'row', gap: spacing.sm },
+  size: { flex: 1, alignItems: 'center', paddingVertical: 9, borderRadius: radius.md + 2, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.surface },
+  sizeLabel: { fontFamily: fonts.display, fontSize: 17, lineHeight: 21, color: colors.textSecondary },
+  sizeMinutes: { ...typography.caption, fontSize: 12, color: colors.textMuted },
+  warmup: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 4 },
+  warmupTitle: { ...typography.callout, fontFamily: fonts.semibold, color: colors.text },
+  notes: { marginTop: spacing.md, gap: spacing.sm, maxWidth: 620 },
+  noteRow: { flexDirection: 'row', gap: spacing.sm + 2 },
+  noteDot: { width: 5, height: 5, borderRadius: 3, marginTop: 8 },
+  note: { ...typography.callout, color: colors.textSecondary, flex: 1 },
   statsCard: { gap: spacing.md + 4 },
   statsRow: { flexDirection: 'row', gap: spacing.md },
   statsNote: { ...typography.caption, color: colors.textMuted },
   actions: { gap: spacing.sm + 2 },
-  secondaryRow: { flexDirection: 'row', gap: spacing.sm },
+  rivals: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 2 },
+  rivalLabel: { ...typography.caption, color: colors.textMuted },
   hint: { ...typography.caption, color: colors.textMuted, textAlign: 'center' },
-  presets: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: spacing.sm + 4 },
+  presets: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: 12, paddingBottom: spacing.sm },
   swapList: { backgroundColor: colors.surface, borderRadius: radius.xl, borderWidth: 1, borderColor: colors.border, overflow: 'hidden' },
-  swapRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 4, paddingVertical: 10, paddingHorizontal: 12 },
-  swapDivider: { borderTopWidth: 1, borderTopColor: colors.border },
+  swapHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 4, paddingVertical: 14, paddingHorizontal: spacing.md },
+  swapRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 4, paddingVertical: 10, paddingHorizontal: 12, borderTopWidth: 1, borderTopColor: colors.border },
   swapHover: { backgroundColor: colors.surfaceRaised },
   swapName: { ...typography.callout, fontFamily: fonts.semibold, color: colors.text },
   swapSub: { ...typography.caption, color: colors.textMuted },
-  columns: { flexDirection: 'row', gap: spacing.xxl, alignItems: 'flex-start' },
-  side: { width: 380 },
+  columns: { flexDirection: 'row', gap: spacing.xl, alignItems: 'flex-start' },
+  side: { width: 380, gap: spacing.md },
   footer: { borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.background, paddingHorizontal: spacing.md + 4, paddingTop: spacing.sm + 4 },
   footerInner: { width: '100%', maxWidth: 720, alignSelf: 'center' },
 }));

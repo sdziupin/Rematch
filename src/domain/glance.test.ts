@@ -35,24 +35,25 @@ test('the widget timeline rolls the week over and ages the last race', () => {
 });
 
 test('reminders skip today once trained and stop when the goal is met', () => {
-  const plan = planReminders({ ...input([at(13), at(15)]), hour: 18 }, NOW);
+  const waiting = (d: Date) => ({ theme: d.getDay() === 4 ? 'Fight Thursday' : 'Another day', name: 'GOOSE', taunt: 'HONK.' });
+  const plan = planReminders({ ...input([at(13), at(15)]), hour: 18, waiting }, NOW);
   // Trained today: first reminder is Thursday; then Friday... until the week is met (it isn't).
   assert.equal(new Date(plan[0].at).getDate(), 16);
   assert.equal(plan.length, 3);
-  assert.match(plan[0].title, /One to go/);
-  assert.match(plan[0].body, /TEMPEST/);
+  assert.equal(plan[0].title, 'Fight Thursday: one to go this week');
+  assert.equal(plan[0].body, 'GOOSE says: "HONK."');
 
   const met = planReminders({ ...input([at(13), at(14), at(15)]), hour: 18 }, NOW);
   // Goal met: nothing until Monday's new week.
   assert.equal(new Date(met[0].at).getDate(), 20);
-  assert.equal(met[0].title, 'New week, new race');
+  assert.equal(met[0].title, 'New week, new monsters');
 });
 
 test('reminders today only when the hour is still ahead and nothing is logged', () => {
   const plan = planReminders({ ...input([]), hour: 18 }, NOW);
   assert.equal(new Date(plan[0].at).getDate(), 15);
   assert.equal(new Date(plan[0].at).getHours(), 18);
-  assert.match(plan[0].body, /set the mark/);
+  assert.equal(plan[0].body, '0 of 3 done.');
   const late = planReminders({ ...input([]), hour: 8 }, NOW);
   assert.equal(new Date(late[0].at).getDate(), 16);
 });

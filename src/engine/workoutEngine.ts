@@ -1,3 +1,4 @@
+import { CHANGEOVER_SEC, secondsPerRep } from '../domain/pace';
 import type {
   ActiveWorkoutState,
   PartialKey,
@@ -754,27 +755,47 @@ export function describeStructure(structure: WorkoutStructure): string {
   }
 }
 
-/** Rough expected duration in minutes, used for planning and recommendations. */
-export function estimateStructureMinutes(structure: WorkoutStructure, secondsPerRep = 3): number {
+/** Seconds per rep: one number for everything, or a pace per exercise. */
+export type Pace = number | ((exerciseId: string) => number);
+
+/** How long a structure takes, in seconds. `changeoverSec` is added for every movement. */
+export function estimateStructureSeconds(structure: WorkoutStructure, pace: Pace = 3, changeoverSec = 0): number {
+  const secFor = typeof pace === 'number' ? () => pace : pace;
   const rounds = buildRounds(structure);
-  if (structure.format === 'amrap') return Math.round((timeCapFor(structure) ?? 0) / 60000);
-  if (structure.format === 'emom') {
-    return Math.round(rounds.reduce((sum, r) => sum + (r.windowSec ?? DEFAULT_EMOM_WINDOW_SEC), 0) / 60);
-  }
+  if (structure.format === 'amrap') return (timeCapFor(structure) ?? 0) / 1000;
+  if (structure.format === 'emom') return rounds.reduce((sum, r) => sum + (r.windowSec ?? DEFAULT_EMOM_WINDOW_SEC), 0);
   if (structure.format === 'death_by') {
     // Lasts until the work no longer fits in the window (about two thirds of it, tired).
     let windows = 0;
     for (const r of rounds) {
-      const work = r.exercises.reduce((sum, e) => sum + e.targetReps * secondsPerRep, 0);
+      const work = r.exercises.reduce((sum, e) => sum + e.targetReps * secFor(e.exerciseId), 0);
       if (work > (r.windowSec ?? DEFAULT_EMOM_WINDOW_SEC) * 0.85) break;
       windows += 1;
     }
-    return Math.max(1, Math.round(((windows + 1) * (rounds[0]?.windowSec ?? DEFAULT_EMOM_WINDOW_SEC)) / 60));
+    return (windows + 1) * (rounds[0]?.windowSec ?? DEFAULT_EMOM_WINDOW_SEC);
   }
+  const changeover = structure.format === 'intervals' || structure.format === 'tabata' ? 0 : changeoverSec;
   let sec = 0;
   for (const r of rounds) {
-    for (const e of r.exercises) sec += e.durationSec ?? e.targetReps * secondsPerRep;
+    for (const e of r.exercises) sec += (e.durationSec ?? e.targetReps * secFor(e.exerciseId)) + changeover;
     sec += r.restAfterSec ?? 0;
   }
-  return Math.max(1, Math.round(sec / 60));
+  return sec;
+}
+
+/** Rough length of a structure in minutes at one flat pace, for comparing structures. */
+export function estimateStructureMinutes(structure: WorkoutStructure, pace: Pace = 3): number {
+  return Math.max(1, Math.round(estimateStructureSeconds(structure, pace) / 60));
+}
+
+/** What to expect on the clock: exact for formats run by it, a range for the rest. */
+export function minutesRange(structure: WorkoutStructure): { min: number; max: number } {
+  const minutes = estimateStructureSeconds(structure, secondsPerRep, CHANGEOVER_SEC) / 60;
+  if (structure.format === 'amrap' || structure.format === 'emom' || structure.format === 'intervals' || structure.format === 'tabata') {
+    const exact = Math.max(1, Math.round(minutes));
+    return { min: exact, max: exact };
+  }
+  if (structure.format === 'death_by') return { min: Math.max(1, Math.round(minutes - 2)), max: Math.round(minutes + 2) };
+  const min = Math.max(1, Math.round(minutes * 0.9));
+  return { min, max: Math.max(min + 1, Math.round(minutes * 1.3)) };
 }

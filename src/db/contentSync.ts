@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm';
-import { EXERCISE_SEEDS, PARTIAL_FRACTIONS, WORKOUT_SEEDS, scaleStructure } from '../content/seed';
+import { EXERCISE_SEEDS, PARTIAL_FRACTIONS, SIZES_VERSION, WORKOUT_SEEDS, scaleStructure } from '../content/seed';
 import type { WorkoutStructure } from '../domain/types';
 import { ENGINE_VERSION, raceModeFor, scoringFor } from '../engine/workoutEngine';
 import { type Db, getDb, withTransaction } from './client';
@@ -39,20 +39,35 @@ function storedIdentity(v: typeof schema.workoutVersions.$inferSelect): string {
   return versionIdentity(JSON.parse(v.structureJson) as WorkoutStructure, scoring);
 }
 
+/** Variants somebody has trained on. Their results only make sense against the structure they were done with. */
+async function variantsInUse(tx: Db, versionId: string): Promise<Set<string>> {
+  const rows = await tx.selectDistinct({ id: schema.workoutSessions.workoutVariantId }).from(schema.workoutSessions).where(eq(schema.workoutSessions.workoutVersionId, versionId));
+  return new Set(rows.map((r) => r.id));
+}
+
 async function ensureVariants(tx: Db, versionId: string, structure: WorkoutStructure, now: number) {
-  const existing = await tx.select({ partialKey: schema.workoutVariants.partialKey }).from(schema.workoutVariants).where(eq(schema.workoutVariants.workoutVersionId, versionId));
-  const have = new Set(existing.map((v) => v.partialKey));
+  const existing = await tx.select().from(schema.workoutVariants).where(eq(schema.workoutVariants.workoutVersionId, versionId));
+  const have = new Map(existing.map((v) => [v.partialKey, v]));
+  let used: Set<string> | null = null;
   for (const partial of PARTIAL_FRACTIONS) {
-    if (have.has(partial.key)) continue;
-    await tx.insert(schema.workoutVariants).values({
-      id: `${versionId}-${partial.key}`,
-      workoutVersionId: versionId,
-      partialKey: partial.key,
-      label: partial.label,
-      fraction: partial.fraction,
-      structureJson: JSON.stringify(scaleStructure(structure, partial.fraction)),
-      createdAt: now,
-    });
+    const structureJson = JSON.stringify(scaleStructure(structure, partial.fraction));
+    const current = have.get(partial.key);
+    if (!current) {
+      await tx.insert(schema.workoutVariants).values({
+        id: `${versionId}-${partial.key}`,
+        workoutVersionId: versionId,
+        partialKey: partial.key,
+        label: partial.label,
+        fraction: partial.fraction,
+        structureJson,
+        createdAt: now,
+      });
+      continue;
+    }
+    if (current.structureJson === structureJson) continue;
+    used ??= await variantsInUse(tx, versionId);
+    // A better way to cut the sizes reaches the ones nobody has raced yet.
+    if (!used.has(current.id)) await tx.update(schema.workoutVariants).set({ structureJson }).where(eq(schema.workoutVariants.id, current.id));
   }
 }
 
@@ -104,7 +119,7 @@ export async function ensureWorkoutVersion(tx: Db, workoutId: string, structure:
 }
 
 export function libraryContentHash(): string {
-  return hashString(JSON.stringify({ e: EXERCISE_SEEDS, w: WORKOUT_SEEDS, p: PARTIAL_FRACTIONS, engine: ENGINE_VERSION }));
+  return hashString(JSON.stringify({ e: EXERCISE_SEEDS, w: WORKOUT_SEEDS, p: PARTIAL_FRACTIONS, sizes: SIZES_VERSION, engine: ENGINE_VERSION }));
 }
 
 async function getMeta(tx: Db, key: string): Promise<string | null> {

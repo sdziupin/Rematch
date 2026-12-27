@@ -257,7 +257,9 @@ export async function finishSession(sessionId: string, state: ActiveWorkoutState
       return { resultId: existing.id, isNewPb: false, previousPb: null };
     }
 
-    const abandoned = !!options.abandoned;
+    // A Death by lost in its very first minute is a false start: nothing was beaten and there is nothing to beat.
+    const falseStart = state.structure.format === 'death_by' && state.phase === 'completed' && !state.roundsCompleted;
+    const abandoned = !!options.abandoned || falseStart;
     const scoreType: ScoreType = state.scoring ?? 'time';
     const timeCapped = scoreType === 'time' && state.endedBy === 'time_cap';
     const isComplete = !abandoned && state.phase === 'completed' && !timeCapped;
@@ -424,6 +426,21 @@ export async function getLastResult(workoutId: string, variantId: string, scalin
 }
 
 /** Past attempts that can race you: finished results with checkpoint telemetry. */
+/** The size this workout was last finished in, so its page opens on the rematch. */
+export async function getLastSize(workoutId: string): Promise<PartialKey | null> {
+  const db = getDb();
+  const { workoutResults: r, workoutVariants: v } = schema;
+  const [last] = await db
+    .select({ variantId: r.workoutVariantId })
+    .from(r)
+    .where(and(eq(r.workoutId, workoutId), eq(r.isComplete, true), eq(r.isAbandoned, false)))
+    .orderBy(desc(r.createdAt))
+    .limit(1);
+  if (!last) return null;
+  const [variant] = await db.select({ key: v.partialKey }).from(v).where(eq(v.id, last.variantId)).limit(1);
+  return (variant?.key as PartialKey | undefined) ?? null;
+}
+
 export async function listOpponents(key: CompatKey) {
   const results = await listResults(key.workoutId, key.workoutVariantId, key.scalingCategory, key.workoutVersionId);
   const pb = await getPb(key.workoutId, key.workoutVersionId, key.workoutVariantId, key.scalingCategory);
@@ -537,13 +554,44 @@ export async function getWorkoutStatsMap(): Promise<Record<string, { pb?: schema
   return out;
 }
 
+export interface Beaten {
+  /** Finished attempts, any size and any scaling. */
+  wins: number;
+  firstAt: number;
+  lastAt: number;
+}
+
+/** Every monster beaten at least once, across all versions of its workout. */
+export async function getBeaten(): Promise<Map<string, Beaten>> {
+  const rows = await getDb()
+    .select({ workoutId: schema.workoutResults.workoutId, at: schema.workoutResults.createdAt })
+    .from(schema.workoutResults)
+    .where(and(eq(schema.workoutResults.isComplete, true), eq(schema.workoutResults.isAbandoned, false)));
+  const out = new Map<string, Beaten>();
+  for (const { workoutId, at } of rows) {
+    const b = out.get(workoutId);
+    out.set(workoutId, b ? { wins: b.wins + 1, firstAt: Math.min(b.firstAt, at), lastAt: Math.max(b.lastAt, at) } : { wins: 1, firstAt: at, lastAt: at });
+  }
+  return out;
+}
+
 export async function getRecentWorkoutIds(limit = 5): Promise<string[]> {
   const rows = await getDb().select({ workoutId: schema.workoutResults.workoutId }).from(schema.workoutResults).orderBy(desc(schema.workoutResults.createdAt)).limit(limit * 3);
   return [...new Set(rows.map((r) => r.workoutId))].slice(0, limit);
 }
 
+/** When something last hurt, or null. */
+export async function lastPainAt(): Promise<number | null> {
+  const rows = await getDb()
+    .select({ at: schema.postWorkoutFeedback.createdAt })
+    .from(schema.postWorkoutFeedback)
+    .where(eq(schema.postWorkoutFeedback.painReported, true))
+    .orderBy(desc(schema.postWorkoutFeedback.createdAt))
+    .limit(1);
+  return rows[0]?.at ?? null;
+}
+
 export async function hadPainRecently(days = 3): Promise<boolean> {
-  const since = now() - days * 24 * 60 * 60 * 1000;
-  const rows = await getDb().select().from(schema.postWorkoutFeedback).where(eq(schema.postWorkoutFeedback.painReported, true));
-  return rows.some((r) => r.createdAt >= since);
+  const at = await lastPainAt();
+  return at !== null && at >= now() - days * 24 * 60 * 60 * 1000;
 }

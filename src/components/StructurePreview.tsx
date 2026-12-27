@@ -1,7 +1,8 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import type { ExerciseRow } from '../db/schema';
 import type { WorkoutExerciseStep, WorkoutStructure } from '../domain/types';
+import { climbText } from '../domain/utils';
 import { DEATH_BY_DEFAULTS, TABATA_DEFAULTS, describeStructure, roundNoun } from '../engine/workoutEngine';
 import { colors, fonts, radius, spacing, typography, makeStyles } from '../theme';
 import { ExerciseAnimation } from './ExerciseAnimation';
@@ -22,7 +23,29 @@ function stepText(step: WorkoutExerciseStep, structure: WorkoutStructure): strin
   return `${step.reps ?? 0}`;
 }
 
-function StepRow({ step, structure, exercises, swaps, onPress }: { step: WorkoutExerciseStep; structure: WorkoutStructure; exercises: Map<string, ExerciseRow>; swaps?: Record<string, string>; onPress?: (id: string) => void }) {
+const amountOf = (s: WorkoutExerciseStep) => s.durationSec ?? s.reps ?? 0;
+
+/** Rungs of the same movements are one row each with all of their amounts, not the same list again and again. */
+function rungs(structure: WorkoutStructure): { step: WorkoutExerciseStep; text: string }[] | null {
+  const { rounds } = structure;
+  const shape = (r: (typeof rounds)[number]) => r.steps.map((s) => `${s.exerciseId}${s.durationSec ? 's' : ''}`).join('|');
+  if (rounds.length < 3 || !rounds.every((r) => shape(r) === shape(rounds[0]))) return null;
+  return rounds[0].steps.map((step, i) => ({ step, text: climbText(rounds.map((r) => amountOf(r.steps[i])), step.durationSec ? ' s' : '') }));
+}
+
+/** Equal rounds in a row are shown once. */
+function runs(structure: WorkoutStructure): { from: number; to: number; steps: WorkoutExerciseStep[] }[] {
+  const out: { from: number; to: number; steps: WorkoutExerciseStep[]; same: string }[] = [];
+  for (const r of structure.rounds) {
+    const same = JSON.stringify(r.steps);
+    const before = out[out.length - 1];
+    if (before?.same === same) before.to = r.roundNumber;
+    else out.push({ from: r.roundNumber, to: r.roundNumber, steps: r.steps, same });
+  }
+  return out;
+}
+
+function StepRow({ step, structure, exercises, swaps, onPress, climb }: { step: WorkoutExerciseStep; structure: WorkoutStructure; exercises: Map<string, ExerciseRow>; swaps?: Record<string, string>; onPress?: (id: string) => void; /** Amounts over all rounds, instead of one. */ climb?: string }) {
   const styles = useStyles();
   const id = swaps?.[step.exerciseId] ?? step.exerciseId;
   const ex = exercises.get(id);
@@ -32,15 +55,16 @@ function StepRow({ step, structure, exercises, swaps, onPress }: { step: Workout
       onPress={onPress ? () => onPress(id) : undefined}
       disabled={!onPress}
       accessibilityRole={onPress ? 'button' : undefined}
-      accessibilityLabel={`${stepText(step, structure)} ${ex?.name ?? id}`}
+      accessibilityLabel={climb ? `${ex?.name ?? id}, ${climb}` : `${stepText(step, structure)} ${ex?.name ?? id}`}
       style={(s) => [styles.step, (s as { hovered?: boolean }).hovered && styles.stepHover]}
     >
       <ExerciseAnimation exerciseId={id} category={ex?.category} size={48} playing={false} />
-      <Text style={styles.amount}>{stepText(step, structure)}</Text>
+      {climb ? null : <Text style={styles.amount}>{stepText(step, structure)}</Text>}
       <View style={styles.flex}>
         <Text style={styles.name} numberOfLines={1}>
           {ex?.name ?? id}
         </Text>
+        {climb ? <Text style={styles.climb}>{climb}</Text> : null}
         {swapped && <Text style={styles.swapped}>scaled from {exercises.get(step.exerciseId)?.name ?? step.exerciseId}</Text>}
       </View>
       {onPress && <Icon name="forward" size={16} color={colors.textMuted} />}
@@ -97,13 +121,26 @@ export function StructurePreview({ structure, exercises, swaps, onExercisePress 
         {rounds[0]?.steps.map((s, i) => row(s, `s${i}`))}
       </>
     );
-  } else {
-    body = rounds.map((r) => (
-      <View key={r.roundNumber} style={styles.group}>
+  } else if (rungs(structure)) {
+    body = (
+      <>
         <Text style={styles.groupTitle}>
-          {roundNoun(structure)} {r.roundNumber}
+          {rounds.length} {roundNoun(structure).toLowerCase()}s, the reps change
         </Text>
-        {r.steps.map((s, i) => row(s, `${r.roundNumber}-${i}`))}
+        {rungs(structure)!.map(({ step, text }, i) => (
+          <StepRow key={`c${i}`} step={step} structure={structure} exercises={exercises} swaps={swaps} onPress={onExercisePress} climb={text} />
+        ))}
+      </>
+    );
+  } else {
+    body = runs(structure).map((r) => (
+      <View key={r.from} style={styles.group}>
+        <Text style={styles.groupTitle}>
+          {roundNoun(structure)}
+          {r.to > r.from ? 's' : ''} {r.from}
+          {r.to > r.from ? `–${r.to}` : ''}
+        </Text>
+        {r.steps.map((s, i) => row(s, `${r.from}-${i}`))}
       </View>
     ));
   }
@@ -127,5 +164,6 @@ const useStyles = makeStyles(() => ({
   stepHover: { backgroundColor: colors.surfaceRaised },
   amount: { fontFamily: fonts.display, fontSize: 17, lineHeight: 22, letterSpacing: -0.3, color: colors.text, minWidth: 40, textAlign: 'right', fontVariant: ['tabular-nums'] },
   name: { ...typography.callout, color: colors.text },
+  climb: { ...typography.figure, fontSize: 14, lineHeight: 19, color: colors.textSecondary },
   swapped: { ...typography.caption, color: colors.behind },
 }));

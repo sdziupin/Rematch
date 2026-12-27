@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="./docs/screenshots/hero.png" alt="REMATCH: you vs. you" width="100%" />
+  <img src="./docs/screenshots/hero.png" alt="REMATCH: every workout is a monster" width="100%" />
 </p>
 
 <h1 align="center">REMATCH</h1>
 
 <p align="center">
-  Benchmark workouts where your last attempt is the opponent.<br/>
-  Race your own recorded splits and see exactly where you won or lost it.<br/>
+  Every workout is a monster, and a new one waits every day.<br/>
+  Knock it out, then come back and race your own recorded splits.<br/>
   iOS, Android and the web. Offline, no account.
 </p>
 
@@ -22,9 +22,11 @@
 
 ## The idea
 
-Most workout apps record a result. REMATCH records a race.
+Most workout apps record a result. REMATCH records a fight, and then a race.
 
-Every movement and every round of a benchmark is a checkpoint. The next time you do that workout, your previous attempt runs alongside you on those same checkpoints, so you know whether you're ahead or behind while it still matters, not just at the end.
+Every workout is a monster with a face, a temper and a health bar. Each rep takes a point off it. Knock it out and it joins your collection; quit and it laughs.
+
+Every movement and every round is also a checkpoint. The next time you do that workout, your previous attempt runs alongside you on those same checkpoints, so you know whether you're ahead or behind while it still matters, not just at the end.
 
 There's no leaderboard and no stranger to chase. Just you and the last version of you.
 
@@ -35,25 +37,25 @@ There's no leaderboard and no stranger to chase. Just you and the last version o
     <td width="25%"><img src="./docs/screenshots/phone-today.png" alt="Today" /></td>
     <td width="25%"><img src="./docs/screenshots/phone-workout.png" alt="Workout detail" /></td>
     <td width="25%"><img src="./docs/screenshots/phone-active.png" alt="Live rematch" /></td>
-    <td width="25%"><img src="./docs/screenshots/phone-result.png" alt="Result and splits" /></td>
+    <td width="25%"><img src="./docs/screenshots/phone-result.png" alt="Result" /></td>
   </tr>
   <tr>
-    <td align="center"><sub><b>Today</b><br/>Weekly goal, today's pick, recent bests</sub></td>
-    <td align="center"><sub><b>Workout</b><br/>Size, scaling, history, opponent</sub></td>
-    <td align="center"><sub><b>Live rematch</b><br/>Delta and race lanes from real splits</sub></td>
-    <td align="center"><sub><b>Result</b><br/>Where you won or lost it</sub></td>
+    <td align="center"><sub><b>Today</b><br/>The monster of the day, in the size you have time for</sub></td>
+    <td align="center"><sub><b>Workout</b><br/>How to beat it, what is inside, who to race</sub></td>
+    <td align="center"><sub><b>Live rematch</b><br/>Its health, your lead over past you</sub></td>
+    <td align="center"><sub><b>Result</b><br/>The knockout, then where you won or lost time</sub></td>
   </tr>
   <tr>
     <td><img src="./docs/screenshots/phone-library.png" alt="Workout library" /></td>
+    <td><img src="./docs/screenshots/phone-monsters.png" alt="Monster collection" /></td>
     <td><img src="./docs/screenshots/phone-exercise.png" alt="Exercise demo" /></td>
     <td><img src="./docs/screenshots/phone-progress.png" alt="Progress" /></td>
-    <td><img src="./docs/screenshots/phone-program.png" alt="Program" /></td>
   </tr>
   <tr>
-    <td align="center"><sub><b>Workouts</b><br/>82 benchmarks, programs, your own</sub></td>
-    <td align="center"><sub><b>Exercises</b><br/>118 animated demos with cues</sub></td>
+    <td align="center"><sub><b>Workouts</b><br/>127 workouts, 8 programs, your own</sub></td>
+    <td align="center"><sub><b>Monsters</b><br/>Everyone you have beaten, and who is still out there</sub></td>
+    <td align="center"><sub><b>Exercises</b><br/>133 animated demos with cues</sub></td>
     <td align="center"><sub><b>Progress</b><br/>Totals, calendar, muscle map</sub></td>
-    <td align="center"><sub><b>Programs</b><br/>Multi-week plans that re-test</sub></td>
   </tr>
 </table>
 
@@ -65,27 +67,29 @@ On wide screens the tab bar becomes a sidebar and every screen gets a two-column
 </p>
 <p align="center">
   <img src="./docs/screenshots/desktop-workout.png" alt="Workout detail on desktop" width="49%" />
-  <img src="./docs/screenshots/desktop-progress.png" alt="Progress on desktop" width="49%" />
+  <img src="./docs/screenshots/desktop-monsters.png" alt="Monster collection on desktop" width="49%" />
 </p>
 
 ## What's inside
 
 | | |
 |---|---|
+| **Monsters** | 127 original creatures, one for every workout, and a new face for each one you build. They breathe, blink, flinch when you finish a movement, talk back while you rest and end up flat on the floor. A tip on every page says how to beat it. Each knockout fills the collection and moves you up eight ranks, from Civilian to Slightly Bored. |
+| **Monster of the day** | A workout for every day, forever. Each weekday has a theme (Strong Monday, Turbo Tuesday, Tall Wednesday, Fight Thursday, Flex Friday, Boss Saturday, Slow Sunday), holidays bring their own monster, and everyone comes back for a rematch a few weeks later. It fits your level, equipment and usual session length, gets harder or easier with how the last sessions felt, and turns gentle after something hurt. Do it full, ¾ or ½, or swap it for another monster. Warm-up and cool-down included. |
+| **Surprise me** | One tap spins the reel and picks a monster for the minutes, level and equipment you have. |
 | **Checkpoint racing** | A split at every movement and round. The live delta compares you at the same checkpoint and flips the moment past-you reaches your next one first. |
 | **Any opponent** | Race your best, your last attempt, or any finished attempt. |
 | **Honest personal bests** | Kept separately for each workout version, size (full, ¾, ½, ¼) and scaling (RX, scaled, modified). Editing a workout creates a new version, so old results stay comparable. |
 | **Every format** | For time, chippers, ladders and pyramids, AMRAP, EMOM (and every 2 or 3 minutes), intervals, Tabata, Death by, time caps and prescribed rest. Timed holds and rests run their own clocks. |
 | **Scaling** | Swap any movement for its easier variant before or during a workout. The result is filed as scaled or modified automatically. |
-| **Exercise library** | 118 movements, each demonstrated by an original anime-style hero in your accent colour, with coaching cues, common mistakes, a muscle map and easier or harder progressions. |
+| **Exercise library** | 133 movements, each demonstrated by an original anime-style hero in your accent colour, with coaching cues, common mistakes, a muscle map and easier or harder progressions. |
 | **Programs** | Seven multi-week plans. Each opens and closes on the same benchmark, so the last session is a rematch against the person who started. |
-| **Neck collection** | Strength, posture and mobility sessions that keep load off the neck, in their own tab: KEEL, MAST and BEACON with easier versions, warm-up and cool-down. |
+| **Easy on the neck** | On by default: the daily plan leaves out overhead work, sit-ups, punches and hard jumps, lists mark the neck-friendly workouts, and a workout that does load the neck says so. KEEL, MAST and BEACON, with easier versions, warm-up and cool-down, have their own tab. |
 | **Combat collection** | Strength built from fight moves, in its own tab: nine sessions from DOJO to KAIJU (horse stances, knuckle and explosive push-ups, uppercut squats, kicks, dumbbells and pull-ups), with a warm-up, a cool-down and the four-week FIGHT CAMP. |
-| **Workout of the day** | On featured days Today shows the whole session on one card. One button starts the next part, and each result hands over to the one after it. |
 | **Builder** | Make your own benchmarks in any format, ladders and pyramids included. They race, version and track bests like the built-in ones. |
 | **Make it yours** | Four themes (Automatic, Graphite, Midnight for OLED, Daylight) and six accents, applied instantly. Choose who the Rematch button races, turn the live movement demos off, set the extra-rest step. |
 | **Progress** | Weekly goal and streaks, an 18-week calendar, a 30-day muscle map, first, latest and best for every benchmark, and full history. |
-| **Built for training** | Countdown beeps that mix with your music, an optional voice coach, haptics, keep-awake, big touch targets, pause and resume. Motion is short and purposeful (springs under your finger, rings that glide, a burst for a new best) and steps aside when the phone asks for reduced motion. |
+| **Built for training** | Countdown beeps, punches and a knockout that mix with your music, an optional voice coach, haptics, keep-awake, big touch targets, pause and resume. Motion is short and purposeful (springs under your finger, rings that glide, a burst for a new best) and steps aside when the phone asks for reduced motion. |
 | **Health sync** | Apple Health on iPhone, Health Connect on Android (so Google Fit, Fitbit and others see it too). Each finished workout is saved once with the right workout type, its pauses and an energy estimate from your weight; deleting a result removes it again. Recent sessions catch up on their own, and heart rate from your watch shows on every result. Opt-in from Profile. |
 | **On iPhone** | Home and Lock Screen widgets for this week's goal and your last race. A Live Activity with the clock and the delta on the Lock Screen and in the Dynamic Island. Rest alerts when the phone is in your pocket, and training reminders on days the week still needs you. All opt-in from Profile. |
 | **Web app** | Responsive layout, keyboard shortcuts, installable as a PWA, works offline after the first visit. |
@@ -93,18 +97,18 @@ On wide screens the tab bar becomes a sidebar and every screen gets a two-column
 
 ## Content
 
-**82 original benchmarks** (TEMPEST, EMBER, RIPTIDE, AVALANCHE, SUMMIT, VORTEX, ONYX, FLINT, ECHO, CAIRN and more), **6 warm-ups**, **6 cool-downs** and **8 programs**.
+**109 original fights** (TEMPEST, a thundercloud with anger issues; KEEL, a walrus captain; TURBO, a snail with a jet engine; COUCH, NOODLE, JACKPOT and more), **7 warm-ups**, **7 cool-downs**, **4 slow flows** and **8 programs**.
 
-| Format | Benchmarks | Scored by |
+| Format | Fights | Scored by |
 |---|---:|---|
-| For time | 41 | time |
+| For time | 56 | time |
 | Chipper | 6 | time |
-| Ladder and pyramid | 5 | time |
-| Intervals | 11 | total reps |
-| AMRAP | 5 | rounds + reps |
-| EMOM, E2MOM, E3MOM | 7 | total reps |
-| Tabata (8 × 20 s on / 10 s off per movement) | 4 | total reps |
-| Death by (one more rep every minute until you miss one) | 3 | total reps |
+| Ladder and pyramid | 9 | time |
+| Intervals | 13 | total reps |
+| AMRAP | 7 | rounds + reps |
+| EMOM, E2MOM, E3MOM | 8 | total reps |
+| Tabata (8 × 20 s on / 10 s off per movement) | 6 | total reps |
+| Death by (one more rep every minute until you miss one) | 4 | total reps |
 
 Workouts are tagged by equipment (bodyweight, mat, pull-up bar, dumbbells, kettlebell, bench or box, jump rope, resistance band) and level (beginner to elite), so recommendations only suggest what you can actually do.
 
@@ -121,7 +125,7 @@ Workouts are tagged by equipment (bodyweight, mat, pull-up bar, dumbbells, kettl
 
 ## Design
 
-REMATCH is quiet and precise. The interface stays out of the way so the clock and the delta can do the talking. It ships dark (Graphite); Midnight is true black for OLED, Daylight is warm paper white with soft shadows instead of hairlines, and Automatic follows the phone. Six accents (Volt, Mint, Aqua, Orchid, Flamingo, Mono) each have a dark-ground and a deeper light-ground value, so text in the accent stays above 4.5:1.
+The interface is quiet and precise; the monsters are not. Controls stay out of the way so the clock, the delta and whoever you are fighting can do the talking. It ships dark (Graphite); Midnight is true black for OLED, Daylight is warm paper white with soft shadows instead of hairlines, and Automatic follows the phone. Six accents (Volt, Mint, Aqua, Orchid, Flamingo, Mono) each have a dark-ground and a deeper light-ground value, so text in the accent stays above 4.5:1.
 
 Graphite tokens:
 
@@ -138,8 +142,9 @@ Graphite tokens:
 
 - **Type.** Inter Tight for names and numbers, Inter for everything else. All figures are tabular so clocks and splits never jitter.
 - **One accent.** Selected chips invert to white instead of turning green, which keeps the signal colour for actions and race state.
-- **No emoji.** Each workout gets its own colour and a monogram, so it looks the same on every platform.
+- **No emoji.** Each workout gets its own colour and its own monster, so it looks the same on every platform.
 - **The hero.** Every demo is drawn in code, frame by frame: a bald, deadpan hero with ink contours, cel shading, a cape that follows the movement and a few manga effects. The suit takes your accent colour. No images or video.
+- **The monsters.** Drawn in code with the same ink and hard shadows as the hero: a small kit of limbs, faces and hats, six moods each (idle, laughing, hit, worried, out cold, asleep) and plasters as the fight goes on. The ones you haven't beaten are only an outline.
 - **The mark.** A solid disc (you) just ahead of an outlined one (past you). `npm run generate:icons` renders it into every app and web icon.
 
 Tokens live in [`src/theme`](./src/theme). `colors` is a live palette: `makeStyles` sheets rebuild once per theme change, so switching theme or accent re-tints every screen without a reload. Every screen builds on the kit in [`src/components/ui.tsx`](./src/components/ui.tsx) and the motion primitives in [`src/components/motion.tsx`](./src/components/motion.tsx).
@@ -233,7 +238,7 @@ Secrets: `IOS_DIST_P12_BASE64`, `IOS_DIST_P12_PASSWORD` (Apple Distribution cert
 ### Checks
 
 ```bash
-npm test           # 592 tests: engine, race, scoring, stats, DB lifecycle, migrations, backup, content, animations, Health, widgets, reminders
+npm test           # 690 tests: engine, race, scoring, stats, daily plan, DB lifecycle, migrations, backup, content, animations, monsters, Health, widgets, reminders
 npm run typecheck
 ```
 
@@ -241,10 +246,11 @@ npm run typecheck
 
 | Command | What it does |
 |---|---|
-| `npm run screenshots` | Races TEMPEST twice in a fresh browser and captures every screen in `docs/screenshots/` (needs `serve:web` running). `--appearance light --accent aqua` shoots another look, `--phone-only` skips desktop |
+| `npm run screenshots` | Trains for a few days in a fresh browser with a fake clock and captures every screen in `docs/screenshots/` (needs `serve:web` running). `--appearance light --accent aqua` shoots another look, `--phone-only` skips desktop |
 | `npm run generate:icons` | Renders the brand mark into the app, splash, adaptive and web icons |
 | `npm run generate:sounds` | Re-synthesises the cue sounds in `assets/sounds/` |
 | `npm run motion-sheet -- out.html --only burpee,pull-up` | Renders exercise animations as a contact sheet. `--accent aqua --appearance light` shows another look, `--thumbs` the small stills used in lists |
+| `npm run monster-sheet -- out.html --only keel,turbo --moods` | Renders monsters as a contact sheet, one per workout or in all six moods. `--small` shows the list size, `--damage 2` the plasters |
 
 Both Playwright scripts accept `CHROMIUM_PATH` to use an existing Chromium.
 
@@ -266,10 +272,11 @@ app/                 Expo Router screens
 src/
   animation/         Skeleton and pose solver, the drawn hero (figure, cape, gear, effects), motions for every exercise
   components/        UI kit, charts, race UI, dialogs, wordmark
-  content/           Exercises, workouts, programs (+ validation tests)
+  content/           Exercises, workouts, programs, the daily plan, what the monsters say (+ validation tests)
   db/                Schema, migrations, async driver, content sync
-  domain/            Timer, rematch comparator, scoring, stats, scaling, Health and widget data
+  domain/            Timer, rematch comparator, scoring, battle health, ranks, stats, scaling, Health and widget data
   engine/            Deterministic workout state machine
+  monsters/          Drawing kit, faces and the cast
   services/          Sessions, stats, programs, backup, cues, recommendations, Health, notifications, theme
   store/             Zustand stores
   theme/             Themes, accents, type and spacing tokens, theme store
@@ -280,7 +287,7 @@ plugins/             Expo config plugin for Health Connect (minSdk)
 public/              Web shell: manifest, icons, service worker
 assets/              App icons and cue sounds
 docs/screenshots/    README images (generated)
-scripts/             Web server, screenshots, icons, sounds, motion sheet
+scripts/             Web server, screenshots, icons, sounds, motion and monster sheets
 ```
 
 ## Guarantees
@@ -295,6 +302,8 @@ Enforced by tests:
 - Existing installs upgrade in place without losing bests.
 - A backup restores onto any install, even one that numbered workout versions differently.
 - The 31 original workout structures never change (snapshot test).
+- There is a workout for every day of the next two years at every level, with or without equipment, and no monster comes twice in a week.
+- Every monster fits its frame in every mood, with one mouth per head.
 
 ## Acknowledgements
 

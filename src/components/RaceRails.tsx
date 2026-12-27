@@ -1,49 +1,63 @@
-import React, { useEffect } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { memo, useEffect } from 'react';
+import { Text, View } from 'react-native';
 import Animated, { Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { HERO_ACTS } from '../animation/motions/hero';
 import { colors, typography, makeStyles } from '../theme';
 import { formatDelta, formatRepDelta } from '../domain/utils';
+import { MotionFigure } from './ExerciseAnimation';
 
-interface RaceRailsProps {
-  youProgress: number;
-  opponentProgress: number;
-  youLabel?: string;
-  opponentLabel?: string;
-}
+/** The hero's face, cut out of his drawing. */
+const FACE = { x: 41.4, y: 15, size: 14.8 };
+const FACE_SIZE = 26;
 
-/** Two lanes: you in the signal colour, past you as a quiet outline. */
-export function RaceRails({ youProgress, opponentProgress, youLabel = 'You', opponentLabel = 'Past you' }: RaceRailsProps) {
+/** Closer than this share of the lane, one face would hide the other. */
+const LEVEL = 0.05;
+const PEEK = 14;
+
+/** One lane, two runners: you, and past you as a pale copy, who peeks out from whichever side he is on. */
+export function RaceTrack({ you, opponent, behind: losing = false }: { you: number; opponent: number; /** Past you got to the last split first. */ behind?: boolean }) {
   const styles = useStyles();
+  const at = useGlide(you);
+  const ghostAt = useGlide(opponent);
+  const gap = clamp(opponent) - clamp(you);
+  const aside = Math.abs(gap) >= LEVEL ? 0 : gap > 0 || (gap === 0 && losing) ? PEEK : -PEEK;
+  const peek = useSharedValue(aside);
+  useEffect(() => {
+    peek.value = withTiming(aside, { duration: 260, reduceMotion: ReduceMotion.System });
+  }, [aside, peek]);
+  const run = useAnimatedStyle(() => ({ width: `${at.value * 100}%` }));
+  const front = useAnimatedStyle(() => ({ left: `${at.value * 100}%` }));
+  const behind = useAnimatedStyle(() => ({ left: `${ghostAt.value * 100}%`, transform: [{ translateX: peek.value }] }));
   return (
-    <View style={styles.wrap} accessibilityLabel={`${youLabel} ${Math.round(youProgress * 100)} percent, ${opponentLabel} ${Math.round(opponentProgress * 100)} percent`}>
-      <Rail label={youLabel} progress={youProgress} color={colors.accent} />
-      <Rail label={opponentLabel} progress={opponentProgress} color={colors.textSecondary} ghost />
+    <View style={styles.lane} accessible accessibilityLabel={`You ${Math.round(clamp(you) * 100)} percent, past you ${Math.round(clamp(opponent) * 100)} percent`}>
+      <View style={styles.track} />
+      <Animated.View style={[styles.run, run]} />
+      <Animated.View style={[styles.runner, styles.ghost, behind]}>
+        <Face opacity={0.5} />
+      </Animated.View>
+      <Animated.View style={[styles.runner, styles.you, front]}>
+        <Face />
+      </Animated.View>
     </View>
   );
 }
 
-function Rail({ label, progress, color, ghost }: { label: string; progress: number; color: string; ghost?: boolean }) {
-  const styles = useStyles();
-  const p = Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 0));
+const clamp = (n: number) => Math.max(0, Math.min(1, Number.isFinite(n) ? n : 0));
+
+/** Glides across the tick interval, so both runners move continuously and not in 200 ms steps. */
+function useGlide(progress: number) {
+  const p = clamp(progress);
   const v = useSharedValue(p);
   useEffect(() => {
-    // Glide across the tick interval so both lanes move continuously, not in 200 ms steps.
     v.value = withTiming(p, { duration: 260, easing: Easing.linear, reduceMotion: ReduceMotion.System });
   }, [p, v]);
-  const fill = useAnimatedStyle(() => ({ width: `${v.value * 100}%` }));
-  const marker = useAnimatedStyle(() => ({ left: `${v.value * 100}%` }));
-  return (
-    <View style={styles.railRow}>
-      <Text style={[styles.railLabel, !ghost && { color: colors.text }]} numberOfLines={1}>
-        {label}
-      </Text>
-      <View style={styles.track}>
-        <Animated.View style={[styles.fill, { backgroundColor: ghost ? colors.borderStrong : color }, fill]} />
-        <Animated.View style={[styles.marker, { backgroundColor: ghost ? colors.background : color, borderColor: color }, marker]} />
-      </View>
-    </View>
-  );
+  return v;
 }
+
+/** Your face, or past you's when it is pale. */
+export const Face = memo(function Face({ opacity = 1, size = FACE_SIZE - 4 }: { opacity?: number; size?: number }) {
+  return <MotionFigure motion={HERO_ACTS.idle} box={FACE} floor={false} playing={false} size={size} background={null} style={{ opacity }} />;
+});
 
 export function CheckpointBreakdown({ items, unit = 'time' }: { items: { label: string; deltaMs: number; repDelta?: number }[]; unit?: 'time' | 'reps' }) {
   const styles = useStyles();
@@ -70,12 +84,13 @@ export function CheckpointBreakdown({ items, unit = 'time' }: { items: { label: 
 }
 
 const useStyles = makeStyles(() => ({
-  wrap: { gap: 10 },
-  railRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  railLabel: { ...typography.callout, color: colors.textMuted, width: 64 },
-  track: { flex: 1, height: 4, backgroundColor: colors.surfaceHover, borderRadius: 2, position: 'relative' },
-  fill: { height: 4, borderRadius: 2 },
-  marker: { position: 'absolute', top: -5, width: 14, height: 14, borderRadius: 7, borderWidth: 2, marginLeft: -7 },
+  // Inset by half a face, so nobody runs off the end.
+  lane: { height: FACE_SIZE, marginHorizontal: FACE_SIZE / 2, justifyContent: 'center' },
+  track: { position: 'absolute', left: -FACE_SIZE / 2, right: -FACE_SIZE / 2, height: 6, borderRadius: 3, backgroundColor: colors.surfaceHover },
+  run: { position: 'absolute', left: -FACE_SIZE / 2, height: 6, borderRadius: 3, backgroundColor: colors.accent },
+  runner: { position: 'absolute', width: FACE_SIZE, height: FACE_SIZE, borderRadius: FACE_SIZE / 2, marginLeft: -FACE_SIZE / 2, borderWidth: 2, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  you: { borderColor: colors.accent, backgroundColor: colors.surfaceRaised },
+  ghost: { borderColor: colors.textMuted, backgroundColor: colors.surface },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.border },
   rowLast: { borderBottomWidth: 0 },
   rowLabel: { ...typography.callout, color: colors.text, minWidth: 76, maxWidth: '45%' },

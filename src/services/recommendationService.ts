@@ -81,14 +81,7 @@ export function recommendWorkout(input: RecommendationInput): Recommendation {
   };
 }
 
-export function recommendTodayWorkout(input: RecommendationInput): Recommendation {
-  return recommendWorkout({ ...input, minutes: input.minutes || 15 });
-}
 
 export function difficultyLabel(d: Difficulty | string): string {
   return d.charAt(0).toUpperCase() + d.slice(1);
-}
-
-export function focusLabel(focus: string): string {
-  return titleCase(focus);
 }

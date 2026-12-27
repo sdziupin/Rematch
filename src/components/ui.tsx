@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import { Pressable, ScrollView, SectionList, StyleSheet, Text, TextInput, View, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
 import { useLayout } from '../hooks/useLayout';
-import { colors, elevation, fonts, layout, radius, readable, spacing, typography, withAlpha, makeStyles } from '../theme';
+import { colors, elevation, fonts, layout, radius, spacing, typography, withAlpha, makeStyles } from '../theme';
 import { Icon, type IconName } from './Icon';
 import { PressableScale, SPRING, useFillStyle } from './motion';
 
@@ -326,25 +326,6 @@ export function Pill({ label, color, style, textStyle }: { label: string; color?
   );
 }
 
-/**
- * A workout's mark: its initial set in its identity colour. Replaces emoji
- * symbols, which render differently on every platform.
- */
-export function WorkoutMark({ name, color, size = 44 }: { name: string; color: string; size?: number }) {
-  const styles = useStyles();
-  const c = readable(color);
-  const letter = (name.trim()[0] ?? '•').toUpperCase();
-  return (
-    <View
-      style={[styles.mark, { width: size, height: size, borderRadius: Math.round(size * 0.3), backgroundColor: withAlpha(c, 0.12), borderColor: withAlpha(c, 0.22) }]}
-      accessibilityElementsHidden
-      importantForAccessibility="no"
-    >
-      <Text style={[styles.markText, { color: c, fontSize: Math.round(size * 0.46), lineHeight: Math.round(size * 0.56) }]}>{letter}</Text>
-    </View>
-  );
-}
-
 /** Thin progress bar. */
 export function ProgressBar({ progress, color = colors.accent, height = 4, style }: { progress: number; color?: string; height?: number; style?: StyleProp<ViewStyle> }) {
   const styles = useStyles();
@@ -414,6 +395,68 @@ export function FilterGroup({ label, children }: { label: string; children: Reac
 }
 
 /** Responsive grid: lays children out in `columns` equal columns. */
+export interface ListSection<T> {
+  key: string;
+  title?: string;
+  /** A word about the section, under its title. */
+  line?: string;
+  right?: React.ReactNode;
+  data: T[];
+}
+
+/**
+ * A screen that is one long list, drawn a few rows at a time: every row can carry a whole drawing.
+ * `header` scrolls along; items sit in `columns` columns.
+ */
+export function ListScreen<T>({ header, sections, renderItem, keyOf, columns = 1, gap = spacing.sm + 2, footer }: { header: React.ReactElement; sections: ListSection<T>[]; renderItem: (item: T) => React.ReactElement; keyOf: (item: T) => string; columns?: number; gap?: number; footer?: React.ReactElement | null }) {
+  const styles = useStyles();
+  const { gutter, isWide } = useLayout();
+  const inner = [styles.inner, { paddingHorizontal: gutter, maxWidth: layout.maxContent }];
+  const rows = sections.map((section) => ({
+    ...section,
+    data: Array.from({ length: Math.ceil(section.data.length / columns) }, (_, i) => section.data.slice(i * columns, (i + 1) * columns)),
+  }));
+  return (
+    <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
+      <SectionList
+        sections={rows}
+        keyExtractor={(row) => keyOf(row[0])}
+        initialNumToRender={columns > 3 ? 8 : 10}
+        maxToRenderPerBatch={8}
+        windowSize={7}
+        stickySectionHeadersEnabled={false}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.listContent}
+        ListHeaderComponent={<View style={[inner, { paddingTop: isWide ? spacing.xl + spacing.sm : spacing.md }]}>{header}</View>}
+        ListFooterComponent={footer ? <View style={[inner, { marginTop: spacing.md }]}>{footer}</View> : null}
+        renderSectionHeader={({ section }) =>
+          section.title ? (
+            <View style={[inner, styles.listHead]}>
+              <View style={styles.fill}>
+                <Text style={styles.section} accessibilityRole="header">
+                  {section.title}
+                </Text>
+                {section.line ? <Text style={styles.listLine}>{section.line}</Text> : null}
+              </View>
+              {section.right}
+            </View>
+          ) : null
+        }
+        renderItem={({ item: row }) => (
+          <View style={[inner, { flexDirection: 'row', gap, paddingBottom: gap }]}>
+            {Array.from({ length: columns }, (_, i) => (
+              <View key={i} style={styles.fill}>
+                {row[i] !== undefined ? renderItem(row[i]) : null}
+              </View>
+            ))}
+          </View>
+        )}
+      />
+    </SafeAreaView>
+  );
+}
+
 export function Grid({ columns, gap = spacing.sm + 4, children }: { columns: number; gap?: number; children: React.ReactNode }) {
   const styles = useStyles();
   const items = React.Children.toArray(children);
@@ -447,6 +490,9 @@ const useStyles = makeStyles(() => ({
   pressed: { opacity: 0.72 },
   scrollContent: { flexGrow: 1, alignItems: 'center', paddingBottom: spacing.xxl + spacing.lg },
   inner: { width: '100%', alignSelf: 'center' },
+  listContent: { paddingBottom: spacing.xxl + spacing.lg },
+  listHead: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.md, paddingTop: spacing.lg, paddingBottom: spacing.sm + 4 },
+  listLine: { ...typography.caption, color: colors.textMuted, marginTop: 1 },
   headerWrap: { marginBottom: spacing.lg, gap: spacing.md },
   headerBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, minHeight: 40 },
   headerText: { gap: 6 },
@@ -503,11 +549,9 @@ const useStyles = makeStyles(() => ({
   emptyAction: { marginTop: spacing.md },
   pill: { paddingHorizontal: 7, paddingVertical: 3, borderRadius: 6, alignSelf: 'flex-start' },
   pillText: { fontFamily: fonts.semibold, fontSize: 10.5, lineHeight: 14, letterSpacing: 0.6, textTransform: 'uppercase' },
-  mark: { alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
-  markText: { fontFamily: fonts.display, letterSpacing: -0.5 },
   bar: { backgroundColor: colors.surfaceHover, overflow: 'hidden' },
   search: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.surface, borderRadius: radius.full, paddingHorizontal: spacing.md, borderWidth: 1, borderColor: colors.border, minHeight: 44, ...elevation(1) },
-  searchInput: { flex: 1, color: colors.text, ...typography.body, paddingVertical: 10 },
+  searchInput: { flex: 1, minWidth: 0, color: colors.text, ...typography.body, paddingVertical: 10 },
   filterButton: { minWidth: 44, height: 44, borderRadius: 22, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 4 },
   filterButtonOn: { backgroundColor: colors.text, borderColor: colors.text, paddingHorizontal: 14 },
   filterCount: { ...typography.callout, fontFamily: fonts.semibold, color: colors.background },

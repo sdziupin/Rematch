@@ -9,11 +9,15 @@
  */
 import { writeFileSync } from 'node:fs';
 import { costumeTones } from '../src/animation/costume';
-import { MOTIONS } from '../src/animation/motions';
+import { MOTIONS as EXERCISES } from '../src/animation/motions';
+import { HERO_ACTS } from '../src/animation/motions/hero';
 import { frameBox, sceneAt, sceneToSvg } from '../src/animation/scene';
 import { centreOffset } from '../src/animation/skeleton';
 import { EXERCISE_SEEDS } from '../src/content/exercises';
 import { buildPalette, type AccentId, type Appearance } from '../src/theme/colors';
+
+/** The hero's scenes can be reviewed too: --only ready,punch,cheer. */
+const MOTIONS: typeof EXERCISES = { ...HERO_ACTS, ...EXERCISES };
 
 const args = process.argv.slice(2);
 const flag = (name: string) => {
@@ -30,7 +34,7 @@ const palette = buildPalette((flag('--appearance') ?? 'dark') as Appearance, acc
 const tones = costumeTones(accent, palette);
 
 const names = new Map(EXERCISE_SEEDS.map((e) => [e.id, e.name]));
-const ids = only ?? Object.keys(MOTIONS);
+const ids = only ?? Object.keys(EXERCISES);
 
 function still(id: string, t: number, small: boolean): string {
   const motion = MOTIONS[id];

@@ -1,81 +1,172 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { arenaTint, Bubble, FocusLines } from '../src/components/Arena';
 import { Button } from '../src/components/Button';
-import { WorkoutHeroCard } from '../src/components/WorkoutCard';
-import { Screen, ScreenHeader, Segmented } from '../src/components/ui';
+import { showToast } from '../src/components/Dialogs';
+import { headroom, Monster } from '../src/components/Monster';
+import { useReducedMotionSetting } from '../src/components/motion';
+import { Pill, Screen, ScreenHeader, Segmented } from '../src/components/ui';
+import { monsterCard } from '../src/content/monsters';
+import { insideOf } from '../src/content/moves';
 import { WORKOUT_SEEDS } from '../src/content/seed';
 import { getProfile, getWorkoutById, profileEquipment } from '../src/db/repository';
 import type { WorkoutRow } from '../src/db/schema';
 import type { WorkoutStructure } from '../src/domain/types';
+import { formatScore, minutesLabel } from '../src/domain/utils';
 import { formatLabel } from '../src/engine/workoutEngine';
-import { difficultyLabel, focusLabel, recommendWorkout } from '../src/services/recommendationService';
+import { haptic, playSound } from '../src/services/cues';
+import { quickStart } from '../src/services/quickStart';
+import { difficultyLabel, recommendWorkout } from '../src/services/recommendationService';
 import { getRecentWorkoutIds, getWorkoutStatsMap, hadPainRecently } from '../src/services/sessionService';
-import { colors, spacing, typography, makeStyles } from '../src/theme';
+import { useSettings } from '../src/store/settingsStore';
+import { colors, elevation, makeStyles, radius, readable, spacing, typography, withAlpha } from '../src/theme';
 
 const DURATIONS = [5, 10, 15, 20, 30] as const;
+const SIZE = 196;
+/** How many strangers rush past before somebody stops. */
+const SPIN = 9;
 
 export default function ChallengeScreen() {
   const styles = useStyles();
   const router = useRouter();
+  const reduce = useReducedMotionSetting();
+  const neckFriendly = useSettings((s) => s.neckFriendly);
   const params = useLocalSearchParams<{ minutes?: string }>();
   const initial = (DURATIONS as readonly number[]).includes(Number(params.minutes)) ? (Number(params.minutes) as (typeof DURATIONS)[number]) : 15;
   const [minutes, setMinutes] = useState<(typeof DURATIONS)[number]>(initial);
   const [roll, setRoll] = useState(0);
-  const [preview, setPreview] = useState<WorkoutRow | null>(null);
+  const [picked, setPicked] = useState<WorkoutRow | null>(null);
+  /** Somebody rushing past while the reel spins. */
+  const [passing, setPassing] = useState<{ id: string; color: string } | null>(null);
+  const [landed, setLanded] = useState(0);
   const [stats, setStats] = useState<Awaited<ReturnType<typeof getWorkoutStatsMap>>>({});
+  const [starting, setStarting] = useState(false);
+  const spinning = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const pick = useCallback(async (m: number, seed: number) => {
-    const [profile, recent, pain, s] = await Promise.all([getProfile(), getRecentWorkoutIds(), hadPainRecently(), getWorkoutStatsMap()]);
-    const rec = recommendWorkout({
-      minutes: m,
-      level: profile?.level ?? 'intermediate',
-      goal: profile?.goal ?? 'conditioning',
-      equipment: profileEquipment(profile),
-      recentWorkoutIds: recent,
-      painRecent: pain,
-      daySeed: Math.floor(Date.now() / 86_400_000) + seed,
-      pool: WORKOUT_SEEDS,
-    });
-    setStats(s);
-    setPreview(await getWorkoutById(rec.workoutId));
-  }, []);
+  const pick = useCallback(
+    async (m: number, seed: number) => {
+      const [profile, recent, pain, s] = await Promise.all([getProfile(), getRecentWorkoutIds(), hadPainRecently(), getWorkoutStatsMap()]);
+      const { workoutId } = recommendWorkout({
+        minutes: m,
+        level: profile?.level ?? 'intermediate',
+        goal: profile?.goal ?? 'conditioning',
+        equipment: profileEquipment(profile),
+        recentWorkoutIds: recent,
+        painRecent: pain,
+        daySeed: Math.floor(Date.now() / 86_400_000) + seed,
+        pool: neckFriendly ? WORKOUT_SEEDS.filter((w) => !insideOf(w.id)?.loadsNeck) : WORKOUT_SEEDS,
+      });
+      setStats(s);
+      return getWorkoutById(workoutId);
+    },
+    [neckFriendly],
+  );
 
   useEffect(() => {
-    void pick(minutes, roll);
-  }, [minutes, roll, pick]);
+    let alive = true;
+    void pick(minutes, roll).then((row) => {
+      if (!alive || !row) return;
+      const land = () => {
+        setPassing(null);
+        setPicked(row);
+        setLanded((n) => n + 1);
+        if (roll > 0) {
+          haptic('medium');
+          playSound('hit');
+        }
+      };
+      if (reduce) return land();
+      let left = SPIN;
+      const step = () => {
+        if (left-- <= 0) return land();
+        const w = WORKOUT_SEEDS[Math.floor(Math.random() * WORKOUT_SEEDS.length)];
+        setPassing({ id: w.id, color: w.identityColor });
+        // Slows down like a real reel.
+        spinning.current = setTimeout(step, 55 + (SPIN - left) * 13);
+      };
+      step();
+    });
+    return () => {
+      alive = false;
+      if (spinning.current) clearTimeout(spinning.current);
+    };
+  }, [minutes, roll, pick, reduce]);
+
+  const start = async () => {
+    if (!picked || starting) return;
+    setStarting(true);
+    try {
+      if (await quickStart(picked.id)) router.replace('/workout/active');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Could not start the workout.', { tone: 'error' });
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  const shown = passing ?? (picked ? { id: picked.id, color: picked.identityColor } : null);
+  const row = passing ? null : picked;
+  const best = row ? stats[row.id]?.pb : null;
+  const tint = shown ? readable(shown.color) : colors.accent;
 
   return (
     <Screen narrow>
-      <ScreenHeader title="Challenge me" subtitle="Pick your time. We'll pick the opponent." onBack={() => router.back()} />
+      <ScreenHeader title="Surprise me" subtitle="Say how long you have. Somebody will turn up." onBack={() => router.back()} />
       <Segmented options={DURATIONS.map((d) => ({ key: String(d), label: `${d} min` }))} value={String(minutes)} onChange={(v) => setMinutes(Number(v) as (typeof DURATIONS)[number])} fill />
-      <View style={{ marginTop: spacing.lg }}>
-        {preview && (
-          <WorkoutHeroCard
-            name={preview.name}
-            color={preview.identityColor}
-            format={formatLabel(preview.format as WorkoutStructure['format'])}
-            meta={`${focusLabel(preview.focus)} · ${difficultyLabel(preview.difficulty)}`}
-            duration={`${preview.estimatedMinutesMin}–${preview.estimatedMinutesMax} min`}
-            description={preview.description}
-            pb={stats[preview.id]?.pb ?? null}
-            last={stats[preview.id]?.last ?? null}
-            onPress={() => router.push(`/workout/${preview.id}`)}
+      {shown ? (
+        <View style={[styles.arena, { backgroundColor: arenaTint(shown.color, 0.13), borderColor: withAlpha(tint, 0.28) }]}>
+          <FocusLines color={tint} y={44} inner={26} opacity={colors.scheme === 'light' ? 0.2 : 0.13} />
+          <View style={styles.line}>{row ? <Bubble>{monsterCard(row.id).taunt}</Bubble> : null}</View>
+          <Monster
+            workoutId={shown.id}
+            color={shown.color}
+            size={SIZE}
+            alive
+            hit={landed}
+            silhouette={passing ? (colors.scheme === 'light' ? '#8F919E' : '#55565F') : undefined}
+            style={{ marginTop: row ? 14 - SIZE * headroom(row.id, row.identityColor) : 0 }}
+            accessibilityLabel={row ? `${row.name}: ${monsterCard(row.id).species}` : 'Somebody is coming'}
           />
-        )}
-      </View>
-      {preview && (
-        <View style={styles.actions}>
-          <Button title="Let's go" icon="play" size="lg" onPress={() => router.push(`/workout/${preview.id}`)} />
-          <Button title="Something else" icon="swap" variant="secondary" onPress={() => setRoll((r) => r + 1)} />
+          <Text style={styles.name} numberOfLines={1} adjustsFontSizeToFit accessibilityRole="header">
+            {row?.name ?? '???'}
+          </Text>
+          <Text style={styles.moves} numberOfLines={2}>
+            {row ? insideOf(row.id)?.moves ?? row.description : ' '}
+          </Text>
+          <View style={styles.pills}>
+            {row ? (
+              <>
+                <Pill label={minutesLabel(row.estimatedMinutesMin, row.estimatedMinutesMax)} color={tint} />
+                <Pill label={formatLabel(row.format as WorkoutStructure['format'])} />
+                <Pill label={difficultyLabel(row.difficulty)} />
+                {best ? <Pill label={`Best ${formatScore(best)}`} color={colors.pb} /> : null}
+              </>
+            ) : null}
+          </View>
         </View>
-      )}
-      <Text style={styles.note}>Picked for your level, equipment and recent sessions. Low-impact options appear after you report pain.</Text>
+      ) : null}
+      <View style={styles.actions}>
+        <Button title={row ? `Fight ${row.name}` : 'Who is it going to be?'} icon="play" size="lg" loading={starting} disabled={!row} onPress={() => void start()} />
+        <View style={styles.row}>
+          <Button title="Somebody else" icon="swap" variant="secondary" onPress={() => setRoll((r) => r + 1)} style={styles.flex} disabled={!row} />
+          <Button title="See the moves" icon="list" variant="secondary" onPress={() => row && router.push(`/workout/${row.id}`)} style={styles.flex} disabled={!row} />
+        </View>
+      </View>
+      <Text style={styles.note}>Picked for your level, equipment and recent sessions{neckFriendly ? ', and easy on the neck' : ''}.</Text>
     </Screen>
   );
 }
 
 const useStyles = makeStyles(() => ({
-  actions: { gap: spacing.sm + 2, marginTop: spacing.lg },
+  flex: { flex: 1 },
+  row: { flexDirection: 'row', gap: spacing.sm + 2 },
+  arena: { alignItems: 'center', marginTop: spacing.md, borderRadius: radius.xl + 6, borderWidth: 1, overflow: 'hidden', padding: spacing.md + 2, ...elevation(1) },
+  // Above the monster: a blow must not scribble over what it says.
+  line: { minHeight: 42, justifyContent: 'flex-end', zIndex: 1 },
+  name: { ...typography.display, fontSize: 44, lineHeight: 48, color: colors.text, textAlign: 'center' },
+  moves: { ...typography.callout, color: colors.textSecondary, textAlign: 'center', marginTop: 2, minHeight: 20 },
+  pills: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 6, marginTop: spacing.sm + 4, minHeight: 24 },
+  actions: { gap: spacing.sm + 2, marginTop: spacing.md },
   note: { ...typography.caption, color: colors.textMuted, textAlign: 'center', marginTop: spacing.lg },
 }));

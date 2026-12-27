@@ -9,7 +9,7 @@ import { useSettings } from '../store/settingsStore';
  * an unsupported browser API must not interrupt a workout.
  */
 
-export type Sound = 'tick' | 'go' | 'done' | 'rest' | 'finish' | 'pb';
+export type Sound = 'tick' | 'go' | 'done' | 'rest' | 'finish' | 'pb' | 'hit' | 'ko';
 
 const SOURCES: Record<Sound, number> = {
   tick: require('../../assets/sounds/tick.wav'),
@@ -18,6 +18,8 @@ const SOURCES: Record<Sound, number> = {
   rest: require('../../assets/sounds/rest.wav'),
   finish: require('../../assets/sounds/finish.wav'),
   pb: require('../../assets/sounds/pb.wav'),
+  hit: require('../../assets/sounds/hit.wav'),
+  ko: require('../../assets/sounds/ko.wav'),
 };
 
 let players: Partial<Record<Sound, AudioPlayer>> = {};

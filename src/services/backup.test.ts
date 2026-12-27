@@ -5,6 +5,7 @@ import { syncContent } from '../db/contentSync';
 import { openNodeDriver } from '../db/nodeDriver';
 import { loadWorkoutPlan } from '../db/repository';
 import * as schema from '../db/schema';
+import type { WorkoutStructure } from '../domain/types';
 import { completeStep, startWorkout } from '../engine/workoutEngine';
 import { BackupError, createBackup, parseBackup, resetAllData, restoreBackup, serializeBackup } from './backupService';
 import { saveCustomWorkout, buildStructure, validateStructure } from './customWorkoutService';
@@ -83,6 +84,22 @@ test('restore maps version ids from another install by content', async () => {
   const pb = await getPb('w-tempest', plan.version.id, plan.variant.id, 'rx');
   assert.ok(pb, 'the restored result lands on the local version and counts as the PB');
   assert.equal((await getDb().select().from(schema.workoutVersions)).some((x) => x.id === renamed), false);
+});
+
+test('restore keeps the cut a size was raced with', async () => {
+  await freshDb();
+  await play('w-tempest', 20_000);
+  const backup = await createBackup();
+  // The older app cut its sizes differently.
+  const longer = (s: WorkoutStructure): WorkoutStructure => ({ ...s, rounds: [...s.rounds, s.rounds[0]] });
+  backup.data.variants = backup.data.variants.map((v) => ({ ...v, structureJson: JSON.stringify(longer(JSON.parse(v.structureJson))) }));
+
+  await freshDb();
+  const { sizes } = (await loadWorkoutPlan('w-tempest'))!;
+  await restoreBackup(parseBackup(serializeBackup(backup)));
+  const restored = (await loadWorkoutPlan('w-tempest', 'quarter'))!;
+  assert.deepEqual(restored.structure, longer(sizes.quarter!), 'raced: the time belongs to this cut');
+  assert.deepEqual(restored.sizes.half, sizes.half, 'never raced: the better cut stays');
 });
 
 test('invalid backups are rejected with a readable error', () => {

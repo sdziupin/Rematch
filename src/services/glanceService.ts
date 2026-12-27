@@ -1,12 +1,17 @@
 import { desc, eq } from 'drizzle-orm';
+import { localDateKey, planDay } from '../content/daily';
+import { monsterCard } from '../content/monsters';
+import { WORKOUT_SEEDS } from '../content/seed';
 import { getDb } from '../db/client';
 import * as schema from '../db/schema';
-import { planReminders, weekWidgetTimeline, type GlanceInput } from '../domain/glance';
+import { planReminders, weekWidgetTimeline, type GlanceInput, type Waiting } from '../domain/glance';
 import { formatScore } from '../domain/utils';
 import { useSettings } from '../store/settingsStore';
 import { readable } from '../theme';
 import { updateWeekWidget } from '../widgets';
+import { getDaily, prefsAhead } from './dailyService';
 import { scheduleReminders } from './notificationService';
+import { helperWorkoutIds } from './statsService';
 
 /** Counted results (as in the stats) and the latest finished race. */
 export async function loadGlanceInput(): Promise<GlanceInput> {
@@ -27,7 +32,25 @@ export async function loadGlanceInput(): Promise<GlanceInput> {
     };
   }
   const { weeklyGoal, weekStartsOn } = useSettings.getState();
-  return { timestamps: counted.map((r) => r.createdAt), weeklyGoal, weekStartsOn, last };
+  const helpers = await helperWorkoutIds();
+  return {
+    timestamps: counted.map((r) => r.createdAt),
+    workouts: counted.filter((r) => !helpers.has(r.workoutId)).map((r) => r.createdAt),
+    weeklyGoal,
+    weekStartsOn,
+    last,
+  };
+}
+
+/** The monster of any day, with today's swap respected. */
+async function whoIsWaiting() {
+  const today = (await getDaily()).plan;
+  const prefs = await prefsAhead();
+  return (at: Date): Waiting | null => {
+    const plan = localDateKey(at) === today.date ? today : planDay(at, prefs);
+    const seed = WORKOUT_SEEDS.find((w) => w.id === plan.workoutId);
+    return seed ? { theme: plan.theme.title, name: seed.name, taunt: monsterCard(seed.id).taunt } : null;
+  };
 }
 
 let pending: Promise<void> | null = null;
@@ -49,7 +72,7 @@ export function refreshGlances(): Promise<void> {
         const input = await loadGlanceInput();
         updateWeekWidget(weekWidgetTimeline(input));
         const { reminders, reminderHour } = useSettings.getState();
-        await scheduleReminders(reminders ? planReminders({ ...input, hour: reminderHour }) : []);
+        await scheduleReminders(reminders ? planReminders({ ...input, hour: reminderHour, waiting: await whoIsWaiting() }) : []);
       } catch (error) {
         console.warn('[rematch] glance refresh failed', error);
       }

@@ -354,3 +354,5 @@ export const LEG_MOTIONS: Record<string, Motion> = {
 };
 
 export const LEG_SHAPES = { standSide, squatBottom, lungeR, lungeL, toe, ankle };
+/** Lying on the back with the feet planted, at any hip height. */
+export const BRIDGE = { body: bridgeBody, top: BRIDGE_TOP };

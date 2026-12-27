@@ -1,13 +1,16 @@
 import React, { useCallback, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Button } from '../../src/components/Button';
 import { confirmAction, showToast } from '../../src/components/Dialogs';
 import { Icon } from '../../src/components/Icon';
-import { Card, EmptyState, Grid, Pill, ProgressBar, Screen, ScreenHeader, SectionTitle, WorkoutMark } from '../../src/components/ui';
+import { Card, EmptyState, Grid, Pill, ProgressBar, Screen, ScreenHeader, SectionTitle } from '../../src/components/ui';
+import { MonsterTile } from '../../src/components/Monster';
+import { MonsterLineup } from '../../src/components/WorkoutCard';
 import { EQUIPMENT_LABELS } from '../../src/content/types';
 import { listWorkouts } from '../../src/db/repository';
 import type { WorkoutRow } from '../../src/db/schema';
+import { battleStyle, finalMood } from '../../src/domain/battle';
 import { programProgress, programSessionKey, type ProgramProgress } from '../../src/domain/programs';
 import { useLayout } from '../../src/hooks/useLayout';
 import { completedProgramKeys, enroll, getActiveEnrollment, getProgram, leaveProgram } from '../../src/services/programService';
@@ -95,7 +98,7 @@ export default function ProgramScreen() {
   const header = (
     <View style={[styles.hero, isWide && styles.heroWide]}>
       <View style={styles.heroText}>
-        <WorkoutMark name={program.name} color={program.identityColor} size={52} />
+        <MonsterLineup ids={program.sessions.map((s) => s.workoutId)} size={56} max={isWide ? 7 : 6} />
         <Text style={styles.eyebrow}>
           Program · {program.weeks} weeks · {program.daysPerWeek} a week · {difficultyLabel(program.level)}
         </Text>
@@ -159,6 +162,7 @@ export default function ProgramScreen() {
                     <View style={[styles.check, s.done && styles.checkDone, isNext && styles.checkNext]}>
                       {s.done ? <Icon name="check" size={13} color={colors.onAccent} strokeWidth={2.5} /> : <Text style={styles.dayN}>{s.day}</Text>}
                     </View>
+                    {w ? <MonsterTile workoutId={w.id} color={w.identityColor} size={40} mood={s.done ? finalMood(battleStyle(w.kind), true) : 'idle'} /> : null}
                     <View style={styles.flex}>
                       <Text style={styles.sessionName}>
                         {w?.name ?? s.workoutId}

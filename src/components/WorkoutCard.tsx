@@ -1,158 +1,111 @@
-import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { colors, fonts, radius, spacing, typography, makeStyles } from '../theme';
-import { formatDuration, formatScore } from '../domain/utils';
-import { Pill, WorkoutMark } from './ui';
+import React, { memo } from 'react';
+import { Pressable, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { insideOf } from '../content/moves';
+import { WORKOUT_SEEDS } from '../content/seed';
+import type { WorkoutRow } from '../db/schema';
+import type { WorkoutStructure } from '../domain/types';
+import { formatScore, minutesLabel } from '../domain/utils';
+import { formatLabel } from '../engine/workoutEngine';
+import { colors, fonts, makeStyles, radius, readable, spacing, typography } from '../theme';
 import { Icon } from './Icon';
-
-interface ScoreInfo {
-  completionMs: number;
-  scoreType?: string | null;
-  scoreReps?: number | null;
-}
-
-interface WorkoutCardProps {
-  name: string;
-  meta: string;
-  duration: string;
-  pb?: number | ScoreInfo | null;
-  last?: number | ScoreInfo | null;
-  color: string;
-  onPress?: () => void;
-  badge?: string;
-  format?: string;
-  description?: string | null;
-}
-
-const show = (v: number | ScoreInfo | null | undefined) => (v == null ? '—' : typeof v === 'number' ? formatDuration(v) : formatScore(v));
-
-type Hoverable = { hovered?: boolean; pressed: boolean };
-
-/** The featured "next challenge" card. */
-export function WorkoutHeroCard({ name, meta, duration, pb, last, color, onPress, badge, format, description }: WorkoutCardProps) {
-  const styles = useStyles();
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={!onPress}
-      accessibilityRole={onPress ? 'button' : undefined}
-      accessibilityLabel={`${name}. ${meta}. About ${duration}.`}
-      style={(state) => [styles.hero, (state as Hoverable).hovered && styles.heroHover, state.pressed && styles.pressed]}
-    >
-      <View style={styles.heroTop}>
-        <WorkoutMark name={name} color={color} size={40} />
-        <View style={styles.heroTags}>
-          {badge ? <Pill label={badge} color={colors.accent} /> : null}
-          {format ? <Pill label={format} /> : null}
-        </View>
-      </View>
-      <View style={styles.heroBody}>
-        <Text style={styles.name} numberOfLines={1} adjustsFontSizeToFit>
-          {name}
-        </Text>
-        <Text style={styles.meta}>
-          {meta} · {duration}
-        </Text>
-        {description ? <Text style={styles.description}>{description}</Text> : null}
-      </View>
-      <View style={styles.heroFooter}>
-        <View style={styles.stat}>
-          <Text style={styles.statLabel}>Last</Text>
-          <Text style={styles.statValue}>{show(last)}</Text>
-        </View>
-        <View style={styles.stat}>
-          <Text style={styles.statLabel}>Best</Text>
-          <Text style={[styles.statValue, pb != null && { color: colors.pb }]}>{show(pb)}</Text>
-        </View>
-        <View style={styles.fill} />
-        {onPress && (
-          <View style={styles.go}>
-            <Icon name="forward" size={20} color={colors.onAccent} strokeWidth={2.25} />
-          </View>
-        )}
-      </View>
-    </Pressable>
-  );
-}
+import { MonsterTile } from './Monster';
+import { Pill } from './ui';
 
 interface WorkoutTileProps {
-  name: string;
-  color: string;
-  meta: string;
-  format: string;
-  pb?: ScoreInfo | null;
-  attempts?: number;
-  onPress: () => void;
+  workout: WorkoutRow;
+  pb?: { completionMs: number; scoreType?: string | null; scoreReps?: number | null } | null;
+  /** Finished at least once. */
+  beaten?: boolean;
+  /** Point out the workouts that go easy on the neck. */
+  markNeck?: boolean;
   tag?: string;
+  onPress: () => void;
 }
 
-/** Compact list row for a workout. */
-export function WorkoutTile({ name, color, meta, format, pb, attempts, onPress, tag }: WorkoutTileProps) {
+/** One workout in a list: its monster, what is in it, how long it takes and your best. */
+export const WorkoutTile = memo(function WorkoutTile({ workout: w, pb, beaten = false, markNeck = false, tag, onPress }: WorkoutTileProps) {
   const styles = useStyles();
+  const inside = insideOf(w.id);
+  const minutes = minutesLabel(w.estimatedMinutesMin, w.estimatedMinutesMax);
+  const format = formatLabel(w.format as WorkoutStructure['format']);
+  const kind = markNeck && inside?.loadsNeck === false;
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${name}. ${format}. ${meta}${pb ? `. Personal best ${formatScore(pb)}` : ''}`}
-      style={(state) => [styles.tile, (state as Hoverable).hovered && styles.tileHover, state.pressed && styles.pressed]}
+      accessibilityLabel={`${w.name}. ${format}, ${minutes}.${inside ? ` ${inside.moves}.` : ''}${beaten ? ' Beaten.' : ''}${pb ? ` Best ${formatScore(pb)}.` : ''}${kind ? ' Easy on the neck.' : ''}`}
+      style={(state) => [styles.tile, (state as { hovered?: boolean }).hovered && styles.hover, state.pressed && styles.pressed]}
     >
-      <WorkoutMark name={name} color={color} size={42} />
+      <View>
+        <MonsterTile workoutId={w.id} color={w.identityColor} size={64} />
+        {beaten ? (
+          <View style={[styles.check, { backgroundColor: readable(w.identityColor) }]}>
+            <Icon name="check" size={10} color={colors.background} strokeWidth={4} />
+          </View>
+        ) : null}
+      </View>
       <View style={styles.fill}>
-        <View style={styles.tileTitleRow}>
-          <Text style={styles.tileName} numberOfLines={1}>
-            {name}
+        <View style={styles.titleRow}>
+          <Text style={styles.name} numberOfLines={1}>
+            {w.name}
           </Text>
           {tag ? <Pill label={tag} /> : null}
+          {kind ? (
+            <Text style={styles.kind} numberOfLines={1}>
+              neck-friendly
+            </Text>
+          ) : null}
         </View>
-        <Text style={styles.tileMeta} numberOfLines={1}>
-          {format} · {meta}
-          {attempts ? ` · ${attempts} attempt${attempts === 1 ? '' : 's'}` : ''}
+        <Text style={styles.moves} numberOfLines={1}>
+          {inside?.moves ?? w.description ?? 'Your own creation'}
+        </Text>
+        <Text style={styles.meta} numberOfLines={1}>
+          {minutes} · {format}
         </Text>
       </View>
       {pb ? (
-        <View style={styles.tilePb}>
-          <Text style={styles.tilePbLabel}>Best</Text>
-          <Text style={styles.tilePbValue}>{formatScore(pb)}</Text>
+        <View style={styles.pb}>
+          <Text style={styles.pbValue}>{formatScore(pb)}</Text>
+          <Text style={styles.pbLabel}>best</Text>
         </View>
       ) : (
         <Icon name="forward" size={16} color={colors.textMuted} />
       )}
     </Pressable>
   );
+});
+
+const COLORS = new Map(WORKOUT_SEEDS.map((w) => [w.id, w.identityColor]));
+
+/** A few monsters standing shoulder to shoulder, for programs and other groups of workouts. */
+export function MonsterLineup({ ids, size = 44, max = 5, style }: { ids: readonly string[]; size?: number; max?: number; style?: StyleProp<ViewStyle> }) {
+  const styles = useStyles();
+  const known = [...new Set(ids)].filter((id) => COLORS.has(id)).slice(0, max);
+  return (
+    <View style={[styles.lineup, style]}>
+      {known.map((id, i) => (
+        <View key={id} style={[styles.member, { borderRadius: size * 0.28 + 2, marginLeft: i ? -size * 0.2 : 0, zIndex: known.length - i }]}>
+          <MonsterTile workoutId={id} color={COLORS.get(id)!} size={size} />
+        </View>
+      ))}
+    </View>
+  );
 }
 
 const useStyles = makeStyles(() => ({
   fill: { flex: 1 },
   pressed: { opacity: 0.8 },
-  hero: { backgroundColor: colors.surface, borderRadius: radius.xl + 4, padding: spacing.lg - 2, borderWidth: 1, borderColor: colors.border, gap: spacing.lg },
-  heroHover: { borderColor: colors.borderStrong },
-  heroTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  heroTags: { flexDirection: 'row', gap: 6 },
-  heroBody: { gap: 6 },
-  name: { ...typography.display, color: colors.text, letterSpacing: -0.8 },
-  meta: { ...typography.callout, color: colors.textSecondary },
-  description: { ...typography.body, color: colors.textSecondary, marginTop: 6, maxWidth: 560 },
-  heroFooter: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.xl, paddingTop: spacing.md, borderTopWidth: 1, borderTopColor: colors.border },
-  stat: { gap: 2 },
-  statLabel: { ...typography.overline, color: colors.textMuted },
-  statValue: { fontFamily: fonts.display, fontSize: 22, lineHeight: 28, letterSpacing: -0.5, color: colors.text, fontVariant: ['tabular-nums'] },
-  go: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
-  tile: {
-    flexDirection: 'row',
-    gap: 14,
-    backgroundColor: colors.surface,
-    paddingVertical: 14,
-    paddingHorizontal: spacing.md,
-    borderRadius: radius.lg + 2,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  tileHover: { backgroundColor: colors.surfaceRaised },
-  tileTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  tileName: { fontFamily: fonts.display, fontSize: 16, lineHeight: 21, letterSpacing: 0.2, color: colors.text, flexShrink: 1 },
-  tileMeta: { ...typography.caption, color: colors.textMuted, marginTop: 2 },
-  tilePb: { alignItems: 'flex-end', gap: 1 },
-  tilePbLabel: { ...typography.overline, fontSize: 9.5, color: colors.textMuted },
-  tilePbValue: { ...typography.figure, color: colors.pb },
+  tile: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 9, paddingRight: spacing.md, borderRadius: radius.xl, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  hover: { backgroundColor: colors.surfaceRaised },
+  check: { position: 'absolute', right: -3, bottom: -3, width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  name: { fontFamily: fonts.display, fontSize: 17, lineHeight: 22, letterSpacing: 0.1, color: colors.text, flexShrink: 1 },
+  moves: { ...typography.caption, color: colors.textSecondary },
+  kind: { ...typography.caption, color: colors.ahead, flexShrink: 0 },
+  meta: { ...typography.caption, color: colors.textMuted, marginTop: 1 },
+  pb: { alignItems: 'flex-end' },
+  pbValue: { ...typography.figure, color: colors.pb },
+  pbLabel: { ...typography.caption, fontSize: 11, lineHeight: 14, color: colors.textMuted },
+  lineup: { flexDirection: 'row', alignItems: 'center' },
+  member: { borderWidth: 2, borderColor: colors.surface },
 }));

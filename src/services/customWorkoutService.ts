@@ -4,7 +4,7 @@ import { ensureWorkoutVersion } from '../db/contentSync';
 import * as schema from '../db/schema';
 import { createId } from '../domain/id';
 import type { Difficulty, WorkoutFormat, WorkoutStructure } from '../domain/types';
-import { DEATH_BY_DEFAULTS, TABATA_DEFAULTS, estimateStructureMinutes, isTimedIntervals } from '../engine/workoutEngine';
+import { DEATH_BY_DEFAULTS, TABATA_DEFAULTS, isTimedIntervals, minutesRange } from '../engine/workoutEngine';
 
 export const CUSTOM_SYMBOLS = ['◆', '▲', '●', '■', '✦', '⬢', '◉', '✚', '⚑', '☄'];
 export const CUSTOM_COLORS = ['#4ECDC4', '#F4A261', '#6BCB77', '#5B8DEF', '#C9B1FF', '#FB7185', '#FDE047', '#F97316'];
@@ -113,7 +113,7 @@ export function buildStructure(
 /** Creates or updates a custom workout. Changing its structure starts a new version, so old PBs stay honest. */
 export async function saveCustomWorkout(input: CustomWorkoutInput, equipment: string[]): Promise<string> {
   const id = input.id ?? `c-${createId()}`;
-  const minutes = estimateStructureMinutes(input.structure);
+  const minutes = minutesRange(input.structure);
   const ts = Date.now();
   await withTransaction(async (tx) => {
     const values = {
@@ -122,8 +122,8 @@ export async function saveCustomWorkout(input: CustomWorkoutInput, equipment: st
       symbol: input.symbol,
       focus: 'mixed',
       difficulty: input.difficulty,
-      estimatedMinutesMin: Math.max(1, Math.round(minutes * 0.8)),
-      estimatedMinutesMax: Math.max(2, Math.round(minutes * 1.3)),
+      estimatedMinutesMin: minutes.min,
+      estimatedMinutesMax: minutes.max,
       equipmentJson: JSON.stringify(equipment),
       format: input.structure.format,
       identityColor: input.identityColor,

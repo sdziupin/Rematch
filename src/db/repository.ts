@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray } from 'drizzle-orm';
-import type { WorkoutStructure } from '../domain/types';
+import type { PartialKey, WorkoutStructure } from '../domain/types';
 import { normalizeEquipment, type EquipmentId } from '../content/types';
 import { getDb } from './client';
 import * as schema from './schema';
@@ -48,11 +48,6 @@ export async function getVersionById(versionId: string) {
   return rows[0] ?? null;
 }
 
-export async function getVariant(versionId: string, partialKey = 'full') {
-  const rows = await getDb().select().from(schema.workoutVariants).where(eq(schema.workoutVariants.workoutVersionId, versionId));
-  return rows.find((r) => r.partialKey === partialKey) ?? rows.find((r) => r.partialKey === 'full') ?? rows[0] ?? null;
-}
-
 export async function getVariantById(id: string) {
   const rows = await getDb().select().from(schema.workoutVariants).where(eq(schema.workoutVariants.id, id)).limit(1);
   return rows[0] ?? null;
@@ -64,14 +59,18 @@ export async function loadWorkoutPlan(workoutId: string, partialKey = 'full') {
   if (!workout) return null;
   const version = await getCurrentVersion(workoutId);
   if (!version) return null;
-  const variant = await getVariant(version.id, partialKey);
+  const variants = await getDb().select().from(schema.workoutVariants).where(eq(schema.workoutVariants.workoutVersionId, version.id));
+  const variant = variants.find((v) => v.partialKey === partialKey) ?? variants.find((v) => v.partialKey === 'full') ?? variants[0];
   if (!variant) return null;
+  const structureOf = (row: { structureJson: string }) => JSON.parse(row.structureJson) as WorkoutStructure;
   return {
     workout,
     version,
     variant,
-    structure: JSON.parse(variant.structureJson) as WorkoutStructure,
-    fullStructure: JSON.parse(version.structureJson) as WorkoutStructure,
+    structure: structureOf(variant),
+    fullStructure: structureOf(version),
+    /** Every size as it is stored: one that has been raced keeps the cut it was raced with. */
+    sizes: Object.fromEntries(variants.map((v) => [v.partialKey, structureOf(v)])) as Partial<Record<PartialKey, WorkoutStructure>>,
   };
 }
 

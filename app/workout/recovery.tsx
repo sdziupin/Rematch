@@ -1,10 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { arenaTint, Bubble, FocusLines, HealthBar } from '../../src/components/Arena';
 import { Button } from '../../src/components/Button';
 import { confirmAction } from '../../src/components/Dialogs';
-import { Card, Screen } from '../../src/components/ui';
+import { headroom, Monster } from '../../src/components/Monster';
+import { Screen } from '../../src/components/ui';
+import { banter } from '../../src/content/monsters';
 import { getWorkoutById } from '../../src/db/repository';
+import type { WorkoutRow } from '../../src/db/schema';
+import { battleMood, battleStyle, damageFor, finalMood, healthOf } from '../../src/domain/battle';
 import { restoreTimerFromElapsed } from '../../src/domain/timer';
 import type { ActiveWorkoutState } from '../../src/domain/types';
 import { formatDuration, relativeDay } from '../../src/domain/utils';
@@ -12,11 +17,13 @@ import { normalizeState } from '../../src/engine/workoutEngine';
 import { afterSessionEnded } from '../../src/services/sessionEffects';
 import { abandonSession, finishSession, getActiveSession, getCheckpoints } from '../../src/services/sessionService';
 import { useWorkoutStore } from '../../src/store/workoutStore';
-import { colors, spacing, typography, makeStyles } from '../../src/theme';
+import { colors, elevation, makeStyles, radius, readable, spacing, typography, withAlpha } from '../../src/theme';
+
+const MONSTER = 190;
 
 interface Pending {
   sessionId: string;
-  name: string;
+  workout: WorkoutRow | null;
   updatedAt: number;
   elapsed: number;
   state: ActiveWorkoutState;
@@ -39,7 +46,7 @@ export default function RecoveryScreen() {
       const w = await getWorkoutById(session.workoutId);
       setInfo({
         sessionId: session.id,
-        name: w?.name ?? 'Workout',
+        workout: w ?? null,
         updatedAt: session.updatedAt,
         elapsed: session.elapsedActiveMs,
         state: normalizeState(JSON.parse(session.currentStateJson) as ActiveWorkoutState),
@@ -84,34 +91,52 @@ export default function RecoveryScreen() {
     router.replace('/today');
   };
 
+  const { workout: w } = info;
+  const name = w?.name ?? 'Workout';
+  const color = w?.identityColor ?? colors.accent;
+  const tint = readable(color);
+  const style = battleStyle(w?.kind ?? 'benchmark');
+  const health = healthOf(info.state, info.elapsed);
+  // The app closed after the last movement: there is only the result left to look at.
+  const over = info.state.phase === 'completed';
+  const capped = over && info.state.scoring !== 'reps' && info.state.endedBy === 'time_cap';
+  const mood = over ? finalMood(style, !capped) : battleMood(style, health.ratio, true);
+  const line = !over ? 'paused' : capped ? 'capped' : style === 'fight' ? 'ko' : style === 'wake' ? 'awake' : 'asleep';
+  const where = !over
+    ? `is still ${style === 'fight' ? 'standing' : 'waiting'} where you left it`
+    : capped
+      ? 'was saved by the bell as the app closed'
+      : `${style === 'fight' ? 'went down' : 'was done'} just as the app closed`;
+
   return (
     <Screen narrow scroll={false} contentStyle={styles.center}>
-      <Card style={styles.card}>
-        <View style={styles.kickerRow}>
-          <View style={styles.dot} />
-          <Text style={styles.kicker}>Workout in progress</Text>
-        </View>
-        <Text style={styles.name}>{info.name}</Text>
-        <Text style={styles.sub}>
-          {formatDuration(info.elapsed)} done · last active {relativeDay(info.updatedAt).toLowerCase()}
-          {info.opponentSessionId ? ' · rematch' : ''}
+      <View style={[styles.arena, { backgroundColor: arenaTint(color, 0.13), borderColor: withAlpha(tint, 0.28) }]}>
+        <FocusLines color={tint} y={42} inner={26} opacity={colors.scheme === 'light' ? 0.2 : 0.13} />
+        <Bubble>{banter(line, info.sessionId)}</Bubble>
+        <Monster workoutId={w?.id ?? ''} color={color} size={MONSTER} mood={mood} damage={damageFor(health.ratio)} alive style={{ marginTop: 12 - headroom(w?.id ?? '', color, mood) * MONSTER }} />
+        <Text style={styles.name} accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit>
+          {name}
         </Text>
-        <View style={styles.actions}>
-          <Button title="Resume" icon="play" size="lg" onPress={resume} loading={busy} />
-          <Button title="End workout" variant="ghost" onPress={end} disabled={busy} />
-        </View>
-      </Card>
+        <Text style={styles.sub}>{where}</Text>
+        {over ? null : <HealthBar ratio={health.ratio} color={color} height={12} style={styles.bar} accessibilityLabel={`${Math.round((1 - health.ratio) * 100)}% done`} />}
+        <Text style={styles.time}>
+          {formatDuration(info.elapsed)} on the clock · last active {relativeDay(info.updatedAt).toLowerCase()}
+        </Text>
+      </View>
+      <View style={styles.actions}>
+        <Button title={over ? 'See the result' : info.opponentSessionId ? 'Resume the rematch' : 'Resume'} icon={over ? 'trophy' : 'play'} size="lg" onPress={resume} loading={busy} />
+        {over ? null : <Button title="End workout" variant="ghost" onPress={end} disabled={busy} />}
+      </View>
     </Screen>
   );
 }
 
 const useStyles = makeStyles(() => ({
-  center: { justifyContent: 'center' },
-  card: { padding: spacing.xl, gap: spacing.sm },
-  kickerRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.accent },
-  kicker: { ...typography.overline, color: colors.textSecondary },
-  name: { ...typography.display, color: colors.text, marginTop: spacing.sm },
-  sub: { ...typography.body, color: colors.textSecondary },
-  actions: { gap: spacing.sm, marginTop: spacing.lg },
+  center: { justifyContent: 'center', gap: spacing.lg },
+  arena: { alignItems: 'center', borderRadius: radius.xl + 6, borderWidth: 1, overflow: 'hidden', paddingVertical: spacing.lg, paddingHorizontal: spacing.lg, ...elevation(1) },
+  name: { ...typography.display, fontSize: 40, lineHeight: 46, color: colors.text, textAlign: 'center' },
+  sub: { ...typography.callout, color: colors.textSecondary, textAlign: 'center' },
+  bar: { alignSelf: 'stretch', marginTop: spacing.lg },
+  time: { ...typography.caption, color: colors.textMuted, textAlign: 'center', marginTop: spacing.sm },
+  actions: { gap: spacing.sm },
 }));

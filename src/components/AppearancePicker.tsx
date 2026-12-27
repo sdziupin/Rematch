@@ -124,7 +124,7 @@ const useStyles = makeStyles(() => ({
   themeLabel: { ...typography.caption, color: colors.textSecondary },
   themeLabelOn: { color: colors.text, fontFamily: fonts.semibold },
   label: { ...typography.overline, color: colors.textMuted, marginBottom: spacing.sm + 2 },
-  swatches: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  swatches: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
   swatchRing: { width: 44, height: 44, borderRadius: 22, borderWidth: 2, borderColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
   swatch: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth * 2, borderColor: withAlpha(colors.text, 0.08) },
 }));

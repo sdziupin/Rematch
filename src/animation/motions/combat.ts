@@ -359,3 +359,6 @@ export const COMBAT_MOTIONS: Record<string, Motion> = {
   'duck-walk': duckWalk,
   'dumbbell-punch': dumbbellPunch,
 };
+
+/** The hero's guard, for scenes outside the exercise library. */
+export const FIGHT = { stance, cross };

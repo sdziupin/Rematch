@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, IconButton } from '../src/components/Button';
@@ -7,12 +7,14 @@ import { showToast } from '../src/components/Dialogs';
 import { ExerciseAnimation, useDrawnDemos } from '../src/components/ExerciseAnimation';
 import { Icon } from '../src/components/Icon';
 import { StructurePreview } from '../src/components/StructurePreview';
-import { Card, Chip, ChipRow, Screen, ScreenHeader, SearchField, SectionTitle, WorkoutMark } from '../src/components/ui';
+import { Card, Chip, ChipRow, Screen, ScreenHeader, SearchField, SectionTitle } from '../src/components/ui';
+import { MonsterTile } from '../src/components/Monster';
 import { getWorkoutById, listExercises, loadWorkoutPlan, parseJsonArray } from '../src/db/repository';
 import type { ExerciseRow } from '../src/db/schema';
 import type { Difficulty, WorkoutExerciseStep, WorkoutFormat } from '../src/domain/types';
-import { titleCase } from '../src/domain/utils';
-import { DEATH_BY_DEFAULTS, TABATA_DEFAULTS, estimateStructureMinutes, formatBlurb, formatLabel, isTimedIntervals } from '../src/engine/workoutEngine';
+import { createId } from '../src/domain/id';
+import { minutesLabel, titleCase } from '../src/domain/utils';
+import { DEATH_BY_DEFAULTS, TABATA_DEFAULTS, formatBlurb, formatLabel, isTimedIntervals, minutesRange } from '../src/engine/workoutEngine';
 import { useLayout } from '../src/hooks/useLayout';
 import { buildStructure, CUSTOM_COLORS, CUSTOM_SYMBOLS, saveCustomWorkout, validateStructure } from '../src/services/customWorkoutService';
 import { useSettings } from '../src/store/settingsStore';
@@ -49,6 +51,8 @@ export default function BuilderScreen() {
   const router = useRouter();
   const { isWide } = useLayout();
   const [exercises, setExercises] = useState<ExerciseRow[]>([]);
+  /** A workout's monster comes from its id, so a new workout can try on a few before it is saved. */
+  const [draftId, setDraftId] = useState(() => id ?? `c-${createId()}`);
   const [name, setName] = useState('');
   const [symbol, setSymbol] = useState(CUSTOM_SYMBOLS[0]);
   const [color, setColor] = useState(CUSTOM_COLORS[0]);
@@ -157,7 +161,7 @@ export default function BuilderScreen() {
     setSaving(true);
     try {
       const equipment = [...new Set(steps.flatMap((s) => parseJsonArray(byId.get(s.exerciseId)?.equipmentJson)))].filter((e) => e !== 'bodyweight');
-      const savedId = await saveCustomWorkout({ id, name, symbol, identityColor: color, difficulty, structure }, equipment.length ? equipment : ['bodyweight']);
+      const savedId = await saveCustomWorkout({ id: draftId, name, symbol, identityColor: color, difficulty, structure }, equipment.length ? equipment : ['bodyweight']);
       useSettings.getState().touch();
       showToast(id ? 'Workout updated' : 'Workout created — go set the first mark', { tone: 'success' });
       router.replace(`/workout/${savedId}`);
@@ -322,16 +326,18 @@ export default function BuilderScreen() {
     </View>
   );
 
+  const minutes = minutesRange(structure);
   const preview = (
     <Card style={styles.stack}>
       <View style={styles.previewHead}>
-        <WorkoutMark name={name || '?'} color={color} size={40} />
+        <MonsterTile workoutId={draftId} color={color} size={72} />
         <View style={styles.flex}>
           <Text style={styles.previewName} numberOfLines={1}>
             {name || 'Untitled'}
           </Text>
-          <Text style={styles.hint}>About {estimateStructureMinutes(structure)} min</Text>
+          <Text style={styles.hint}>About {minutesLabel(minutes.min, minutes.max)}</Text>
         </View>
+        {id ? null : <Button title="Another face" icon="swap" variant="ghost" size="sm" onPress={() => setDraftId(`c-${createId()}`)} />}
       </View>
       {steps.length ? <StructurePreview structure={structure} exercises={byId} /> : <Text style={styles.hint}>Your workout appears here.</Text>}
       <Button title={id ? 'Save changes' : 'Create workout'} icon="check" size="lg" onPress={save} loading={saving} />
@@ -341,7 +347,7 @@ export default function BuilderScreen() {
 
   return (
     <Screen>
-      <ScreenHeader title={id ? 'Edit workout' : 'Build a workout'} subtitle="Your own benchmark. Every attempt races the last." onBack={() => router.back()} />
+      <ScreenHeader title={id ? 'Edit workout' : 'Build a workout'} subtitle="Your own monster. Every attempt races the last." onBack={() => router.back()} />
       {isWide ? (
         <View style={styles.columns}>
           <View style={styles.flex}>{editor}</View>

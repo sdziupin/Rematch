@@ -17,6 +17,8 @@ export interface LastRace {
 export interface GlanceInput {
   /** When each counted result was recorded. */
   timestamps: number[];
+  /** The ones that count towards the weekly goal: everything but warm-ups and cool-downs. All of them if left out. */
+  workouts?: number[];
   weeklyGoal: number;
   weekStartsOn: number;
   last: LastRace | null;
@@ -44,11 +46,12 @@ function addDays(ts: number, days: number): number {
 
 export function weekWidgetProps(input: GlanceInput, now = Date.now()): WeekWidgetProps {
   const past = input.timestamps.filter((t) => t <= now);
+  const workouts = (input.workouts ?? input.timestamps).filter((t) => t <= now);
   const today = startOfDay(now);
   return {
-    count: weeklyCounts(past, 1, now, input.weekStartsOn)[0]?.count ?? 0,
+    count: weeklyCounts(workouts, 1, now, input.weekStartsOn)[0]?.count ?? 0,
     goal: Math.max(1, input.weeklyGoal),
-    weekStreak: weeklyGoalStreak(past, input.weeklyGoal, now, input.weekStartsOn),
+    weekStreak: weeklyGoalStreak(workouts, input.weeklyGoal, now, input.weekStartsOn),
     dayStreak: dayStreak(past, now),
     trainedToday: past.some((t) => t >= today),
     lastName: input.last?.name ?? '',
@@ -70,6 +73,13 @@ export function weekWidgetTimeline(input: GlanceInput, now = Date.now(), days = 
   return entries;
 }
 
+/** Who is waiting on a given day, for the reminder to quote. */
+export interface Waiting {
+  theme: string;
+  name: string;
+  taunt: string;
+}
+
 export interface PlannedReminder {
   at: number;
   title: string;
@@ -80,25 +90,26 @@ export interface PlannedReminder {
  * Upcoming training reminders at `hour` o'clock: skips today once trained, and any
  * day in a week whose goal is already met. Rescheduled whenever results change.
  */
-export function planReminders(input: GlanceInput & { hour: number }, now = Date.now(), max = 3): PlannedReminder[] {
+export function planReminders(input: GlanceInput & { hour: number; waiting?: (at: Date) => Waiting | null }, now = Date.now(), max = 3): PlannedReminder[] {
   const out: PlannedReminder[] = [];
   const goal = Math.max(1, input.weeklyGoal);
   const today = startOfDay(now);
   const trainedToday = input.timestamps.some((t) => t >= today && t <= now);
   const currentWeek = startOfWeek(now, input.weekStartsOn);
-  const nudge = input.last ? `${input.last.name} is waiting for a rematch.` : 'Pick a benchmark and set the mark.';
   for (let d = 0; d < 7 && out.length < max; d++) {
     const day = new Date(addDays(today, d));
     day.setHours(input.hour, 0, 0, 0);
     const at = day.getTime();
     if (at <= now || (d === 0 && trainedToday)) continue;
     const week = startOfWeek(at, input.weekStartsOn);
-    const count = input.timestamps.filter((t) => t <= now && startOfWeek(t, input.weekStartsOn) === week).length;
+    const count = (input.workouts ?? input.timestamps).filter((t) => t <= now && startOfWeek(t, input.weekStartsOn) === week).length;
     if (count >= goal) continue;
+    const left = week !== currentWeek ? 'new week, new monsters' : goal - count === 1 ? 'one to go this week' : `${goal - count} to go this week`;
+    const who = input.waiting?.(day);
     out.push(
-      week !== currentWeek
-        ? { at, title: 'New week, new race', body: `0 of ${goal} so far. ${nudge}` }
-        : { at, title: goal - count === 1 ? 'One to go this week' : `${goal - count} to go this week`, body: `${count} of ${goal} done. ${nudge}` },
+      who
+        ? { at, title: `${who.theme}: ${left}`, body: `${who.name} says: "${who.taunt}"` }
+        : { at, title: left.charAt(0).toUpperCase() + left.slice(1), body: `${week !== currentWeek ? 0 : count} of ${goal} done.` },
     );
   }
   return out;

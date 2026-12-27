@@ -121,9 +121,10 @@ export class Reel {
   private at = 0;
   private played = 0;
 
-  constructor(private readonly motion: Motion, count: number, private readonly small: boolean) {
+  /** `dx` moves the figure sideways; by default it is centred in its frame. */
+  constructor(private readonly motion: Motion, count: number, private readonly small: boolean, dx = centreOffset(motion)) {
     this.count = Math.max(2, Math.round(count));
-    this.dx = centreOffset(motion);
+    this.dx = dx;
     this.dt = motion.durationMs / 1000 / this.count;
   }
 

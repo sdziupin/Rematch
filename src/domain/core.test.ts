@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createTimerSnapshot, getElapsedActiveMs, pauseTimer, resumeTimer, startTimer } from '../domain/timer';
 import { compareCheckpoints } from '../domain/rematch';
-import { areCompatible, formatCountdown, formatDuration } from '../domain/utils';
+import { areCompatible, climbText, formatCountdown, formatDuration, minutesLabel } from '../domain/utils';
 import { nextStep, createActiveState } from '../engine/workoutEngine';
 import { recommendWorkout } from '../services/recommendationService';
 import { WORKOUT_SEEDS } from '../content/seed';
@@ -141,4 +141,21 @@ test('program progress finds the next session in order', () => {
   assert.equal(p.done, 1);
   assert.equal(p.weeks.length, 2);
   assert.equal(programProgress(program, new Set(['w1d1', 'w1d2', 'w2d1'])).complete, true);
+});
+
+test('a ladder reads as one line', () => {
+  assert.equal(climbText([21, 15, 9]), '21, 15, 9');
+  assert.equal(climbText([10, 9, 8, 7, 6, 5, 4, 3, 2, 1]), '10 down to 1');
+  assert.equal(climbText([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]), '1 up to 10');
+  assert.equal(climbText([10, 10, 10, 10, 10]), '10 every time');
+  assert.equal(climbText([2, 4, 6, 8, 10, 8, 6, 4, 2]), '2 up to 10 and back');
+  assert.equal(climbText([10, 20, 30, 20, 10], ' s'), '10 s up to 30 s and back');
+  // Four rungs are quicker to read than to describe, and an uneven ladder cannot be described at all.
+  assert.equal(climbText([20, 15, 10, 5]), '20, 15, 10, 5');
+  assert.equal(climbText([1, 2, 4, 8, 16]), '1, 2, 4, 8, 16');
+});
+
+test('minutes read as a range, or as one number when both ends agree', () => {
+  assert.match(minutesLabel(4, 6), /^4–6 min$/);
+  assert.match(minutesLabel(12, 12), /^12 min$/);
 });

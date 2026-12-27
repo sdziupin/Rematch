@@ -8,6 +8,7 @@ import { InterTight_600SemiBold, InterTight_700Bold } from '@expo-google-fonts/i
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { openExpoDriver } from '../src/db/expoDriver';
 import { claimTab, takeOverTab } from '../src/db/tabLock';
+import { localDateKey } from '../src/content/daily';
 import { initDatabase } from '../src/db/seed';
 import { getProfile } from '../src/db/repository';
 import { loadDeviceSettings } from '../src/services/deviceSettings';
@@ -156,10 +157,20 @@ function Glances() {
     return () => clearTimeout(t);
   }, [revision]);
 
+  // Phones keep the app around overnight. A new day has a new monster, a new week and maybe
+  // a broken streak, so every open screen reloads the first time it is looked at that day.
   useEffect(() => {
-    if (Platform.OS === 'web') return;
-    // A new day or week may have started while the app was away.
-    const sub = AppState.addEventListener('change', (next) => next === 'active' && void refreshGlances());
+    let day = localDateKey();
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next !== 'active') return;
+      const today = localDateKey();
+      if (today === day) {
+        void refreshGlances();
+        return;
+      }
+      day = today;
+      useSettings.getState().touch();
+    });
     return () => sub.remove();
   }, []);
 
