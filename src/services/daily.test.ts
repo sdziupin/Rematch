@@ -1,0 +1,201 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { desc, eq } from 'drizzle-orm';
+import { dailySize, planDay } from '../content/daily';
+import { configureDatabase, getDb } from '../db/client';
+import { syncContent } from '../db/contentSync';
+import { openNodeDriver } from '../db/nodeDriver';
+import { getProfile, loadWorkoutPlan, updateProfile } from '../db/repository';
+import * as schema from '../db/schema';
+import type { PartialKey } from '../domain/types';
+import { completeStep, startWorkout, tick } from '../engine/workoutEngine';
+import { useSettings } from '../store/settingsStore';
+import { addBand, dailyPrefs, getDaily, getTomorrow, getWeek, prefsAhead, setDailySize, swapDaily } from './dailyService';
+import { createSession, finishSession, getBeaten, getLastSize, saveFeedback } from './sessionService';
+import { getTrainingStats } from './statsService';
+
+async function freshDb() {
+  await configureDatabase(openNodeDriver(':memory:'));
+  await syncContent();
+  useSettings.getState().update({ neckFriendly: true, weekStartsOn: 1 });
+}
+
+/** Finishes a workout and moves its result to `at`. */
+async function train(workoutId: string, at: Date, partialKey: PartialKey = 'full', intensity?: string) {
+  const plan = (await loadWorkoutPlan(workoutId, partialKey))!;
+  const { sessionId, state } = await createSession({
+    workoutId, workoutVersionId: plan.version.id, workoutVariantId: plan.variant.id, scalingCategory: 'rx', structure: plan.structure, partialKey,
+  });
+  let s = startWorkout(state, 0).state;
+  let t = 0;
+  while (s.phase !== 'completed') {
+    t += 30_000;
+    s = s.phase === 'rest' ? tick(s, t).state : completeStep(tick(s, t).state, t).state;
+  }
+  await finishSession(sessionId, s, t);
+  await getDb().update(schema.workoutResults).set({ createdAt: at.getTime() }).where(eq(schema.workoutResults.sessionId, sessionId));
+  if (intensity) {
+    await saveFeedback(sessionId, intensity);
+    await getDb().update(schema.postWorkoutFeedback).set({ createdAt: at.getTime() }).where(eq(schema.postWorkoutFeedback.sessionId, sessionId));
+  }
+}
+
+const now = new Date();
+const daysAgo = (n: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - n, 9);
+
+test('the day stays put once it is picked, until the athlete changes it', async () => {
+  await freshDb();
+  const first = await getDaily(now);
+  assert.equal(first.plan.workoutId, planDay(now, first.prefs).workoutId);
+  // A new setting reshuffles tomorrow, not today.
+  useSettings.getState().update({ neckFriendly: false });
+  assert.equal((await getDaily(now)).plan.workoutId, first.plan.workoutId);
+  useSettings.getState().update({ neckFriendly: true });
+
+  await swapDaily(first);
+  const second = await getDaily(now);
+  assert.equal(second.plan.workoutId, first.plan.options[1]);
+  await setDailySize(second, 'half');
+  assert.equal((await getDaily(now)).plan.partialKey, 'half');
+
+  // Swapping walks through everyone and comes back.
+  let d = second;
+  for (let i = 1; i < first.plan.options.length; i++) {
+    await swapDaily(d);
+    d = await getDaily(now);
+  }
+  assert.equal(d.plan.workoutId, first.plan.workoutId);
+});
+
+test('the size follows the profile until the athlete picks one', async () => {
+  await freshDb();
+  // The widget asks for the day before onboarding is over, so this one is saved for a stranger.
+  const before = await getDaily(now);
+  await updateProfile({ level: 'beginner', typicalMinutes: 5 });
+  const after = await getDaily(now);
+  assert.equal(after.plan.partialKey, dailySize(after.plan.workoutId, after.prefs));
+  await updateProfile({ level: 'elite', typicalMinutes: 60 });
+  assert.equal((await getDaily(now)).plan.partialKey, 'full');
+  assert.equal((await getDaily(now)).plan.workoutId, after.plan.workoutId);
+
+  await setDailySize(await getDaily(now), 'half');
+  await updateProfile({ level: before.prefs.level, typicalMinutes: before.prefs.minutes });
+  assert.equal((await getDaily(now)).plan.partialKey, 'half', 'their own choice stays');
+});
+
+test('a sore spot softens what is left, not what is done', async () => {
+  await freshDb();
+  const { plan } = await getDaily(now);
+  await train(plan.workoutId, now, 'quarter');
+  const [{ sessionId }] = await getDb().select().from(schema.workoutResults);
+  await saveFeedback(sessionId, 'good', undefined, true);
+
+  const after = await getDaily(now);
+  assert.deepEqual([after.plan.workoutId, after.plan.theme, after.plan.cooldownId], [plan.workoutId, plan.theme, plan.cooldownId]);
+  const week = await getWeek(after, now);
+  const ahead = week.filter((d) => d.state === 'ahead').slice(0, 3);
+  for (const d of ahead) assert.ok(d.plan.workoutId !== planDay(d.date, { ...after.prefs, painAt: null }).workoutId || d.date.getDay() === 0, `${d.key} is a soft one`);
+});
+
+test('how today felt counts from tomorrow on, and every screen names the same monster', async () => {
+  await freshDb();
+  await updateProfile({ equipmentJson: JSON.stringify(['bodyweight', 'mat', 'band']) });
+  await train('w-snooze', daysAgo(1), 'full', 'too_easy');
+  const before = await getTomorrow(now);
+  await train('w-turbo', now, 'full', 'too_easy');
+  assert.equal((await dailyPrefs(now)).push, 0);
+  assert.equal((await prefsAhead(now)).push, 1);
+  const tomorrow = await getTomorrow(now);
+  assert.equal(tomorrow.date, before.date);
+  const ahead = (await getWeek(await getDaily(now), now)).find((d) => d.key === tomorrow.date);
+  if (ahead) assert.equal(ahead.plan.workoutId, tomorrow.workoutId);
+
+  // Pain tonight softens tomorrow at once.
+  const [{ sessionId }] = await getDb().select().from(schema.workoutResults).orderBy(desc(schema.workoutResults.createdAt));
+  await saveFeedback(sessionId, 'too_easy', undefined, true);
+  const soft = (await loadWorkoutPlan((await getTomorrow(now)).workoutId))!.workout;
+  assert.equal(soft.kind, 'flow');
+});
+
+test('finished parts tick themselves off, in any size', async () => {
+  await freshDb();
+  const { plan } = await getDaily(now);
+  await train(plan.workoutId, now, 'quarter');
+  const after = await getDaily(now);
+  assert.equal(after.plan.workoutId, plan.workoutId);
+  assert.equal(after.stages.find((s) => s.key === 'workout')?.done, true);
+  assert.equal(after.next?.key ?? null, plan.cooldownId ? 'cooldown' : null);
+  const week = await getWeek(after, now);
+  assert.equal(week.length, 7);
+  const today = week.find((d) => d.key === plan.date)!;
+  assert.deepEqual([today.state, today.doneId], ['done', plan.workoutId]);
+  assert.equal((await getBeaten()).get(plan.workoutId)?.wins, 1);
+});
+
+test('the plan learns from equipment, feedback and pain', async () => {
+  await freshDb();
+  assert.equal((await dailyPrefs(now)).equipment.includes('band'), false);
+  assert.equal((await dailyPrefs(now)).push, 0);
+  // Training with a band is as good as ticking it in Profile.
+  await train('w-beacon', daysAgo(3), 'full', 'too_easy');
+  assert.equal((await dailyPrefs(now)).equipment.includes('band'), true);
+  await train('w-snooze', daysAgo(2), 'full', 'too_easy');
+  assert.equal((await dailyPrefs(now)).push, 1);
+  await train('w-couch', daysAgo(1), 'full', 'too_hard');
+  assert.equal((await dailyPrefs(now)).push, -1);
+  // How today felt is for tomorrow.
+  await train('w-turbo', now, 'full', 'good');
+  assert.equal((await dailyPrefs(now)).push, -1);
+
+  await freshDb();
+  await addBand();
+  assert.ok((await getProfile())?.equipmentJson.includes('band'));
+  assert.equal((await dailyPrefs(now)).equipment.includes('band'), true);
+});
+
+test('a warm-up and a cool-down are part of the day, not two more workouts', async () => {
+  await freshDb();
+  await train('w-toaster', now);
+  await train('w-turbo', now);
+  await train('w-still', now);
+  const stats = await getTrainingStats({ weeklyGoal: 3, weekStartsOn: 1 });
+  assert.equal(stats.thisWeek, 1);
+  assert.equal(stats.totalSessions, 3);
+  assert.equal(stats.dayStreak, 1);
+});
+
+test('a workout opens on the size it was last finished in', async () => {
+  await freshDb();
+  assert.equal(await getLastSize('w-turbo'), null);
+  await train('w-turbo', daysAgo(3), 'half');
+  assert.equal(await getLastSize('w-turbo'), 'half');
+  await train('w-turbo', daysAgo(1), 'three_quarter');
+  assert.equal(await getLastSize('w-turbo'), 'three_quarter');
+  assert.equal(await getLastSize('w-keel'), null);
+});
+
+test('a Death by lost in its first minute is a false start, not a win', async () => {
+  await freshDb();
+  const lose = async (minutes: number) => {
+    const plan = (await loadWorkoutPlan('w-abyss'))!;
+    const { sessionId, state } = await createSession({
+      workoutId: 'w-abyss', workoutVersionId: plan.version.id, workoutVariantId: plan.variant.id, scalingCategory: 'rx', structure: plan.structure, partialKey: 'full',
+    });
+    let s = startWorkout(state, 0).state;
+    for (let m = 0; m < minutes; m++) {
+      const end = (m + 1) * 60_000;
+      while (s.currentRoundIndex === m && s.phase === 'active') s = completeStep(s, end - 30_000).state;
+      s = tick(s, end).state;
+    }
+    s = tick(s, (minutes + 1) * 60_000).state;
+    assert.equal(s.phase, 'completed');
+    await finishSession(sessionId, s, (minutes + 1) * 60_000);
+    return (await getDb().select().from(schema.workoutResults).where(eq(schema.workoutResults.sessionId, sessionId)))[0];
+  };
+  const nothing = await lose(0);
+  assert.deepEqual([nothing.isAbandoned, nothing.isComplete], [true, false]);
+  assert.equal((await getBeaten()).size, 0);
+  const something = await lose(2);
+  assert.deepEqual([something.isAbandoned, something.isComplete, something.roundsCompleted], [false, true, 2]);
+  assert.equal((await getBeaten()).get('w-abyss')?.wins, 1);
+});

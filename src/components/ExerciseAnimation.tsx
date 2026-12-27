@@ -4,7 +4,9 @@ import { useIsFocused } from 'expo-router';
 import Svg, { Ellipse, Path, Rect } from 'react-native-svg';
 import { costumeTones } from '../animation/costume';
 import { getMotion } from '../animation/motions';
-import { Reel, frameBox, stageOf, stillOf } from '../animation/scene';
+import { HERO_ACTS, type HeroAct } from '../animation/motions/hero';
+import { Reel, frameBox, sceneAt, stageOf, stillOf, type Box } from '../animation/scene';
+import type { Motion } from '../animation/skeleton';
 import { colors } from '../theme';
 import { useThemeStore } from '../theme/themeStore';
 import { useReducedMotionSetting } from './motion';
@@ -58,15 +60,30 @@ function useAppActive() {
   return active;
 }
 
+interface MotionFigureProps {
+  motion: Motion;
+  size?: number;
+  playing?: boolean;
+  speed?: number;
+  /** Play through once and stay on the last drawing. */
+  once?: boolean;
+  /** A frame shared by motions that follow each other, so the hero keeps his place. */
+  box?: Box;
+  background?: string | null;
+  /** The soft shadow he stands on. */
+  floor?: boolean;
+  style?: StyleProp<ViewStyle>;
+  accessibilityLabel?: string;
+}
+
 /**
- * The REMATCH hero demonstrating an exercise, drawn with SVG in the athlete's accent colour.
+ * The REMATCH hero in motion, drawn with SVG in the athlete's accent colour.
  *
  * The loop only runs while it can be seen: it stops when its screen loses focus (a
  * pushed screen or another tab), when the app goes to the background, and whenever the
  * OS asks for reduced motion, showing the representative still frame instead.
  */
-export const ExerciseAnimation = memo(function ExerciseAnimation({ exerciseId, category, size = 160, playing = true, speed = 1, background = colors.surfaceRaised, style, accessibilityLabel }: ExerciseAnimationProps) {
-  const motion = useMemo(() => getMotion(exerciseId, category ?? undefined), [exerciseId, category]);
+export const MotionFigure = memo(function MotionFigure({ motion, size = 160, playing = true, speed = 1, once = false, box: shared, background = null, floor = true, style, accessibilityLabel }: MotionFigureProps) {
   const small = size < SMALL;
   const accent = useThemeStore((s) => s.accent);
   const version = useThemeStore((s) => s.version);
@@ -78,14 +95,16 @@ export const ExerciseAnimation = memo(function ExerciseAnimation({ exerciseId, c
   const animate = playing && !reduceMotion && focused && appActive;
   const showStill = !playing || reduceMotion;
   const still = motion.thumbT ?? 0.5;
+  const start = once && !showStill ? 0 : still;
   const lapMs = motion.durationMs / speed;
   const tickMs = 1000 / fpsFor(size);
   const frameMs = tickMs * Math.max(1, Math.ceil(lapMs / tickMs / MAX_DRAWINGS));
   const count = Math.max(2, Math.round(lapMs / frameMs));
-  const reel = useMemo(() => (showStill ? null : new Reel(motion, count, small)), [showStill, motion, count, small]);
-  const [t, setT] = useState(still);
+  const fixed = !!shared;
+  const reel = useMemo(() => (showStill ? null : new Reel(motion, count, small, fixed ? 0 : undefined)), [showStill, motion, count, small, fixed]);
+  const [t, setT] = useState(start);
   /** Phase carried across pauses and tempo changes, so the figure never jumps. */
-  const phase = useRef(still);
+  const phase = useRef(start);
 
   useEffect(() => {
     if (!animate) {
@@ -97,6 +116,7 @@ export const ExerciseAnimation = memo(function ExerciseAnimation({ exerciseId, c
       return;
     }
     const first = Math.round(phase.current * count);
+    if (once && first >= count - 1) return;
     let raf = 0;
     let lastNow: number | null = null;
     let lastFrame = 0;
@@ -111,30 +131,34 @@ export const ExerciseAnimation = memo(function ExerciseAnimation({ exerciseId, c
       const frame = Math.floor(elapsed / frameMs + 0.25);
       if (frame !== lastFrame) {
         lastFrame = frame;
-        phase.current = ((first + frame) % count) / count;
+        phase.current = (once ? Math.min(count - 1, first + frame) : (first + frame) % count) / count;
         setT(phase.current);
+        if (once && first + frame >= count - 1) return;
       }
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [animate, showStill, count, frameMs, still]);
+  }, [animate, showStill, count, frameMs, still, once]);
 
   // A new movement starts from its own still frame.
   useEffect(() => {
-    phase.current = still;
-    setT(still);
-  }, [motion, still]);
+    phase.current = start;
+    setT(start);
+  }, [motion, start]);
 
-  const box = useMemo(() => frameBox(motion), [motion]);
+  const box = useMemo(() => shared ?? frameBox(motion), [motion, shared]);
   const stage = stageOf(box);
-  const shapes = reel ? reel.frame(Math.round(t * reel.count)) : stillOf(motion, small);
+  const shapes = useMemo(
+    () => (reel ? reel.frame(Math.round(t * reel.count)) : fixed ? sceneAt(motion, still, { offset: 0, small }) : stillOf(motion, small)),
+    [reel, t, motion, fixed, still, small],
+  );
 
   return (
-    <View style={[{ width: size, height: size }, style]} accessible accessibilityRole="image" accessibilityLabel={accessibilityLabel ?? `${exerciseId.replace(/-/g, ' ')} demonstration`}>
+    <View style={[{ width: size, height: size }, style]} accessible accessibilityRole="image" accessibilityLabel={accessibilityLabel}>
       <Svg width={size} height={size} viewBox={`${box.x} ${box.y} ${box.size} ${box.size}`}>
         {background ? <Rect x={box.x} y={box.y} width={box.size} height={box.size} rx={box.size * 0.14} fill={background} /> : null}
-        <Ellipse cx={stage.cx} cy={stage.cy} rx={stage.rx} ry={stage.ry} fill={tones.stage} />
+        {floor ? <Ellipse cx={stage.cx} cy={stage.cy} rx={stage.rx} ry={stage.ry} fill={tones.stage} /> : null}
         {shapes.map((s, i) => (
           <Path
             key={i}
@@ -151,3 +175,31 @@ export const ExerciseAnimation = memo(function ExerciseAnimation({ exerciseId, c
     </View>
   );
 });
+
+/** The hero demonstrating an exercise. */
+export const ExerciseAnimation = memo(function ExerciseAnimation({ exerciseId, category, size = 160, playing = true, speed = 1, background = colors.surfaceRaised, style, accessibilityLabel }: ExerciseAnimationProps) {
+  const motion = useMemo(() => getMotion(exerciseId, category ?? undefined), [exerciseId, category]);
+  return (
+    <MotionFigure
+      motion={motion}
+      size={size}
+      playing={playing}
+      speed={speed}
+      background={background}
+      style={style}
+      accessibilityLabel={accessibilityLabel ?? `${exerciseId.replace(/-/g, ' ')} demonstration`}
+    />
+  );
+});
+
+/** Every act fits this frame: feet on the floor at the same spot, room on the right for the punch. */
+export const HERO_BOX: Box = { x: 10, y: 5, size: 92 };
+/** Where the punch lands, as a fraction of the frame, and when, in ms. */
+export const PUNCH = { x: (89 - HERO_BOX.x) / HERO_BOX.size, y: (38 - HERO_BOX.y) / HERO_BOX.size, atMs: 820, lengthMs: 2000 } as const;
+
+const ACT_LABEL: Record<HeroAct, string> = { ready: 'The hero, fists up', idle: 'The hero, unimpressed', punch: 'The hero lands one punch', cheer: 'The hero with one fist up', winded: 'The hero catching his breath' };
+
+/** The hero in a fight scene. The punch plays once. */
+export function HeroFigure({ act, size = 160, playing, style }: { act: HeroAct; size?: number; playing?: boolean; style?: StyleProp<ViewStyle> }) {
+  return <MotionFigure key={act} motion={HERO_ACTS[act]} once={act === 'punch'} box={HERO_BOX} floor={false} size={size} playing={playing} style={style} accessibilityLabel={ACT_LABEL[act]} />;
+}

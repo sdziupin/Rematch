@@ -1,26 +1,35 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { Text, TextInput, View } from 'react-native';
 import Animated, { Keyframe, ReduceMotion } from 'react-native-reanimated';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Button } from '../../src/components/Button';
 import { CheckpointBreakdown } from '../../src/components/RaceRails';
 import { confirmAction, showToast } from '../../src/components/Dialogs';
-import { Card, Chip, EmptyState, Pill, Screen, ScreenHeader, Stat } from '../../src/components/ui';
+import { Card, Chip, EmptyState, Pill, ProgressBar, Screen, ScreenHeader, Stat } from '../../src/components/ui';
 import { Burst, EASE_OUT, Rise, nativeKeyframe, useCountUp } from '../../src/components/motion';
+import { arenaTint, FocusLines } from '../../src/components/Arena';
+import { STAGE_LABEL, TomorrowCard } from '../../src/components/DailyCard';
+import { EndScene, type Outcome } from '../../src/components/FightScene';
+import { MonsterTile } from '../../src/components/Monster';
+import type { DailyPlan } from '../../src/content/daily';
+import { banter, monsterCard } from '../../src/content/monsters';
+import { getWorkoutById, listWorkouts } from '../../src/db/repository';
+import type { WorkoutRow } from '../../src/db/schema';
+import { battleStyle } from '../../src/domain/battle';
+import { monstersBeaten, rankFor, type RankProgress } from '../../src/domain/ranks';
 import { compareScores } from '../../src/domain/rematch';
-import { STAGE_LABEL } from '../../src/components/SessionCard';
-import { getWorkoutById } from '../../src/db/repository';
 import { SCALING_LABELS } from '../../src/domain/scaling';
-import type { ScalingCategory } from '../../src/domain/types';
+import type { PartialKey, ScalingCategory } from '../../src/domain/types';
 import { formatDelta, formatDuration, formatRepDelta, formatScore, relativeDay } from '../../src/domain/utils';
 import { useLayout } from '../../src/hooks/useLayout';
-import { dailySession, quickStart } from '../../src/services/dailySession';
+import { getDaily, getTomorrow } from '../../src/services/dailyService';
 import { getActiveProgram } from '../../src/services/programService';
-import { deleteSession, getResultSummary, getWorkoutStatsMap, saveFeedback, toScore, type ResultSummary } from '../../src/services/sessionService';
+import { quickStart } from '../../src/services/quickStart';
+import { deleteSession, getBeaten, getResultSummary, saveFeedback, toScore, type ResultSummary } from '../../src/services/sessionService';
 import { HEALTH_PROVIDER, getSessionHeartRate, removeSessionFromHealth, type HeartRateSummary } from '../../src/services/healthService';
 import { Icon } from '../../src/components/Icon';
 import { useSettings } from '../../src/store/settingsStore';
-import { colors, elevation, fonts, radius, spacing, typography, withAlpha, makeStyles } from '../../src/theme';
+import { colors, elevation, fonts, radius, readable, spacing, typography, withAlpha, makeStyles } from '../../src/theme';
 
 /** The score card lands with a firm settle, not a bounce. */
 const SCORE_ENTER = nativeKeyframe(
@@ -34,17 +43,38 @@ const SCORE_ENTER = nativeKeyframe(
   320,
 );
 
+/** What the athlete says, and what the coming days do about it. */
 const INTENSITY = [
-  { key: 'too_easy', label: 'Too easy' },
-  { key: 'good', label: 'Just right' },
-  { key: 'too_hard', label: 'Too hard' },
+  { key: 'too_easy', label: 'Too easy', then: 'Noted. Two of those in a row and the next monster comes in a bigger size.' },
+  { key: 'good', label: 'Just right', then: 'Good. Same amount of trouble tomorrow.' },
+  { key: 'too_hard', label: 'Too hard', then: "Noted. Tomorrow's monster comes in a smaller size." },
 ] as const;
+
+/** What a finished workout did for the collection. */
+interface Reward {
+  /** First time this monster went down. */
+  isNew: boolean;
+  wins: number;
+  rank: RankProgress;
+  promoted: boolean;
+}
+
+interface Tomorrow {
+  plan: DailyPlan;
+  workout: WorkoutRow;
+}
+
+async function whoIsTomorrow(): Promise<Tomorrow | null> {
+  const plan = await getTomorrow();
+  const workout = await getWorkoutById(plan.workoutId);
+  return workout ? { plan, workout } : null;
+}
 
 export default function ResultScreen() {
   const styles = useStyles();
   const { sessionId, fresh } = useLocalSearchParams<{ sessionId: string; fresh?: string }>();
   const router = useRouter();
-  const { isWide } = useLayout();
+  const { isWide, contentWidth, gutter } = useLayout();
   const [summary, setSummary] = useState<ResultSummary | null>(null);
   const [missing, setMissing] = useState(false);
   const [intensity, setIntensity] = useState<string | null>(null);
@@ -53,7 +83,11 @@ export default function ResultScreen() {
   const [programNote, setProgramNote] = useState<string | null>(null);
   const [heart, setHeart] = useState<HeartRateSummary | null>(null);
   /** The next part of the workout of the day, offered right after finishing one. */
-  const [upNext, setUpNext] = useState<{ id: string; name: string; label: string } | null>(null);
+  const [upNext, setUpNext] = useState<{ workout: WorkoutRow; label: string; partialKey: PartialKey } | null>(null);
+  const [tomorrow, setTomorrow] = useState<Tomorrow | null>(null);
+  const [reward, setReward] = useState<Reward | null>(null);
+  /** The last punch has landed; the celebration can start. */
+  const [landed, setLanded] = useState(false);
   const [starting, setStarting] = useState(false);
   const isFresh = fresh === '1';
 
@@ -73,12 +107,24 @@ export default function ResultScreen() {
       if (active?.progress.complete) setProgramNote(`Program complete: ${active.program.name}. Every session done.`);
       else if (active) setProgramNote(`${active.program.name}: ${active.progress.done}/${active.progress.total} sessions done.`);
     }
-    if (isFresh && !s.result.isAbandoned) {
-      const session = dailySession(await getWorkoutStatsMap());
-      const partOfIt = session && [session.day.easierId, ...session.stages.map((x) => x.workoutId)].includes(s.result.workoutId);
-      const next = partOfIt ? session.next : null;
-      const row = next ? await getWorkoutById(next.workoutId) : null;
-      setUpNext(next && row ? { id: row.id, name: row.name, label: STAGE_LABEL[next.key] } : null);
+    if (isFresh && s.result.isComplete) {
+      const [daily, beaten, rows] = await Promise.all([getDaily(), getBeaten(), listWorkouts()]);
+      const workouts = new Map(rows.map((w) => [w.id, w]));
+      const { workoutId } = s.result;
+
+      const stage = daily.stages.some((x) => x.workoutId === workoutId) ? daily.next : null;
+      const next = stage && (workouts.get(stage.workoutId) ?? (await getWorkoutById(stage.workoutId)));
+      setUpNext(next ? { workout: next, label: STAGE_LABEL[stage.key], partialKey: stage.key === 'workout' ? daily.plan.partialKey : 'full' } : null);
+
+      if (daily.stages.some((x) => x.key === 'workout' && x.done)) setTomorrow(await whoIsTomorrow());
+
+      const kindOf = (id: string) => workouts.get(id)?.kind;
+      const wins = beaten.get(workoutId)?.wins ?? 1;
+      if (!['warmup', 'cooldown'].includes(kindOf(workoutId) ?? 'benchmark')) {
+        const count = monstersBeaten(beaten.keys(), kindOf);
+        const rank = rankFor(count);
+        setReward({ isNew: wins === 1, wins, rank, promoted: wins === 1 && rankFor(count - 1).rank !== rank.rank });
+      }
     }
     useSettings.getState().touch();
   }, [sessionId, isFresh]);
@@ -101,7 +147,9 @@ export default function ResultScreen() {
     };
   }, [sessionId, isFresh]);
 
-  const target = summary ? (summary.result.scoreType === 'reps' ? summary.result.scoreReps ?? 0 : summary.result.completionMs) : 0;
+  // Reps are the score only when somebody counted them: a warm-up shows its time.
+  const byReps = !!summary && summary.result.scoreType === 'reps' && (summary.result.scoreReps ?? 0) > 0 && (summary.workout?.kind ?? 'benchmark') === 'benchmark';
+  const target = summary ? (byReps ? summary.result.scoreReps ?? 0 : summary.result.completionMs) : 0;
   const counted = useCountUp(target, { enabled: isFresh && !!summary && !summary.result.isAbandoned, durationMs: 950 });
 
   if (missing) {
@@ -115,13 +163,16 @@ export default function ResultScreen() {
   if (!summary) return <Screen>{null}</Screen>;
 
   const { result, workout, comparison, previousBest } = summary;
-  // Warm-ups and cool-downs are never raced, so finishing one faster is nothing to celebrate.
+  // Warm-ups, cool-downs and flows are never raced, so finishing one faster is nothing to celebrate.
   const raced = (workout?.kind ?? 'benchmark') === 'benchmark';
   const isPb = raced && summary.isPb;
-  const reps = result.scoreType === 'reps';
+  const reps = byReps;
+  const uncounted = raced && result.scoreType === 'reps' && !reps;
   const abandoned = result.isAbandoned;
   const capped = result.timeCapped;
   const first = summary.attempts <= 1 && !comparison;
+  const outcome: Outcome = abandoned ? 'left' : capped ? 'capped' : 'won';
+  const battle = battleStyle(workout?.kind);
 
   let headline = 'Result';
   let tone: string = colors.textSecondary;
@@ -132,7 +183,7 @@ export default function ResultScreen() {
     headline = 'Time capped';
     tone = colors.behind;
   } else if (!raced) {
-    headline = workout?.kind === 'warmup' ? 'Warmed up' : 'Cooled down';
+    headline = workout?.kind === 'warmup' ? 'Warmed up' : workout?.kind === 'flow' ? 'Loose as a noodle' : 'Cooled down';
     tone = colors.accent;
   } else if (isPb && previousBest) {
     headline = 'New personal best';
@@ -170,6 +221,9 @@ export default function ResultScreen() {
   const submitFeedback = async (key: string | null, painReported = pain, text = note) => {
     if (key) setIntensity(key);
     await saveFeedback(result.sessionId, key ?? intensity ?? undefined, undefined, painReported, text.trim() || undefined);
+    // How today felt decides who comes next, on this screen and in the reminders.
+    if (tomorrow) setTomorrow(await whoIsTomorrow());
+    useSettings.getState().touch();
   };
 
   const onDelete = async () => {
@@ -192,7 +246,7 @@ export default function ResultScreen() {
     if (!upNext || starting) return;
     setStarting(true);
     try {
-      if (await quickStart(upNext.id)) router.replace('/workout/active');
+      if (await quickStart(upNext.workout.id, upNext.partialKey)) router.replace('/workout/active');
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'Could not start the workout.', { tone: 'error' });
     } finally {
@@ -205,38 +259,78 @@ export default function ResultScreen() {
     router.replace({ pathname: '/workout/[id]', params: { id: workout.id, variant: summary.session.workoutVariantId.split('-').pop() } });
   };
 
+  const sceneWidth = Math.min(isWide ? 440 : contentWidth - gutter * 2, 440);
+  const lastWords = banter(outcome === 'left' ? 'unfinished' : outcome === 'capped' ? 'capped' : battle === 'wake' ? 'awake' : battle === 'calm' ? 'asleep' : 'ko', result.sessionId);
+
   const score = (
-    <Animated.View style={[styles.scoreCard, tone !== colors.textSecondary && tone !== colors.textMuted && { borderColor: withAlpha(tone, 0.28) }]} entering={isFresh ? SCORE_ENTER : undefined}>
-      {isFresh && isPb && !abandoned && <Burst colors={[colors.pb, colors.accent, colors.text, colors.rest]} />}
+    <Animated.View
+      style={[styles.scoreCard, workout && { backgroundColor: arenaTint(workout.identityColor, 0.08) }, tone !== colors.textSecondary && tone !== colors.textMuted && { borderColor: withAlpha(tone, 0.28) }]}
+      entering={isFresh ? SCORE_ENTER : undefined}
+    >
+      {workout ? (
+        <>
+          <FocusLines color={readable(workout.identityColor)} y={30} inner={30} opacity={colors.scheme === 'light' ? 0.13 : 0.09} />
+          <EndScene workoutId={workout.id} name={workout.name} color={workout.identityColor} style={battle} width={sceneWidth} line={lastWords} outcome={outcome} live={isFresh} best={isPb && !!previousBest} onLanded={() => setLanded(true)} />
+        </>
+      ) : null}
+      {isFresh && isPb && landed && !abandoned && <Burst colors={[colors.pb, colors.accent, colors.text, colors.rest]} />}
       <View style={[styles.headlinePill, { backgroundColor: withAlpha(tone, 0.12) }]}>
         <View style={[styles.headlineDot, { backgroundColor: tone }]} />
         <Text style={[styles.headline, { color: tone }]} accessibilityRole="header">
           {headline}
         </Text>
       </View>
-      <Text style={styles.workoutName}>{workout?.name ?? 'Workout'}</Text>
-      <View style={styles.scoreRow}>
-        <Text style={styles.score}>{scoreMain}</Text>
-        {scoreUnit ? <Text style={styles.scoreUnit}>{scoreUnit}</Text> : null}
+      <View style={styles.numbers}>
+        <Text style={styles.workoutName}>{workout?.name ?? 'Workout'}</Text>
+        <View style={styles.scoreRow}>
+          <Text style={styles.score}>{scoreMain}</Text>
+          {scoreUnit ? <Text style={styles.scoreUnit}>{scoreUnit}</Text> : null}
+        </View>
+        {reps && <Text style={styles.sub}>in {formatDuration(result.completionMs)}</Text>}
+        {versus && <Text style={styles.versus}>{versus}</Text>}
       </View>
-      {reps && <Text style={styles.sub}>in {formatDuration(result.completionMs)}</Text>}
-      {versus && <Text style={styles.versus}>{versus}</Text>}
       <View style={styles.pills}>
         <Pill label={SCALING_LABELS[result.scalingCategory as ScalingCategory] ?? result.scalingCategory} />
         {isPb && <Pill label="PB" color={colors.pb} />}
         {vsBest && <Pill label={`${vsBest} vs best`} color={improved ? colors.ahead : colors.behind} />}
       </View>
-      {isPb && !abandoned && <Text style={styles.note}>This attempt is now your opponent to beat.</Text>}
+      {isPb && !abandoned && !uncounted && <Text style={styles.note}>{previousBest ? 'Next time, this is the time to beat.' : 'Next time, you race this.'}</Text>}
+      {uncounted && !abandoned && <Text style={styles.note}>No reps counted this time. Tap + during the fight and they become the score to beat.</Text>}
+      {abandoned && workout?.format === 'death_by' && !result.roundsCompleted && <Text style={styles.note}>Minute one got away. Tap Done before each minute runs out: that is how it knows you made it.</Text>}
       {programNote && <Text style={styles.note}>{programNote}</Text>}
     </Animated.View>
   );
 
+  const rewardCard = reward && workout && (
+    <Card
+      onPress={() => router.push({ pathname: '/progress', params: { tab: 'monsters' } })}
+      accent={reward.promoted ? colors.pb : undefined}
+      style={styles.reward}
+      accessibilityLabel={`${reward.isNew ? `${workout.name} joins your collection. ` : ''}Your rank: ${reward.rank.rank.title}.${reward.rank.next ? ` ${reward.rank.toNext} to go for ${reward.rank.next.title}.` : ''}`}
+    >
+      <View style={styles.rewardRow}>
+        <MonsterTile workoutId={workout.id} color={workout.identityColor} size={52} mood={battle === 'calm' ? 'sleep' : 'ko'} />
+        <View style={styles.rewardText}>
+          <Text style={styles.rewardTitle}>{reward.isNew ? `${workout.name} joins your collection` : `Beaten ${reward.wins} times`}</Text>
+          <Text style={styles.rewardMore}>{monsterCard(workout.id).species}</Text>
+        </View>
+      </View>
+      <View style={styles.rankRow}>
+        <Icon name="trophy" size={15} color={colors.pb} strokeWidth={2.2} />
+        <Text style={[styles.rankTitle, reward.promoted && { color: colors.pb }]}>{reward.promoted ? `New rank: ${reward.rank.rank.title}` : reward.rank.rank.title}</Text>
+        {reward.rank.next ? <Text style={styles.rewardMore}>{reward.rank.toNext} to go</Text> : null}
+      </View>
+      {reward.rank.next ? <ProgressBar progress={reward.rank.progress} color={colors.pb} /> : null}
+      <Text style={styles.rankLine}>{reward.promoted || !reward.rank.next ? reward.rank.rank.line : `Next up: ${reward.rank.next.title}`}</Text>
+    </Card>
+  );
+
   const splits =
-    comparison && comparison.checkpoints.length > 0 ? (
+    !raced ? null : comparison && comparison.checkpoints.length > 0 ? (
       <Card>
         <Text style={styles.cardTitle}>Where you {comparison.won ? 'won' : 'lost'} it</Text>
         <CheckpointBreakdown
-          unit={reps && summary.result.scoreType === 'reps' && comparison.checkpoints.some((c) => c.youReps != null) && workout?.format !== 'amrap' ? 'reps' : 'time'}
+          unit={reps && comparison.checkpoints.some((c) => c.youReps != null) && workout?.format !== 'amrap' ? 'reps' : 'time'}
           items={comparison.checkpoints.map((c) => ({ label: c.label, deltaMs: c.deltaMs, repDelta: (c.youReps ?? 0) - (c.opponentReps ?? 0) }))}
         />
       </Card>
@@ -257,11 +351,11 @@ export default function ResultScreen() {
       </Card>
     ) : null;
 
-  const feedback = !abandoned && (
+  const feedback = (!abandoned || isFresh) && (
     <Card>
-      <Text style={styles.cardTitle}>How did it feel?</Text>
+      <Text style={styles.cardTitle}>{abandoned ? 'What happened?' : 'How did it feel?'}</Text>
       <View style={styles.pills}>
-        {INTENSITY.map((i) => (
+        {INTENSITY.filter((i) => !abandoned || i.key !== 'good').map((i) => (
           <Chip key={i.key} label={i.label} selected={intensity === i.key} onPress={() => submitFeedback(i.key)} />
         ))}
         <Chip
@@ -272,16 +366,20 @@ export default function ResultScreen() {
           onPress={() => {
             const next = !pain;
             setPain(next);
-            void submitFeedback(intensity ?? 'good', next);
+            void submitFeedback(intensity ?? (abandoned ? null : 'good'), next);
           }}
         />
       </View>
-      {pain && <Text style={styles.note}>We'll suggest low-impact sessions for the next few days. Stop if anything feels sharp, and talk to a professional if pain persists.</Text>}
+      {pain ? (
+        <Text style={styles.note}>The next few days will be gentle ones. Stop if anything feels sharp, and talk to a professional if it does not go away.</Text>
+      ) : isFresh && intensity ? (
+        <Text style={styles.note}>{INTENSITY.find((i) => i.key === intensity)?.then}</Text>
+      ) : null}
       <TextInput
         value={note}
         onChangeText={setNote}
         onBlur={() => void submitFeedback(null)}
-        placeholder="Add a note (pacing, how the burpees felt…)"
+        placeholder={abandoned ? 'Add a note (too late, too loud, too hungry…)' : 'Add a note (pace, breaks, what bit back…)'}
         placeholderTextColor={colors.textMuted}
         style={styles.noteInput}
         keyboardAppearance={colors.scheme}
@@ -311,17 +409,25 @@ export default function ResultScreen() {
     <Card>
       <View style={styles.statsRow}>
         <Stat label="Attempts" value={String(summary.attempts)} small />
-        <Stat label="PB" value={summary.pb ? formatScore(summary.pb) : '—'} color={colors.pb} small />
+        {raced && summary.pb ? <Stat label="PB" value={formatScore(summary.pb)} color={colors.pb} small /> : null}
         <Stat label="When" value={relativeDay(result.createdAt)} small />
       </View>
     </Card>
   );
 
-  const nextCard = upNext && (
-    <Rise index={3}>
-      <Button title={`${upNext.label}: ${upNext.name}`} icon="play" size="lg" loading={starting} onPress={startNext} accessibilityHint="Starts the next part of today's session" />
-    </Rise>
-  );
+  const nextCard = upNext ? (
+    <Button title={`${upNext.label}: ${upNext.workout.name}`} icon="play" size="lg" loading={starting} onPress={startNext} accessibilityHint="Starts the next part of today's session" />
+  ) : tomorrow ? (
+    <TomorrowCard plan={tomorrow.plan} workout={tomorrow.workout} onOpen={() => router.push(`/workout/${tomorrow.workout.id}`)} />
+  ) : null;
+
+  /** Blocks come in under a fresh score one after another; an old result is simply there. */
+  const stagger = (blocks: React.ReactNode[], from: number) =>
+    blocks.map((block, key) => ({ block, key })).filter((x) => !!x.block).map(({ block, key }, i) => (
+      <Rise key={key} index={isFresh ? from + i : 0}>
+        {block}
+      </Rise>
+    ));
 
   const actions = (
     <View style={styles.actions}>
@@ -345,26 +451,14 @@ export default function ResultScreen() {
         <View style={styles.columns}>
           <View style={styles.flex}>
             {score}
-            {nextCard}
-            {splits}
+            {stagger([nextCard, splits], 3)}
           </View>
-          <View style={styles.side}>
-            {[heartCard, stats, feedback, actions].filter(Boolean).map((block, i) => (
-              <Rise key={i} index={isFresh ? i + 2 : 0}>
-                {block}
-              </Rise>
-            ))}
-          </View>
+          <View style={styles.side}>{stagger([rewardCard, heartCard, stats, feedback, actions], 3)}</View>
         </View>
       ) : (
         <View style={styles.stack}>
           {score}
-          {nextCard}
-          {[splits, heartCard, stats, feedback, actions].filter(Boolean).map((block, i) => (
-            <Rise key={i} index={isFresh ? i + 3 : 0}>
-              {block}
-            </Rise>
-          ))}
+          {stagger([nextCard, rewardCard, feedback, splits, heartCard, stats, actions], 3)}
         </View>
       )}
     </Screen>
@@ -376,18 +470,27 @@ const useStyles = makeStyles(() => ({
   stack: { gap: spacing.sm + 4, paddingTop: spacing.md },
   columns: { flexDirection: 'row', gap: spacing.xl, alignItems: 'flex-start', paddingTop: spacing.md },
   side: { width: 380, gap: spacing.sm + 4 },
-  scoreCard: { backgroundColor: colors.surface, borderRadius: radius.xl + 6, borderWidth: 1, borderColor: colors.border, paddingVertical: spacing.xl, paddingHorizontal: spacing.lg, alignItems: 'center', gap: spacing.sm, overflow: 'hidden', ...elevation(2) },
-  headlinePill: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 6, borderRadius: radius.full },
+  scoreCard: { backgroundColor: colors.surface, borderRadius: radius.xl + 6, borderWidth: 1, borderColor: colors.border, paddingTop: spacing.md, paddingBottom: spacing.lg, alignItems: 'center', gap: spacing.sm, overflow: 'hidden', ...elevation(2) },
+  numbers: { alignItems: 'center' },
+  headlinePill: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 6, borderRadius: radius.full, marginTop: spacing.sm },
   headlineDot: { width: 6, height: 6, borderRadius: 3 },
   headline: { ...typography.callout, fontFamily: fonts.semibold },
-  workoutName: { ...typography.heading, letterSpacing: 0.6, color: colors.text, marginTop: spacing.sm },
+  workoutName: { ...typography.heading, letterSpacing: 0.6, color: colors.text },
   scoreRow: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
-  score: { ...typography.numeral, fontSize: 96, lineHeight: 104, letterSpacing: -4, color: colors.text },
+  score: { ...typography.numeral, fontSize: 84, lineHeight: 88, letterSpacing: -3.5, color: colors.text },
   scoreUnit: { ...typography.heading, color: colors.textSecondary },
   sub: { ...typography.body, color: colors.textSecondary },
   versus: { ...typography.figure, fontSize: 16, color: colors.textSecondary },
   pills: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, justifyContent: 'center', marginTop: spacing.xs },
-  note: { ...typography.callout, color: colors.textSecondary, textAlign: 'center', marginTop: spacing.xs },
+  note: { ...typography.callout, color: colors.textSecondary, textAlign: 'center', marginTop: spacing.xs, paddingHorizontal: spacing.lg },
+  reward: { gap: spacing.sm },
+  rewardRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  rewardText: { flex: 1 },
+  rewardTitle: { ...typography.subheading, color: colors.text },
+  rewardMore: { ...typography.caption, color: colors.textSecondary },
+  rankRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: spacing.xs },
+  rankTitle: { ...typography.callout, fontFamily: fonts.semibold, color: colors.text, flex: 1 },
+  rankLine: { ...typography.caption, color: colors.textMuted },
   cardTitle: { ...typography.subheading, color: colors.text, marginBottom: spacing.sm },
   noteInput: { ...typography.body, color: colors.text, backgroundColor: colors.background, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, padding: 12, marginTop: spacing.md, minHeight: 72, textAlignVertical: 'top' },
   splitRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.border },

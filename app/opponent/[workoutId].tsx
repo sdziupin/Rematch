@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { confirmAction, showToast } from '../../src/components/Dialogs';
 import { EmptyState, Pill, Screen, ScreenHeader } from '../../src/components/ui';
 import { Icon } from '../../src/components/Icon';
+import { Face } from '../../src/components/RaceRails';
 import { loadWorkoutPlan } from '../../src/db/repository';
 import type { PartialKey, ScalingCategory } from '../../src/domain/types';
 import { formatScore, relativeDay } from '../../src/domain/utils';
@@ -71,8 +72,8 @@ export default function OpponentScreen() {
 
   return (
     <Screen narrow>
-      <ScreenHeader title="Choose your opponent" subtitle={`${name} · every attempt you've finished can race you`} onBack={() => router.back()} />
-      {attempts && attempts.length === 0 && <EmptyState icon="trophy" title="No finished attempts yet" body="Finish this workout once and it becomes your first opponent." />}
+      <ScreenHeader title="Race which you?" subtitle={`${name ? `${name}. ` : ''}Every attempt you finished can run next to you again.`} onBack={() => router.back()} />
+      {attempts && attempts.length === 0 && <EmptyState icon="trophy" title="Nobody to race yet" body="Finish this workout once, and past you is waiting at the start line." />}
       <View style={attempts?.length ? styles.list : null}>
         {attempts?.map((a, i) => (
           <Pressable
@@ -82,6 +83,9 @@ export default function OpponentScreen() {
             accessibilityRole="button"
             accessibilityLabel={`Rematch attempt ${a.attemptNumber}, ${formatScore(a)}`}
           >
+            <View style={[styles.face, a.isPb && { borderColor: colors.pb }]}>
+              <Face size={34} opacity={a.isPb ? 1 : 0.55} />
+            </View>
             <View style={styles.flex}>
               <View style={styles.titleRow}>
                 <Text style={styles.score}>{formatScore(a)}</Text>
@@ -107,6 +111,7 @@ const useStyles = makeStyles(() => ({
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 4, paddingVertical: 14, paddingHorizontal: spacing.md + 2 },
   divider: { borderTopWidth: 1, borderTopColor: colors.border },
   hover: { backgroundColor: colors.surfaceRaised },
+  face: { width: 42, height: 42, borderRadius: 21, borderWidth: 2, borderColor: colors.borderStrong, backgroundColor: colors.surfaceRaised, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   score: { fontFamily: fonts.display, fontSize: 22, lineHeight: 28, letterSpacing: -0.5, color: colors.text, fontVariant: ['tabular-nums'] },
   meta: { ...typography.caption, color: colors.textMuted, marginTop: 2 },

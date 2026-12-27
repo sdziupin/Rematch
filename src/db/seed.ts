@@ -6,7 +6,6 @@ export {
   getCurrentVersion,
   getExercise,
   getProfile,
-  getVariant,
   getWorkoutById,
   listExercises,
   listWorkouts,

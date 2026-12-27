@@ -5,7 +5,7 @@ import { ACCENTS, APPEARANCES } from '../theme/colors';
 /** Settings that belong to this device (app_meta), not to the profile or backups. */
 export type DeviceSettings = Pick<
   Settings,
-  'healthSync' | 'restAlerts' | 'reminders' | 'reminderHour' | 'appearance' | 'accent' | 'defaultOpponent' | 'liveDemos' | 'restStepSec'
+  'healthSync' | 'restAlerts' | 'reminders' | 'reminderHour' | 'appearance' | 'accent' | 'defaultOpponent' | 'liveDemos' | 'restStepSec' | 'neckFriendly'
 >;
 
 type Codec<T> = { key: string; decode: (raw: string | null) => T; encode: (value: T) => string };
@@ -41,6 +41,7 @@ const CODECS: { [K in keyof DeviceSettings]: Codec<DeviceSettings[K]> } = {
   defaultOpponent: oneOf('device.default_opponent', ['best', 'last'] as const, DEFAULT_SETTINGS.defaultOpponent),
   liveDemos: bool('device.live_demos', DEFAULT_SETTINGS.liveDemos),
   restStepSec: int('device.rest_step_sec', (s) => s >= 5 && s <= 120, DEFAULT_SETTINGS.restStepSec),
+  neckFriendly: bool('device.neck_friendly', DEFAULT_SETTINGS.neckFriendly),
 };
 
 const KEYS = Object.keys(CODECS) as (keyof DeviceSettings)[];

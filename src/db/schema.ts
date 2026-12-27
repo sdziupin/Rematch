@@ -56,7 +56,7 @@ export const workouts = sqliteTable('workouts', {
   visualAsset: text('visual_asset').notNull(),
   progressionTier: text('progression_tier').notNull(),
   description: text('description'),
-  /** 'benchmark' | 'warmup' | 'cooldown' */
+  /** 'benchmark' | 'warmup' | 'cooldown' | 'flow' */
   kind: text('kind').notNull().default('benchmark'),
   /** 'library' (shipped content) | 'custom' (built by the athlete) */
   source: text('source').notNull().default('library'),

@@ -1,6 +1,6 @@
 {
   "name": "rematch",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "main": "expo-router/entry",
   "dependencies": {
     "@expo-google-fonts/inter": "^0.4.2",
@@ -55,6 +55,7 @@
     "test": "tsx --test \"src/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
     "motion-sheet": "tsx scripts/motion-sheet.ts",
+    "monster-sheet": "tsx scripts/monster-sheet.ts",
     "generate:sounds": "node scripts/generate-sounds.mjs",
     "screenshots": "node scripts/screenshots.mjs",
     "generate:icons": "node scripts/generate-icons.mjs"

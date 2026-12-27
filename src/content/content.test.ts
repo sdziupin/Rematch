@@ -1,9 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { rulesFor, versionIdentity } from '../db/contentSync';
 import type { PartialKey, WorkoutStructure } from '../domain/types';
-import { estimateStructureMinutes } from '../engine/workoutEngine';
+import { isNeckFriendly } from '../domain/neck';
+import { CHANGEOVER_SEC, hasPace, secondsPerRep } from '../domain/pace';
+import { estimateStructureMinutes, estimateStructureSeconds } from '../engine/workoutEngine';
+import { CAST } from '../monsters/cast';
 import legacyStructures from './__fixtures__/legacy-structures.json';
-import { FEATURED_DAYS, featuredFor, localDateKey, nextStage, sessionStages } from './featured';
+import shippedStructures from './__fixtures__/shipped-structures.json';
+import { DAILIES } from './dailies';
+import { BANTER, MONSTER_CARDS, banter, monsterCard } from './monsters';
 import { EXERCISE_SEEDS, PARTIAL_FRACTIONS, PROGRAM_SEEDS, WORKOUT_SEEDS, isTimeBoxed, scaleStructure } from './seed';
 import { EQUIPMENT, EXERCISE_CATEGORIES, MUSCLES, type EquipmentId } from './types';
 
@@ -22,7 +28,7 @@ const FOCUSES = [
 ];
 const DIFFICULTIES = ['beginner', 'intermediate', 'advanced', 'elite'];
 const TIERS = ['foundation', 'standard', 'advanced', 'elite'];
-const KINDS = ['benchmark', 'warmup', 'cooldown'];
+const KINDS = ['benchmark', 'warmup', 'cooldown', 'flow'];
 const PARTIAL_KEYS: PartialKey[] = ['full', 'three_quarter', 'half', 'quarter'];
 const FREE_EQUIPMENT = new Set<EquipmentId>(['bodyweight', 'mat']);
 
@@ -226,22 +232,35 @@ test('structures satisfy their format requirements', () => {
   }
 });
 
-test('estimated minutes are plausible', () => {
+test('minutes come from a real pace, and the short sessions are short', () => {
   for (const w of WORKOUT_SEEDS) {
     const where = `workout ${w.id}`;
-    const est = estimateStructureMinutes(w.structure);
+    for (const step of allSteps(w.structure)) if (step.reps) assert.ok(hasPace(step.exerciseId), `${where}: no pace for ${step.exerciseId}`);
     assert.ok(w.estimatedMinutesMin > 0 && w.estimatedMinutesMin <= w.estimatedMinutesMax, `${where}: bad range`);
-    assert.ok(
-      est >= w.estimatedMinutesMin * 0.5 && est <= w.estimatedMinutesMax * 1.6,
-      `${where}: engine estimates ${est} min, listed ${w.estimatedMinutesMin}-${w.estimatedMinutesMax}`,
-    );
-    if (kindOf(w) === 'warmup') {
-      assert.ok(est >= 4 && est <= 8 && w.estimatedMinutesMin >= 4 && w.estimatedMinutesMax <= 8, `${where}: warm-ups run 4-8 min`);
-    }
-    if (kindOf(w) === 'cooldown') {
-      assert.ok(est >= 5 && est <= 10 && w.estimatedMinutesMin >= 5 && w.estimatedMinutesMax <= 10, `${where}: cool-downs run 5-10 min`);
-    }
+    assert.ok(w.estimatedMinutesMax <= 30, `${where}: ${w.estimatedMinutesMax} minutes is not a morning workout`);
+    if (kindOf(w) === 'warmup') assert.ok(w.estimatedMinutesMin >= 4 && w.estimatedMinutesMax <= 8, `${where}: warm-ups run 4-8 min`);
+    if (kindOf(w) === 'cooldown') assert.ok(w.estimatedMinutesMin >= 5 && w.estimatedMinutesMax <= 10, `${where}: cool-downs run 5-10 min`);
+    if (kindOf(w) === 'flow') assert.ok(w.estimatedMinutesMin >= 8 && w.estimatedMinutesMax <= 15, `${where}: flows run 8-15 min`);
   }
+});
+
+test('every size of a workout is really that much of it', () => {
+  const seconds = (s: WorkoutStructure) => estimateStructureSeconds(s, secondsPerRep, CHANGEOVER_SEC);
+  for (const w of WORKOUT_SEEDS) {
+    // A Death by lasts until you miss; its sizes only cap it.
+    if (w.format === 'death_by') continue;
+    const full = seconds(w.structure);
+    const [three, half, quarter] = [0.75, 0.5, 0.25].map((f) => seconds(scaleStructure(w.structure, f)) / full);
+    assert.ok(three <= 0.9 && three >= 0.6, `${w.slug}: 3/4 is ${three.toFixed(2)}`);
+    assert.ok(half <= 0.62 && half >= 0.38, `${w.slug}: 1/2 is ${half.toFixed(2)}`);
+    assert.ok(quarter <= 0.4 && quarter > 0.1, `${w.slug}: 1/4 is ${quarter.toFixed(2)}`);
+    assert.ok(three > half && half > quarter, `${w.slug}: sizes do not shrink`);
+  }
+  // A countdown still reaches zero, and still dances.
+  const midnight = scaleStructure(workouts.get('w-midnight')!.structure, 0.5);
+  assert.equal(midnight.rounds[0].steps[0].reps, 7);
+  assert.equal(midnight.rounds.at(-1)!.steps.at(-1)!.exerciseId, 'victory-dance');
+  assert.deepEqual(midnight.rounds.map((r) => r.roundNumber), [1, 2, 3, 4, 5, 6, 7]);
 });
 
 test('legacy benchmark structures never change', () => {
@@ -251,6 +270,16 @@ test('legacy benchmark structures never change', () => {
     const w = workouts.get(id);
     assert.ok(w, `legacy workout ${id} is missing`);
     assert.equal(JSON.stringify(w?.structure), json, `${id}: structure changed; personal bests depend on it`);
+  }
+});
+
+test('nothing that shipped by 1.3.0 is a different workout now', () => {
+  const shipped = Object.entries(shippedStructures as Record<string, string>);
+  assert.equal(shipped.length, 94);
+  for (const [id, identity] of shipped) {
+    const w = workouts.get(id);
+    assert.ok(w, `${id} is missing`);
+    assert.equal(versionIdentity(w.structure, rulesFor(w.structure.format).scoring), identity, `${id}: a new version would hide everybody's personal bests`);
   }
 });
 
@@ -339,32 +368,6 @@ test('every size of a time-boxed workout keeps all of its movements', () => {
   }
 });
 
-// ---------------------------------------------------------------------------
-// Featured days
-// ---------------------------------------------------------------------------
-
-test('featured days point at shipped workouts of the right kind', () => {
-  assert.deepEqual(duplicates(FEATURED_DAYS.map((f) => f.date)), []);
-  for (const f of FEATURED_DAYS) {
-    const where = `featured ${f.date}`;
-    assert.match(f.date, /^\d{4}-\d{2}-\d{2}$/, where);
-    assert.equal(kindOf(workouts.get(f.workoutId)!), 'benchmark', `${where}: workout`);
-    if (f.easierId) assert.equal(kindOf(workouts.get(f.easierId)!), 'benchmark', `${where}: easier`);
-    if (f.warmupId) assert.equal(workouts.get(f.warmupId)?.kind, 'warmup', `${where}: warm-up`);
-    if (f.cooldownId) assert.equal(workouts.get(f.cooldownId)?.kind, 'cooldown', `${where}: cool-down`);
-    assert.ok(f.note.trim().length > 0, `${where}: note`);
-  }
-});
-
-test('featuredFor matches the local calendar day only', () => {
-  const days = [{ date: '2026-12-22', workoutId: 'w-keel', note: 'x' }];
-  assert.equal(featuredFor(new Date(2026, 11, 22, 5, 30), days)?.workoutId, 'w-keel');
-  assert.equal(featuredFor(new Date(2026, 11, 22, 23, 59), days)?.workoutId, 'w-keel');
-  assert.equal(featuredFor(new Date(2026, 11, 21, 23, 59), days), null);
-  assert.equal(featuredFor(new Date(2026, 11, 23, 0, 0), days), null);
-  assert.equal(localDateKey(new Date(2027, 0, 5)), '2027-01-05');
-});
-
 test('workout notes are short single lines', () => {
   for (const w of WORKOUT_SEEDS) {
     for (const n of w.notes ?? []) {
@@ -373,28 +376,13 @@ test('workout notes are short single lines', () => {
   }
 });
 
-test('a featured session runs warm-up, workout, cool-down', () => {
-  const day = { date: '2026-12-23', workoutId: 'w-mast', warmupId: 'w-plumb', cooldownId: 'w-swivel', easierId: 'w-mast-lite', note: 'x' };
-  const next = (...done: string[]) => nextStage(sessionStages(day, new Set(done)))?.workoutId ?? null;
-  assert.equal(next(), 'w-plumb');
-  assert.equal(next('w-plumb'), 'w-mast');
-  assert.equal(next('w-plumb', 'w-mast'), 'w-swivel');
-  assert.equal(next('w-mast-lite'), 'w-swivel', 'the easier version counts and a skipped warm-up stays skipped');
-  assert.equal(next('w-plumb', 'w-mast', 'w-swivel'), null);
-  assert.equal(next('w-tempest'), 'w-plumb', 'other workouts do not move the session');
-});
-
 test('the neck collection has warm-ups, workouts and cool-downs, and no high impact or neck loading', () => {
   const neck = WORKOUT_SEEDS.filter((w) => w.collection === 'neck');
   assert.deepEqual([...new Set(neck.map(kindOf))].sort(), ['benchmark', 'cooldown', 'warmup']);
-  const avoid = new Set(['pike-push-up', 'dumbbell-press', 'sit-up', 'bicycle-crunch', 'v-up', 'hindu-push-up']);
   for (const w of neck) {
-    for (const step of allSteps(w.structure)) {
-      assert.notEqual(exercises.get(step.exerciseId)?.impactLevel, 'high', `${w.id}: ${step.exerciseId} is high impact`);
-      assert.ok(!avoid.has(step.exerciseId), `${w.id}: ${step.exerciseId} loads the neck`);
-    }
+    assert.ok(isNeckFriendly(w.structure), `${w.id} loads the neck`);
+    for (const step of allSteps(w.structure)) assert.notEqual(exercises.get(step.exerciseId)?.impactLevel, 'high', `${w.id}: ${step.exerciseId} is high impact`);
   }
-  for (const f of FEATURED_DAYS) assert.equal(workouts.get(f.workoutId)?.collection, 'neck', f.date);
 });
 
 test('the combat collection climbs from a first class to an elite strength session', () => {
@@ -422,4 +410,49 @@ test('HUNDRED asks for exactly one hundred of everything', () => {
   const totals = new Map<string, number>();
   for (const step of allSteps(workouts.get('w-hundred')!.structure)) totals.set(step.exerciseId, (totals.get(step.exerciseId) ?? 0) + (step.reps ?? 0));
   assert.deepEqual([...totals.values()], [100, 100, 100, 100]);
+});
+
+// ---------------------------------------------------------------------------
+// Monsters and the daily workouts
+// ---------------------------------------------------------------------------
+
+test('every workout has a monster with a drawing, a name, a taunt and a way to beat it', () => {
+  const slugs = WORKOUT_SEEDS.map((w) => w.slug).sort();
+  assert.deepEqual(Object.keys(MONSTER_CARDS).sort(), slugs);
+  assert.deepEqual(Object.keys(CAST).sort(), slugs);
+  const cards = Object.entries(MONSTER_CARDS);
+  assert.deepEqual(duplicates(cards.map(([, c]) => c.species)), []);
+  assert.deepEqual(duplicates(cards.map(([, c]) => c.taunt)), []);
+  assert.deepEqual(duplicates(cards.map(([, c]) => c.tip)), []);
+  for (const [slug, c] of cards) {
+    assert.ok(c.species.length > 0 && c.species.length <= 34, `${slug}: species`);
+    assert.ok(c.taunt.length > 0 && c.taunt.length <= 64, `${slug}: taunt`);
+    assert.ok(c.tip.length >= 20 && c.tip.length <= 130, `${slug}: tip`);
+  }
+});
+
+test('custom workouts get a card of their own that never changes', () => {
+  const card = monsterCard('w-custom-abc');
+  assert.ok(card.species && card.taunt && card.tip);
+  assert.deepEqual(monsterCard('w-custom-abc'), card);
+  assert.equal(monsterCard('w-keel').species, MONSTER_CARDS.keel.species);
+});
+
+test('battle lines are short, unique and repeatable', () => {
+  const lines = Object.values(BANTER).flat() as string[];
+  assert.deepEqual(duplicates(lines), []);
+  for (const line of lines) assert.ok(line.length <= 52, line);
+  assert.equal(banter('rest', 'session-1:2'), banter('rest', 'session-1:2'));
+  assert.equal(banter('ko', 0), BANTER.ko[0]);
+  assert.equal(banter('ko', BANTER.ko.length + 1), BANTER.ko[1]);
+});
+
+test('daily workouts are kind to the neck, quiet, and need a mat and a band at most', () => {
+  assert.ok(DAILIES.length >= 30);
+  for (const w of DAILIES) {
+    assert.ok(isNeckFriendly(w.structure), `${w.slug} loads the neck`);
+    for (const eq of w.equipment) assert.ok(['bodyweight', 'mat', 'band'].includes(eq), `${w.slug} needs ${eq}`);
+    for (const step of allSteps(w.structure)) assert.notEqual(exercises.get(step.exerciseId)?.impactLevel, 'high', `${w.slug}: ${step.exerciseId}`);
+    assert.ok((w.notes?.length ?? 0) > 0 && w.description, `${w.slug}: copy`);
+  }
 });

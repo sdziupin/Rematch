@@ -22,6 +22,11 @@ export function formatDuration(ms: number): string {
   return `${min}:${sec.toString().padStart(2, '0')}`;
 }
 
+/** "12 min" or "12–17 min". */
+export function minutesLabel(min: number, max: number): string {
+  return min >= max ? `${max} min` : `${min}–${max} min`;
+}
+
 /** Countdown display: rounds up so "0:00" only shows when time is really up. */
 export function formatCountdown(ms: number): string {
   const totalSec = Math.max(0, Math.ceil(ms / 1000));
@@ -83,4 +88,17 @@ export function relativeDay(ts: number, now = Date.now()): string {
   if (diff === 1) return 'Yesterday';
   if (diff < 7) return `${diff} days ago`;
   return new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: diff > 300 ? 'numeric' : undefined });
+}
+
+/** One movement's amounts across the rounds: "21, 15, 9", "10 down to 1", "2 up to 10 and back". */
+export function climbText(amounts: readonly number[], unit = ''): string {
+  const n = amounts.length;
+  const [first, last] = [amounts[0], amounts[n - 1]];
+  if (amounts.every((a) => a === first)) return `${first}${unit} every time`;
+  const steady = (list: readonly number[]) => list.length > 1 && list.every((a, i) => i < 2 || a - list[i - 1] === list[1] - list[0]);
+  if (n > 4 && steady(amounts)) return `${first}${unit} ${last < first ? 'down' : 'up'} to ${last}${unit}`;
+  const top = Math.max(...amounts);
+  const peak = amounts.indexOf(top);
+  if (n > 4 && first === last && peak > 0 && steady(amounts.slice(0, peak + 1)) && steady(amounts.slice(amounts.lastIndexOf(top)))) return `${first}${unit} up to ${top}${unit} and back`;
+  return amounts.map((a) => `${a}${unit}`).join(', ');
 }

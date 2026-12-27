@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { IconButton } from '../../src/components/Button';
 import { BodyMap } from '../../src/components/charts';
@@ -10,9 +10,7 @@ import { Card, EmptyState, Grid, Screen, ScreenHeader, SectionTitle, Segmented }
 import { EQUIPMENT_LABELS, MUSCLE_LABELS, type EquipmentId, type MuscleId } from '../../src/content/types';
 import { findWorkoutsUsingExercise, getExercise, getExercisesByIds, parseJsonArray } from '../../src/db/repository';
 import type { ExerciseRow, WorkoutRow } from '../../src/db/schema';
-import type { WorkoutStructure } from '../../src/domain/types';
 import { titleCase } from '../../src/domain/utils';
-import { formatLabel } from '../../src/engine/workoutEngine';
 import { useLayout } from '../../src/hooks/useLayout';
 import { colors, fonts, radius, spacing, typography, makeStyles } from '../../src/theme';
 
@@ -138,14 +136,7 @@ export default function ExerciseDetailScreen() {
           <SectionTitle>Featured in</SectionTitle>
           <Grid columns={Math.min(columns, 2)}>
             {usedIn.map((w) => (
-              <WorkoutTile
-                key={w.id}
-                name={w.name}
-                color={w.identityColor}
-                format={formatLabel(w.format as WorkoutStructure['format'])}
-                meta={`${w.estimatedMinutesMin}–${w.estimatedMinutesMax} min`}
-                onPress={() => router.push(`/workout/${w.id}`)}
-              />
+              <WorkoutTile key={w.id} workout={w} onPress={() => router.push(`/workout/${w.id}`)} />
             ))}
           </Grid>
         </>

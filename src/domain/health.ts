@@ -61,7 +61,7 @@ export function healthActivityFor(workout: HealthWorkoutInfo | null): HealthActi
   if (!workout) return 'hiit';
   if (workout.kind === 'warmup') return 'warmup';
   if (workout.kind === 'cooldown') return 'cooldown';
-  if (workout.focus === 'mobility') return 'flexibility';
+  if (workout.kind === 'flow' || workout.focus === 'mobility') return 'flexibility';
   const ids = workout.exerciseIds ?? [];
   if (ids.length > 0 && ids.every((id) => id === 'jump-rope')) return 'jumpRope';
   // Tabata and Death by are interval training whatever the movements are.

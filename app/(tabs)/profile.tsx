@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { Linking, Platform, StyleSheet, Switch, Text, View } from 'react-native';
+import { Linking, Platform, Switch, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import Constants from 'expo-constants';
 import { Button } from '../../src/components/Button';
@@ -47,6 +47,7 @@ export default function ProfileScreen() {
   const liveDemos = useSettings((s) => s.liveDemos);
   const restStepSec = useSettings((s) => s.restStepSec);
   const defaultOpponent = useSettings((s) => s.defaultOpponent);
+  const neckFriendly = useSettings((s) => s.neckFriendly);
   const healthSupported = isHealthSupported();
 
   const refresh = useCallback(async () => {
@@ -136,6 +137,12 @@ export default function ProfileScreen() {
         <Field label="Weekly goal">
           <ChipRow options={FREQUENCY} value={profile.frequencyDays as (typeof FREQUENCY)[number]} onChange={(frequencyDays) => save({ frequencyDays })} format={(d) => `${d} a week`} />
         </Field>
+        <Setting
+          label="Easy on the neck"
+          hint="Daily workouts and surprises leave out overhead work, sit-ups, punches and hard jumps. The library still has them, marked."
+          value={neckFriendly}
+          onChange={(v) => void saveDeviceSettings({ neckFriendly: v })}
+        />
         <Field label="Equipment" last>
           <View style={styles.chips}>
             {EQUIPMENT.filter((e) => e !== 'bodyweight').map((e) => (

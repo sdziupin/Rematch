@@ -27,6 +27,46 @@ function render(notes, totalSec) {
   return samples;
 }
 
+/** A tone sliding between two pitches: [fromHz, toHz, startSec, durationSec, gain]. */
+function sweep(samples, [from, to, start, dur, gain]) {
+  const s0 = Math.floor(start * RATE);
+  const n = Math.floor(dur * RATE);
+  let phase = 0;
+  for (let i = 0; i < n && s0 + i < samples.length; i++) {
+    const k = i / n;
+    phase += (2 * Math.PI * from * (to / from) ** k) / RATE;
+    samples[s0 + i] += Math.sin(phase) * Math.min(1, i / RATE / 0.003) * (1 - k) ** 1.6 * gain;
+  }
+  return samples;
+}
+
+/** A soft burst of noise, the slap in a punch: [startSec, durationSec, gain, softness 0-1]. */
+function slap(samples, [start, dur, gain, soft]) {
+  const s0 = Math.floor(start * RATE);
+  const n = Math.floor(dur * RATE);
+  let seed = 1234567;
+  let last = 0;
+  for (let i = 0; i < n && s0 + i < samples.length; i++) {
+    // Seeded, so the files come out the same on every machine.
+    seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff;
+    last = last * soft + ((seed / 0x3fffffff) - 1) * (1 - soft);
+    samples[s0 + i] += last * (1 - i / n) ** 2.2 * gain;
+  }
+  return samples;
+}
+
+/** Rounds the peaks off, which also gives a low thump the overtones a phone speaker can play. */
+function punchy(samples, peak) {
+  let max = 0;
+  for (let i = 0; i < samples.length; i++) {
+    samples[i] = Math.tanh(samples[i] * 2.2);
+    max = Math.max(max, Math.abs(samples[i]));
+  }
+  return samples.map((v) => (v / max) * peak);
+}
+
+const silence = (sec) => new Float32Array(Math.ceil(sec * RATE));
+
 function wav(samples) {
   const data = Buffer.alloc(samples.length * 2);
   samples.forEach((v, i) => data.writeInt16LE(Math.max(-1, Math.min(1, v)) * 32767, i * 2));
@@ -53,6 +93,16 @@ const sounds = {
   done: render([[660, 0, 0.1], [990, 0.09, 0.16]], 0.28),
   rest: render([[523, 0, 0.32, 0.5]], 0.36),
   finish: render([[660, 0, 0.14], [880, 0.12, 0.14], [1320, 0.24, 0.4, 0.7]], 0.7),
+  /** One finished movement lands on the monster. */
+  hit: punchy(slap(sweep(silence(0.2), [420, 120, 0, 0.16, 0.5]), [0, 0.05, 0.6, 0.45]), 0.62),
+  /** The last punch, a wobbly fall and a thud. */
+  ko: punchy(
+    slap(
+      sweep(slap(sweep(sweep(silence(1.15), [540, 90, 0, 0.32, 0.62]), [1180, 210, 0.3, 0.52, 0.2]), [0, 0.1, 0.8, 0.45]), [190, 70, 0.84, 0.24, 0.6]),
+      [0.84, 0.08, 0.6, 0.7],
+    ),
+    0.72,
+  ),
   pb: render([[523, 0, 0.12], [659, 0.1, 0.12], [784, 0.2, 0.12], [1047, 0.3, 0.5, 0.7]], 0.85),
 };
 

@@ -5,9 +5,10 @@
 //   node scripts/screenshots.mjs [outDir=docs/screenshots] [--url http://localhost:8080] [--hero-only]
 //                                [--appearance dark|midnight|light] [--accent volt|mint|aqua|orchid|flamingo|mono] [--phone-only]
 //
-// It onboards a fresh browser profile, races TEMPEST twice with a fake clock
-// so the history, PBs and splits are real, photographs every main screen on a
-// phone and a desktop viewport, then composes the README hero from them.
+// It onboards a fresh browser profile, fights TEMPEST and three daily monsters, then
+// races TEMPEST again, all with a fake clock, so the history, collection, PBs and splits
+// are real. It photographs every main screen on a phone and a desktop viewport, then
+// composes the README hero from them. The dates are fixed, so the monster of the day is too.
 // Set CHROMIUM_PATH to use an existing Chromium instead of Playwright's own.
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -28,6 +29,8 @@ const ACCENT_LABELS = { volt: 'Volt', mint: 'Mint', aqua: 'Aqua', orchid: 'Orchi
 mkdirSync(out, { recursive: true });
 
 const DAY = 24 * 60 * 60 * 1000;
+/** A Saturday; the pictures are taken on the Thursday after it. */
+const START = new Date('2027-01-16T07:10:00');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
@@ -81,16 +84,30 @@ async function race(page, pace, { snapshotAt, snapshotName } = {}) {
   await settle(page, 1500);
 }
 
+/** Knocks a workout out as fast as the keyboard allows: only the result matters. */
+async function win(page, id, seconds) {
+  await go(page, `/workout/${id}`);
+  await tap(page, /^(fight|start)/i);
+  await page.clock.fastForward(5000);
+  await wait(600);
+  for (let i = 0; i < 160 && !page.url().includes('/workout/result'); i++) {
+    await page.clock.fastForward(seconds * 1000);
+    await page.keyboard.press('Space');
+    await wait(90);
+  }
+  await settle(page, 600);
+}
+
 async function capture(kind, viewport, scale) {
-  console.log(`${kind} ${viewport.width}×${viewport.height}`);
   const context = await browser.newContext({ viewport, deviceScaleFactor: scale, colorScheme: appearance === 'light' ? 'light' : 'dark', reducedMotion: 'no-preference' });
   const page = await context.newPage();
-  await page.clock.install({ time: Date.now() - 6 * DAY });
+  await page.clock.install({ time: START });
   await page.goto(base);
   await settle(page, 2500);
 
   await shot(page, `${kind}-onboarding`);
-  await tap(page, /first challenge/i);
+  await tap(page, /^no need$/i);
+  await tap(page, /first monster/i);
 
   // Pick the look the same way a person would: Profile › Appearance.
   if (appearance || accent) {
@@ -102,23 +119,28 @@ async function capture(kind, viewport, scale) {
 
   // Attempt one, a few days ago: steady and a little slow.
   await go(page, '/workout/w-tempest');
-  await tap(page, /start first attempt/i);
-  await race(page, (i) => [34, 31, 29][i % 3] + Math.floor(i / 3) * 2);
-  await tap(page, /^done$/i);
+  await tap(page, /^fight/i);
+  await race(page, (i) => [41, 38, 35][i % 3] + Math.floor(i / 3) * 2);
+  await page.clock.fastForward(DAY);
+
+  // The monsters of the first half of the week.
+  for (const [id, seconds] of [['w-couch', 20], ['w-squall', 20], ['w-aurora', 16]]) {
+    await page.clock.fastForward(DAY);
+    await win(page, id, seconds);
+  }
+  await page.clock.fastForward(DAY);
+  await go(page, '/today');
+  await shot(page, `${kind}-today`);
 
   // Attempt two, today: faster early, fading late. Photograph the live race.
-  await page.clock.fastForward(5 * DAY);
   await go(page, '/workout/w-tempest');
   await shot(page, `${kind}-workout`);
-  await tap(page, /rematch your best/i);
+  await tap(page, /^rematch/i);
   await page.clock.fastForward(1200);
   await shot(page, `${kind}-countdown`);
   await race(page, (i) => [30, 28, 27][i % 3] + Math.floor(i / 3) * 2.6, { snapshotAt: 7, snapshotName: `${kind}-active` });
   await shot(page, `${kind}-result`);
-  await tap(page, /^done$/i);
 
-  await go(page, '/today');
-  await shot(page, `${kind}-today`);
   await go(page, '/library');
   await shot(page, `${kind}-library`);
   await go(page, '/exercises');
@@ -127,6 +149,8 @@ async function capture(kind, viewport, scale) {
   await shot(page, `${kind}-exercise`);
   await go(page, '/progress');
   await shot(page, `${kind}-progress`);
+  await go(page, '/progress?tab=monsters');
+  await shot(page, `${kind}-monsters`);
   await go(page, '/program/p-first-rematch');
   await shot(page, `${kind}-program`);
   await go(page, '/profile');
@@ -147,7 +171,7 @@ async function hero() {
     .mark i:first-child { right: 0; bottom: 0; border: 1.5px solid #6A6A72; box-sizing: border-box; }
     .mark i:last-child { left: 0; top: 0; background: #D6F45B; }
     .brand { font: 700 20px 'Inter Tight'; letter-spacing: 1.5px; }
-    h1 { font: 700 84px/0.98 'Inter Tight'; letter-spacing: -3.5px; margin: 56px 0 24px; }
+    h1 { font: 700 70px/1 'Inter Tight'; letter-spacing: -2.8px; margin: 56px 0 24px; }
     p { font-size: 21px; line-height: 1.5; color: #A1A1A8; margin: 0; max-width: 420px; }
     .phones { position: relative; flex: 1; height: 900px; }
     .phone { position: absolute; width: 300px; border-radius: 44px; padding: 9px; background: #1A1A1D; box-shadow: 0 0 0 1px #2E2E33, 0 40px 80px rgba(0,0,0,.6); }
@@ -155,8 +179,8 @@ async function hero() {
     .a { left: 20px; top: 150px; } .b { left: 340px; top: 70px; } .c { left: 660px; top: 190px; }
   </style></head><body>
     <div class="copy"><span class="mark"><i></i><i></i></span><span class="brand">REMATCH</span>
-      <h1>You vs.<br/>you.</h1>
-      <p>Every finished workout becomes a live opponent. Race your own splits and see exactly where you won or lost it.</p></div>
+      <h1>Every workout is a monster.</h1>
+      <p>A new one waits every day. Knock it out, then come back for a rematch against your own best time.</p></div>
     <div class="phones">
       <div class="phone a"><img src="${img('today')}"/></div>
       <div class="phone b"><img src="${img('active')}"/></div>
@@ -172,8 +196,7 @@ async function hero() {
 
 try {
   if (!args.includes('--hero-only')) {
-    await capture('phone', { width: 393, height: 852 }, 2);
-    if (!args.includes('--phone-only')) await capture('desktop', { width: 1280, height: 800 }, 2);
+    await Promise.all([capture('phone', { width: 393, height: 852 }, 2), ...(args.includes('--phone-only') ? [] : [capture('desktop', { width: 1280, height: 800 }, 2)])]);
   }
   if (!args.includes('--phone-only')) await hero();
 } finally {

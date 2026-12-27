@@ -26,6 +26,8 @@ export interface Settings {
   liveDemos: boolean;
   /** Seconds added by the "more rest" button. */
   restStepSec: number;
+  /** Daily workouts stay with movements that are easy on the neck. */
+  neckFriendly: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -45,6 +47,7 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultOpponent: 'best',
   liveDemos: true,
   restStepSec: 15,
+  neckFriendly: true,
 };
 
 interface SettingsStore extends Settings {
