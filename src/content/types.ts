@@ -77,6 +77,7 @@ export const EXERCISE_CATEGORIES = [
   'core',
   'cardio',
   'conditioning',
+  'combat',
   'accessory',
   'mobility',
   'recovery',
@@ -105,7 +106,7 @@ export interface ExerciseSeed {
 export type WorkoutKind = 'benchmark' | 'warmup' | 'cooldown';
 
 /** Themed groups of workouts with their own tab in the library. */
-export type WorkoutCollection = 'neck';
+export type WorkoutCollection = 'neck' | 'combat';
 
 export interface WorkoutSeed {
   id: string;

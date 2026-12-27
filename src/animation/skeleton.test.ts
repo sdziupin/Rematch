@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { GROUND_Y, frameAt, interpolatePose, lerpAngle, lowestPoint, solvePose, type Motion, type Pose } from './skeleton';
+import { GROUND_Y, SEGMENT, interpolatePose, lerpAngle, lowestPoint, samplePose, solvePose, type Motion, type Pose } from './skeleton';
 import { STAND, STAND_FRONT, reach } from './poses';
 
 const close = (a: number, b: number, eps = 1e-6) => Math.abs(a - b) < eps;
@@ -56,25 +56,27 @@ test('two-bone reach lands on reachable targets and bends the chosen way', () =>
   assert.ok(knee > Math.atan2(6, 14) / (Math.PI / 180), 'bend +1 rotates the first segment to larger angles');
 });
 
-test('frames have a stable line count and props follow the hands', () => {
+test('a limb pointing at the viewer is drawn shorter, and the change is gradual', () => {
+  const facing: Pose = { ...STAND_FRONT, near: { legL: 0.5 } };
+  const full = solvePose(STAND_FRONT, 'front');
+  const short = solvePose(facing, 'front');
+  const thigh = (j: ReturnType<typeof solvePose>) => Math.hypot(j.kneeL.x - j.hipL.x, j.kneeL.y - j.hipL.y);
+  assert.ok(close(thigh(full), SEGMENT.thigh));
+  assert.ok(close(thigh(short), SEGMENT.thigh / 2));
+  assert.ok(close(thigh(solvePose(interpolatePose(STAND_FRONT, facing, 0.5), 'front')), SEGMENT.thigh * 0.75));
+});
+
+test('a cycle blends back into its first pose', () => {
   const motion: Motion = {
     view: 'side',
     durationMs: 1000,
     keyframes: [
-      { t: 0, pose: { ...STAND, armR: [0, 0], armL: [0, 0] } },
-      { t: 0.5, pose: { ...STAND, armR: [90, 90], armL: [90, 90], spine: 20 } },
+      { t: 0, pose: { ...STAND, armR: [0, 0] } },
+      { t: 0.5, pose: { ...STAND, armR: [90, 90] } },
     ],
-    props: [{ kind: 'kettlebell', hands: 'both' }],
   };
-  const down = frameAt(motion, 0, 0);
-  const up = frameAt(motion, 0.5, 0);
-  assert.equal(down.lines.length, up.lines.length);
-  const bellDown = down.props.find((p) => p.type === 'circle');
-  const bellUp = up.props.find((p) => p.type === 'circle');
-  assert.ok(bellDown && bellDown.type === 'circle' && bellUp && bellUp.type === 'circle');
-  // Hanging arms: bell below the hands. Arms forward: bell out in front of them.
-  const jDown = solvePose(motion.keyframes[0].pose);
-  const jUp = solvePose(motion.keyframes[1].pose);
-  assert.ok(bellDown.cy > jDown.wristR.y + 3);
-  assert.ok(bellUp.cx > jUp.wristR.x + 3 && Math.abs(bellUp.cy - jUp.wristR.y) < 2);
+  assert.ok(close(samplePose(motion, 0.5).armR[0], 90));
+  assert.ok(close(samplePose(motion, 0.75).armR[0], 45));
+  assert.ok(samplePose(motion, 0.999).armR[0] < 0.1);
+  assert.deepEqual(samplePose(motion, 1.25), samplePose(motion, 0.25));
 });

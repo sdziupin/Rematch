@@ -1,5 +1,5 @@
 import { GROUND_Y, STROKE, type Motion } from '../skeleton';
-import { FLOOR, SEAT, STAND_Y, animate, holdBody, key, legRel, offset, onTop, type Body, type Target } from '../poses';
+import { FLOOR, LEG, SEAT, STAND_Y, TORSO, animate, holdBody, key, legRel, offset, onTop, type Body, type Target } from '../poses';
 
 /** Planted foot: (x, y) is the toe; `foot` 90 = flat, smaller = heel raised. */
 export const toe = (x: number, foot = 90, y = foot >= 85 ? FLOOR : 90): Target => ({ x, y, foot });
@@ -107,7 +107,7 @@ const stepUp = animate(
     key(0, standSide(40)),
     key(0.2, { x: 44, y: 60.5, torso: 168, head: 174, armL: [25, 45], armR: [-25, 10], legL: ankle(41), legR: ankle(61, boxTop) }),
     key(0.35, { x: 55, y: 49, torso: 174, head: 178, armL: [-10, 10], armR: [20, 40], legL: [-10, -50], legR: ankle(61, boxTop) }),
-    key(0.5, { x: 61, y: boxTop - 31, torso: 180, head: 180, armL: [5, 9], armR: [-4, 0], legL: ankle(62, boxTop), legR: ankle(61, boxTop) }),
+    key(0.5, { x: 61, y: boxTop - LEG, torso: 180, head: 180, armL: [5, 9], armR: [-4, 0], legL: ankle(62, boxTop), legR: ankle(61, boxTop) }),
     key(0.65, { x: 55, y: 49, torso: 176, head: 178, armL: [-10, 10], armR: [20, 40], legL: [-25, -35], legR: ankle(61, boxTop) }),
     key(0.8, { x: 46, y: 60.5, torso: 170, head: 174, armL: [20, 40], armR: [-20, 10], legL: ankle(41), legR: ankle(61, boxTop) }),
   ],
@@ -212,7 +212,7 @@ const singleLegDeadlift = animate(
 const NECK = { x: 32, y: SEAT };
 const bridgeBody = (hipY: number, extra: Partial<Body> = {}): Body => {
   const dy = hipY - NECK.y;
-  const hip = { x: NECK.x + Math.sqrt(25 * 25 - dy * dy), y: hipY };
+  const hip = { x: NECK.x + Math.sqrt(TORSO * TORSO - dy * dy), y: hipY };
   return {
     x: hip.x,
     y: hip.y,
@@ -221,13 +221,13 @@ const bridgeBody = (hipY: number, extra: Partial<Body> = {}): Body => {
     head: -106,
     armL: { x: NECK.x + 22.5, y: FLOOR },
     armR: { x: NECK.x + 21.5, y: FLOOR },
-    legL: ankle(NECK.x + 43),
-    legR: ankle(NECK.x + 42),
+    legL: ankle(NECK.x + 39.5),
+    legR: ankle(NECK.x + 38.5),
     ...extra,
   };
 };
-/** Top of a bridge: shoulders, hips and knees close to one line (about 35° off the floor). */
-const BRIDGE_TOP = 74;
+/** Top of a bridge: shoulders, hips and knees close to one line (about 25° off the floor). */
+const BRIDGE_TOP = 79.5;
 const gluteBridge = animate('side', 2200, [key(0, bridgeBody(SEAT)), key(0.45, bridgeBody(BRIDGE_TOP)), key(0.6, bridgeBody(BRIDGE_TOP))], {
   props: [{ kind: 'mat' }],
   thumbT: 0.5,
@@ -250,7 +250,7 @@ const THRUST_BENCH = 15;
 const thrustNeck = { x: 38, y: GROUND_Y - THRUST_BENCH - STROKE.torso / 2 };
 const thrustBody = (hipY: number): Body => {
   const dy = hipY - thrustNeck.y;
-  const hip = { x: thrustNeck.x + Math.sqrt(25 * 25 - dy * dy), y: hipY };
+  const hip = { x: thrustNeck.x + Math.sqrt(TORSO * TORSO - dy * dy), y: hipY };
   return {
     x: hip.x,
     y: hip.y,
@@ -272,15 +272,15 @@ const hipThrust = animate('side', 2200, [key(0, thrustBody(84)), key(0.45, thrus
 
 const prayer = (x: number, y: number) => ({ armL: { x: x - 0.5, y }, armR: { x: x + 0.5, y } });
 const wideStand = (x: number, half: number, hipY: number, extra: Partial<Body> = {}): Body => {
-  const neckY = hipY - 25;
+  const neckY = hipY - TORSO;
   return { x, y: hipY, torso: 180, head: 180, ...prayer(x, neckY + 9), legL: ankle(x - half), legR: ankle(x + half), ...extra };
 };
 
-/** Lateral shift over one bent leg in a wide stance (front view). */
+/** Lateral shift over one bent leg in a wide stance (front view): the other leg stays straight. */
 function sideShift(centre: number, half: number, dir: 1 | -1, hipY: number, lean: number): Body {
   const x = centre + dir * (half - 6.5);
   const torso = 180 - dir * lean;
-  const neck = offset({ x, y: hipY }, torso, 25);
+  const neck = offset({ x, y: hipY }, torso, TORSO);
   return {
     x,
     y: hipY,
@@ -289,6 +289,7 @@ function sideShift(centre: number, half: number, dir: 1 | -1, hipY: number, lean
     ...prayer(neck.x, neck.y + 9),
     legL: ankle(centre - half),
     legR: ankle(centre + half),
+    near: { [dir > 0 ? 'legR' : 'legL']: 0.66 },
   };
 }
 
@@ -296,10 +297,10 @@ const lateralLunge = animate(
   'front',
   3000,
   [
-    key(0, wideStand(50, 17, 63)),
-    key(0.25, sideShift(50, 17, 1, 74, 8)),
-    key(0.5, wideStand(50, 17, 63)),
-    key(0.75, sideShift(50, 17, -1, 74, 8)),
+    key(0, wideStand(50, 20.5, 59.4)),
+    key(0.25, sideShift(50, 20.5, 1, 73, 8)),
+    key(0.5, wideStand(50, 20.5, 59.4)),
+    key(0.75, sideShift(50, 20.5, -1, 73, 8)),
   ],
   { thumbT: 0.25 },
 );
@@ -308,10 +309,10 @@ const cossackSquat = animate(
   'front',
   3200,
   [
-    key(0, wideStand(50, 20, 66)),
-    key(0.25, sideShift(50, 20, 1, 80, 12)),
-    key(0.5, wideStand(50, 20, 66)),
-    key(0.75, sideShift(50, 20, -1, 80, 12)),
+    key(0, wideStand(50, 22, 60.6)),
+    key(0.25, sideShift(50, 22, 1, 79, 12)),
+    key(0.5, wideStand(50, 22, 60.6)),
+    key(0.75, sideShift(50, 22, -1, 79, 12)),
   ],
   { thumbT: 0.25 },
 );

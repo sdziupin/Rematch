@@ -6,7 +6,7 @@ import { Icon } from '../../src/components/Icon';
 import { WorkoutTile } from '../../src/components/WorkoutCard';
 import { Card, Chip, ChipRow, EmptyState, FilterButton, FilterGroup, Grid, Pill, Screen, ScreenHeader, SearchField, Segmented, WorkoutMark } from '../../src/components/ui';
 import { WORKOUT_SEEDS } from '../../src/content/seed';
-import type { ProgramSeed } from '../../src/content/types';
+import type { ProgramSeed, WorkoutCollection } from '../../src/content/types';
 import { getProfile, listWorkouts, parseJsonArray, profileEquipment } from '../../src/db/repository';
 import type { WorkoutRow } from '../../src/db/schema';
 import type { WorkoutStructure } from '../../src/domain/types';
@@ -18,11 +18,24 @@ import { getWorkoutStatsMap } from '../../src/services/sessionService';
 import { useSettings } from '../../src/store/settingsStore';
 import { colors, radius, spacing, typography, makeStyles } from '../../src/theme';
 
-const TABS = ['benchmarks', 'neck', 'programs', 'mine', 'prep'] as const;
+const TABS = ['benchmarks', 'neck', 'combat', 'programs', 'mine', 'prep'] as const;
 type Tab = (typeof TABS)[number];
-const TAB_LABEL: Record<Tab, string> = { benchmarks: 'All', neck: 'Neck', programs: 'Programs', mine: 'Mine', prep: 'Warm-ups' };
-const NECK_IDS = new Set(WORKOUT_SEEDS.filter((w) => w.collection === 'neck').map((w) => w.id));
-/** Order of the Neck tab: main workouts, then warm-ups, then cool-downs. */
+const TAB_LABEL: Record<Tab, string> = { benchmarks: 'All', neck: 'Neck', combat: 'Combat', programs: 'Programs', mine: 'Mine', prep: 'Warm-ups' };
+
+const collectionIds = (collection: WorkoutCollection) => WORKOUT_SEEDS.filter((w) => w.collection === collection).map((w) => w.id);
+/** Tabs that show one themed collection with its own warm-ups and cool-downs. */
+const COLLECTIONS: Record<WorkoutCollection, { ids: string[]; intro: string; /** A path to climb: listed in its written order, not by name. */ path?: boolean }> = {
+  neck: {
+    ids: collectionIds('neck'),
+    intro: 'Strength, posture and mobility that keep load off the neck. Move in an easy range, and stop if anything feels sharp, numb or tingling.',
+  },
+  combat: {
+    path: true,
+    ids: collectionIds('combat'),
+    intro: 'Strength built from fight moves: horse stances, knuckle push-ups, uppercut squats and kicks. Start at DOJO and climb to KAIJU. Punches and sit-ups do load the neck, so on a sore day pick the Neck tab instead.',
+  },
+};
+/** Order of a collection tab: main workouts, then warm-ups, then cool-downs. */
 const KIND_ORDER: Record<string, number> = { benchmark: 0, warmup: 1, cooldown: 2 };
 const KIND_TAG: Record<string, string> = { warmup: 'Warm-up', cooldown: 'Cool-down' };
 
@@ -64,12 +77,13 @@ export default function LibraryScreen() {
     if (params.tab && (TABS as readonly string[]).includes(params.tab)) setTab(params.tab as Tab);
   }, [params.tab]);
 
+  const collection = tab === 'neck' || tab === 'combat' ? COLLECTIONS[tab] : null;
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     const rows = workouts.filter((w) => {
       const kind = w.kind ?? 'benchmark';
       if (tab === 'benchmarks' && (kind !== 'benchmark' || w.source === 'custom')) return false;
-      if (tab === 'neck' && !NECK_IDS.has(w.id)) return false;
+      if (collection && !collection.ids.includes(w.id)) return false;
       if (tab === 'mine' && w.source !== 'custom') return false;
       if (tab === 'prep' && kind === 'benchmark') return false;
       if (q && !`${w.name} ${w.focus} ${w.description ?? ''}`.toLowerCase().includes(q)) return false;
@@ -82,8 +96,11 @@ export default function LibraryScreen() {
       if (onlyOwned && !parseJsonArray(w.equipmentJson).every((e) => e === 'bodyweight' || e === 'mat' || owned.includes(e))) return false;
       return true;
     });
-    return tab === 'neck' ? rows.sort((a, b) => (KIND_ORDER[a.kind ?? 'benchmark'] ?? 0) - (KIND_ORDER[b.kind ?? 'benchmark'] ?? 0)) : rows;
-  }, [workouts, tab, query, format, difficulty, duration, onlyOwned, owned]);
+    if (!collection) return rows;
+    const kind = (w: WorkoutRow) => KIND_ORDER[w.kind ?? 'benchmark'] ?? 0;
+    const place = (w: WorkoutRow) => (collection.path ? collection.ids.indexOf(w.id) : 0);
+    return rows.sort((a, b) => kind(a) - kind(b) || place(a) - place(b));
+  }, [workouts, tab, collection, query, format, difficulty, duration, onlyOwned, owned]);
 
   const programs = listPrograms();
   const activeFilters = (format !== 'all' ? 1 : 0) + (difficulty !== 'all' ? 1 : 0) + (duration !== 'any' ? 1 : 0) + (onlyOwned ? 1 : 0);
@@ -101,7 +118,7 @@ export default function LibraryScreen() {
         subtitle="Original benchmarks, multi-week programs and your own creations."
         right={isWide ? <Button title="Build your own" icon="plus" variant="secondary" size="sm" onPress={() => router.push('/builder')} /> : undefined}
       />
-      <Segmented options={TABS.map((t) => ({ key: t, label: TAB_LABEL[t] }))} value={tab} onChange={setTab} fill={!isWide} />
+      <Segmented options={TABS.map((t) => ({ key: t, label: TAB_LABEL[t] }))} value={tab} onChange={setTab} scroll={!isWide} />
 
       {tab === 'programs' ? (
         <View style={styles.section}>
@@ -138,9 +155,7 @@ export default function LibraryScreen() {
               </View>
             </View>
           )}
-          {tab === 'neck' && (
-            <Text style={styles.intro}>Strength, posture and mobility that keep load off the neck. Move in an easy range, and stop if anything feels sharp, numb or tingling.</Text>
-          )}
+          {collection && <Text style={styles.intro}>{collection.intro}</Text>}
           <Text style={styles.count}>
             {filtered.length} workout{filtered.length === 1 ? '' : 's'}
           </Text>
@@ -166,7 +181,7 @@ export default function LibraryScreen() {
                   meta={`${difficultyLabel(w.difficulty)} · ${w.estimatedMinutesMin}–${w.estimatedMinutesMax} min`}
                   pb={stats[w.id]?.pb ?? null}
                   attempts={stats[w.id]?.attempts}
-                  tag={w.source === 'custom' ? 'Mine' : tab === 'neck' ? KIND_TAG[w.kind ?? ''] : undefined}
+                  tag={w.source === 'custom' ? 'Mine' : collection ? KIND_TAG[w.kind ?? ''] : undefined}
                   onPress={() => router.push(`/workout/${w.id}`)}
                 />
               ))}

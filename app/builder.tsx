@@ -4,7 +4,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, IconButton } from '../src/components/Button';
 import { showToast } from '../src/components/Dialogs';
-import { ExerciseAnimation } from '../src/components/ExerciseAnimation';
+import { ExerciseAnimation, useDrawnDemos } from '../src/components/ExerciseAnimation';
 import { Icon } from '../src/components/Icon';
 import { StructurePreview } from '../src/components/StructurePreview';
 import { Card, Chip, ChipRow, Screen, ScreenHeader, SearchField, SectionTitle, WorkoutMark } from '../src/components/ui';
@@ -21,7 +21,7 @@ import { colors, fonts, radius, spacing, typography, makeStyles } from '../src/t
 const FORMATS = ['fixed_rounds', 'chipper', 'ladder', 'amrap', 'emom', 'intervals', 'tabata', 'death_by'] as const;
 const EMOM_WINDOWS = [1, 2, 3] as const;
 const DIFFICULTIES: Difficulty[] = ['beginner', 'intermediate', 'advanced', 'elite'];
-const CATEGORIES = ['all', 'push', 'pull', 'squat', 'lunge', 'hinge', 'core', 'cardio', 'conditioning', 'accessory', 'mobility'] as const;
+const CATEGORIES = ['all', 'push', 'pull', 'squat', 'lunge', 'hinge', 'core', 'combat', 'cardio', 'conditioning', 'accessory', 'mobility'] as const;
 
 interface Step extends WorkoutExerciseStep {
   key: number;
@@ -132,7 +132,7 @@ export default function BuilderScreen() {
   );
 
   const addExercise = (e: ExerciseRow) => {
-    const timedByDefault = e.category === 'mobility' || e.category === 'recovery' || /hold|plank|sit|hang|carry/.test(e.id);
+    const timedByDefault = e.category === 'mobility' || e.category === 'recovery' || /(hold|plank|sit|hang|carry|stance)$/.test(e.id);
     // Death by grows every minute, so it starts small.
     const reps = format === 'death_by' ? 2 : 10;
     setSteps((s) => [...s, { key: ++stepKey, exerciseId: e.id, ...(timedByDefault && format !== 'death_by' ? { durationSec: 30 } : { reps }) }]);
@@ -385,21 +385,30 @@ function ExercisePicker({ visible, exercises, onPick, onClose, accent }: { visib
             <SearchField value={query} onChange={setQuery} label="Search movements" />
           </View>
           <ChipRow options={CATEGORIES} value={category} onChange={setCategory} format={(c) => (c === 'all' ? 'All' : titleCase(c))} scroll />
-          <ScrollView contentContainerStyle={styles.pickList}>
-            {list.map((e) => (
-              <Pressable key={e.id} onPress={() => onPick(e)} style={(s) => [styles.pickRow, (s as { hovered?: boolean }).hovered && { backgroundColor: colors.surfaceRaised }]} accessibilityRole="button" accessibilityLabel={`Add ${e.name}`}>
-                <ExerciseAnimation exerciseId={e.id} category={e.category} size={44} playing={false} />
-                <View style={styles.flex}>
-                  <Text style={styles.stepName}>{e.name}</Text>
-                  <Text style={styles.hint}>{titleCase(e.category)}</Text>
-                </View>
-                <Icon name="plus" size={18} color={accent} />
-              </Pressable>
-            ))}
-          </ScrollView>
+          <PickList exercises={list} onPick={onPick} accent={accent} />
         </SafeAreaView>
       </View>
     </Modal>
+  );
+}
+
+/** Lives inside the modal, so its demos start appearing when the picker opens. */
+function PickList({ exercises, onPick, accent }: { exercises: ExerciseRow[]; onPick: (e: ExerciseRow) => void; accent: string }) {
+  const styles = useStyles();
+  const drawn = useDrawnDemos(exercises.length);
+  return (
+    <ScrollView contentContainerStyle={styles.pickList}>
+      {exercises.map((e, i) => (
+        <Pressable key={e.id} onPress={() => onPick(e)} style={(s) => [styles.pickRow, (s as { hovered?: boolean }).hovered && { backgroundColor: colors.surfaceRaised }]} accessibilityRole="button" accessibilityLabel={`Add ${e.name}`}>
+          <View style={styles.pickArt}>{i < drawn && <ExerciseAnimation exerciseId={e.id} category={e.category} size={44} playing={false} />}</View>
+          <View style={styles.flex}>
+            <Text style={styles.stepName}>{e.name}</Text>
+            <Text style={styles.hint}>{titleCase(e.category)}</Text>
+          </View>
+          <Icon name="plus" size={18} color={accent} />
+        </Pressable>
+      ))}
+    </ScrollView>
   );
 }
 
@@ -431,4 +440,5 @@ const useStyles = makeStyles(() => ({
   searchRow: { flexDirection: 'row' },
   pickList: { gap: 2, paddingBottom: spacing.xl },
   pickRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: 8, borderRadius: radius.md },
+  pickArt: { width: 44, height: 44 },
 }));

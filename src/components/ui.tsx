@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
@@ -182,7 +182,8 @@ export function ChipRow<T extends string | number>({
   const chips = options.map((o) => <Chip key={String(o)} label={format ? format(o) : String(o)} selected={o === value} onPress={() => onChange(o)} />);
   if (scroll) {
     return (
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+      // Keeps its height next to a long list, which would otherwise squeeze it flat.
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll} contentContainerStyle={styles.chipRow}>
         {chips}
       </ScrollView>
     );
@@ -190,12 +191,16 @@ export function ChipRow<T extends string | number>({
   return <View style={[styles.chipRow, styles.wrap]}>{chips}</View>;
 }
 
+/** How much of the next segment stays visible in a scrolling row. */
+const SEGMENT_PEEK = 32;
+
 /** iOS-style segmented control; the selection slides between segments. */
 export function Segmented<T extends string>({
   options,
   value,
   onChange,
   fill,
+  scroll,
   style,
 }: {
   options: readonly { key: T; label: string }[];
@@ -203,9 +208,14 @@ export function Segmented<T extends string>({
   onChange: (v: T) => void;
   /** Stretch to the full width, segments sharing it equally. */
   fill?: boolean;
+  /** More segments than a phone can fit: the row slides sideways, out to the edges of the screen. */
+  scroll?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
   const styles = useStyles();
+  const { gutter, contentWidth } = useLayout();
+  const scroller = useRef<ScrollView>(null);
+  const scrolled = useRef(0);
   const [frames, setFrames] = useState<Record<string, { x: number; width: number }>>({});
   const x = useSharedValue(0);
   const width = useSharedValue(0);
@@ -225,13 +235,22 @@ export function Segmented<T extends string>({
     width.value = withSpring(frame.width, SPRING);
   }, [frame, x, width, placed]);
 
+  // Bring the selected segment into view, with a peek at its neighbour, when it is off to the side.
+  useEffect(() => {
+    if (!scroll || !frame) return;
+    const from = gutter + frame.x - SEGMENT_PEEK;
+    const to = gutter + frame.x + frame.width + SEGMENT_PEEK;
+    if (from < scrolled.current) scroller.current?.scrollTo({ x: Math.max(0, from), animated: true });
+    else if (to > scrolled.current + contentWidth) scroller.current?.scrollTo({ x: to - contentWidth, animated: true });
+  }, [scroll, frame, gutter, contentWidth]);
+
   const thumb = useAnimatedStyle(() => ({ opacity: placed.value, width: width.value, transform: [{ translateX: x.value }] }));
   const onLayout = (key: T) => (e: LayoutChangeEvent) => {
     const { x: fx, width: fw } = e.nativeEvent.layout;
     setFrames((f) => (f[key]?.x === fx && f[key]?.width === fw ? f : { ...f, [key]: { x: fx, width: fw } }));
   };
 
-  return (
+  const control = (
     <View style={[styles.segmented, fill && styles.segmentedFill, style]} accessibilityRole="tablist">
       <Animated.View pointerEvents="none" style={[styles.segmentThumb, thumb]} />
       {options.map((o) => {
@@ -252,6 +271,22 @@ export function Segmented<T extends string>({
         );
       })}
     </View>
+  );
+  if (!scroll) return control;
+  return (
+    <ScrollView
+      ref={scroller}
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      onScroll={(e) => {
+        scrolled.current = e.nativeEvent.contentOffset.x;
+      }}
+      scrollEventThrottle={32}
+      style={{ marginHorizontal: -gutter, flexGrow: 0 }}
+      contentContainerStyle={{ paddingHorizontal: gutter }}
+    >
+      {control}
+    </ScrollView>
   );
 }
 
@@ -433,6 +468,7 @@ const useStyles = makeStyles(() => ({
   cardHover: { backgroundColor: colors.scheme === 'light' ? colors.surface : colors.surfaceRaised, borderColor: colors.borderStrong },
   cardPressed: { backgroundColor: colors.scheme === 'light' ? colors.surfaceRaised : colors.surfaceRaised },
   chipRow: { flexDirection: 'row', gap: 6 },
+  chipScroll: { flexGrow: 0, flexShrink: 0 },
   wrap: { flexWrap: 'wrap' },
   chip: {
     flexDirection: 'row',

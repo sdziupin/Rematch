@@ -1,5 +1,7 @@
 import type { Motion } from './skeleton';
+import { ACTING } from './acting';
 import { CARDIO_MOTIONS } from './motions/cardio';
+import { COMBAT_MOTIONS } from './motions/combat';
 import { CORE_MOTIONS } from './motions/core';
 import { LEG_MOTIONS } from './motions/legs';
 import { MOBILITY_MOTIONS } from './motions/mobility';
@@ -20,7 +22,11 @@ export const MOTIONS: Record<string, Motion> = {
   ...PULL_MOTIONS,
   ...WEIGHT_MOTIONS,
   ...MOBILITY_MOTIONS,
+  ...COMBAT_MOTIONS,
 };
+
+// Assigned in place: a motion solves its keyframes on first use, and copying it would do that now.
+for (const [id, acting] of Object.entries(ACTING)) Object.assign(MOTIONS[id] ?? {}, acting);
 
 /** Used when an exercise has no dedicated motion yet. */
 export const CATEGORY_FALLBACK: Record<string, string> = {
@@ -31,6 +37,7 @@ export const CATEGORY_FALLBACK: Record<string, string> = {
   hinge: 'single-leg-deadlift',
   cardio: 'jumping-jack',
   conditioning: 'burpee',
+  combat: 'jab-cross',
   pull: 'pull-up',
   accessory: 'air-squat',
   recovery: 'child-pose',

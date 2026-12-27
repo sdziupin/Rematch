@@ -396,3 +396,30 @@ test('the neck collection has warm-ups, workouts and cool-downs, and no high imp
   }
   for (const f of FEATURED_DAYS) assert.equal(workouts.get(f.workoutId)?.collection, 'neck', f.date);
 });
+
+test('the combat collection climbs from a first class to an elite strength session', () => {
+  const combat = WORKOUT_SEEDS.filter((w) => w.collection === 'combat');
+  assert.deepEqual([...new Set(combat.map(kindOf))].sort(), ['benchmark', 'cooldown', 'warmup']);
+  const main = combat.filter((w) => kindOf(w) === 'benchmark');
+  // The Combat tab lists them in this order, so the levels must never step back.
+  const levels = main.map((w) => DIFFICULTIES.indexOf(w.difficulty));
+  assert.deepEqual(levels, [...levels].sort((a, b) => a - b));
+  assert.equal(new Set(levels).size, DIFFICULTIES.length, 'every level has something to fight');
+
+  // Strength work first: every main workout loads the legs or the arms, and most rest between sets.
+  const strength = new Set(['push', 'pull', 'squat', 'lunge', 'hinge']);
+  const loaded = (id: string) => strength.has(exercises.get(id)?.category ?? '') || ['horse-stance', 'horse-stance-punch', 'squat-uppercut'].includes(id);
+  for (const w of main) assert.ok(allSteps(w.structure).some((s) => loaded(s.exerciseId)), `${w.id} has no strength movement`);
+
+  // Every fight move is used somewhere, and every workout has at least one.
+  const fight = EXERCISE_SEEDS.filter((e) => e.category === 'combat').map((e) => e.id);
+  const used = new Set(combat.flatMap((w) => allSteps(w.structure).map((s) => s.exerciseId)));
+  assert.deepEqual(fight.filter((id) => !used.has(id)), []);
+  for (const w of main) assert.ok(allSteps(w.structure).some((s) => fight.includes(s.exerciseId)), `${w.id} has no fight move`);
+});
+
+test('HUNDRED asks for exactly one hundred of everything', () => {
+  const totals = new Map<string, number>();
+  for (const step of allSteps(workouts.get('w-hundred')!.structure)) totals.set(step.exerciseId, (totals.get(step.exerciseId) ?? 0) + (step.reps ?? 0));
+  assert.deepEqual([...totals.values()], [100, 100, 100, 100]);
+});

@@ -1,5 +1,5 @@
 import type { Limb, Motion } from '../skeleton';
-import { FLOOR, STAND_Y, animate, key, lineFrom, loop, spanFrom, type Body, type Target } from '../poses';
+import { FLOOR, LEG, STAND_Y, animate, key, lineFrom, loop, spanFrom, type Body, type Target } from '../poses';
 import { LEG_SHAPES } from './legs';
 import { PLANK } from './push';
 
@@ -35,7 +35,7 @@ const jumpingJack = animate(
 );
 
 /** Hip y for straight front-view legs at an angle. */
-const hipY = (leg: number) => FLOOR - 31 * Math.cos((leg * Math.PI) / 180);
+const hipY = (leg: number) => FLOOR - LEG * Math.cos((leg * Math.PI) / 180);
 const clap = (x: number, y: number) => ({ armL: { x: x - 0.7, y } as Target, armR: { x: x + 0.7, y } as Target });
 const sealJack = animate(
   'front',
@@ -49,6 +49,7 @@ const sealJack = animate(
   { thumbT: 0.5 },
 );
 
+/** Crouch facing the viewer: the thighs point forward, so they look shorter. */
 const crouchFront = (y: number, extra: Partial<Body> = {}): Body => ({
   x: 50,
   y,
@@ -56,8 +57,9 @@ const crouchFront = (y: number, extra: Partial<Body> = {}): Body => ({
   head: 180,
   armL: { x: 47, y: y + 7 },
   armR: { x: 53, y: y + 7 },
-  legL: ankle(43),
-  legR: ankle(57),
+  legL: ankle(42),
+  legR: ankle(58),
+  near: { legL: 0.7, legR: 0.7 },
   ...extra,
 });
 const starJump = animate(
@@ -145,8 +147,9 @@ const skaterHop = animate(
 );
 
 const guard = { armL: [-26, 25] as Limb, armR: [26, -25] as Limb };
-const wide = (x: number): Body => ({ x, y: 67, torso: 180, head: 180, ...guard, legL: ankle(x - 12), legR: ankle(x + 12) });
-const narrow = (x: number): Body => ({ x, y: 64, torso: 180, head: 180, ...guard, legL: ankle(x - 5, 87.5), legR: ankle(x + 5, 87.5) });
+const near = { legL: 0.82, legR: 0.82 };
+const wide = (x: number): Body => ({ x, y: 64, torso: 180, head: 180, ...guard, near, legL: ankle(x - 13), legR: ankle(x + 13) });
+const narrow = (x: number): Body => ({ x, y: 61.5, torso: 180, head: 180, ...guard, near, legL: ankle(x - 5, 87.5), legR: ankle(x + 5, 87.5) });
 const sideShuffle = loop('front', 2000, [wide(38), narrow(43), wide(48), narrow(53), wide(58), narrow(53), wide(48), narrow(43)], { thumbT: 0.25 });
 
 const jumpRope = loop(
@@ -206,7 +209,7 @@ const squatThrust = animate('side', 1400, [key(0, squatHands()), key(0.45, plank
 
 const sprawlBottom: Body = (() => {
   const ankleBack = { x: 10, y: FLOOR };
-  const s = spanFrom(ankleBack, { x: HAND - 1.5, y: 67.5 }, 31, -1);
+  const s = spanFrom(ankleBack, { x: HAND - 1.5, y: 67.5 }, LEG, -1);
   return {
     x: s.x,
     y: s.y,
@@ -275,7 +278,8 @@ function gait(base: Omit<Body, 'armL' | 'armR' | 'legL' | 'legR'>, hand: [number
   ];
   return loop('side', ms, bodies, { ease: 'linear', thumbT: 0 });
 }
-const bearCrawl = gait({ x: 40, y: 70, torso: 95, head: 104 }, [70, 59], [34, 23], 20, 4, 4, 1100);
+// Knees hover just off the floor, hips level with the shoulders.
+const bearCrawl = gait({ x: 40, y: 65, torso: 82, head: 96 }, [66, 55], [35, 24], 20, 4, 4, 1100);
 const crabWalk = gait({ x: 52, y: 75, torso: -108, head: -152 }, [24, 33], [76, 64], 90, 4, 5, 1200);
 
 // --- Inchworm --------------------------------------------------------------------------------

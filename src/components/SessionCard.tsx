@@ -45,7 +45,7 @@ export function SessionCard({ title, note, color, stages, next, exerciseId, easi
           </Text>
           <Text style={styles.note}>{next ? note : 'All done for today. See you at the next one.'}</Text>
         </View>
-        {exerciseId ? <ExerciseAnimation exerciseId={exerciseId} size={104} color={tint} background={null} playing={!!next} /> : null}
+        {exerciseId ? <ExerciseAnimation exerciseId={exerciseId} size={104} background={null} playing={!!next} /> : null}
       </View>
 
       <ProgressBar progress={done / stages.length} color={tint} />

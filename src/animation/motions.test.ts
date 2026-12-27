@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { ACTING } from './acting';
 import { CATEGORY_FALLBACK, MOTIONS, getMotion, hasDedicatedMotion } from './motions';
-import { GROUND_Y, VIEWBOX, centreOffset, frameAt, lowestPoint, samplePose, solvePose } from './skeleton';
+import { Reel, frameBox } from './scene';
+import { GROUND_Y, SEGMENT, centreOffset, lowestPoint, samplePose, solvePose } from './skeleton';
 import { EXERCISE_SEEDS } from '../content/exercises';
+import { EXERCISE_CATEGORIES } from '../content/types';
 
 const EXISTING = [
   'wall-push-up', 'knee-push-up', 'push-up', 'decline-push-up', 'pike-push-up', 'diamond-push-up', 'air-squat', 'jump-squat',
@@ -24,12 +27,24 @@ const ADDED = [
   'arm-circles', 'leg-swings', 'open-book',
 ];
 
+const COMBAT = [
+  'jab-cross', 'hook', 'squat-uppercut', 'knee-strike', 'front-kick', 'side-kick', 'roundhouse-kick', 'horse-stance',
+  'horse-stance-punch', 'bob-and-weave', 'knuckle-push-up', 'explosive-push-up', 'sit-up-punch', 'duck-walk', 'dumbbell-punch',
+];
+
 const SAMPLES = 24;
-const MARGIN = 2;
-const inView = (v: number) => v >= -MARGIN && v <= VIEWBOX + MARGIN;
+/** Nothing but path commands and plain numbers: no NaN, Infinity, undefined or exponents. */
+const CLEAN_PATH = /^M[-\d. MLCQAZ]+$/;
+/** Colours of the athlete, without the cape, gear and effects around them. */
+const BODY = new Set(['skin', 'skinShade', 'suit', 'suitShade', 'trim', 'trimShade', 'sole']);
+/** Every absolute point a path goes through or bends toward; arc radii are not places. */
+function pointsOf(d: string): [number, number][] {
+  const n = (d.replace(/A[^A-Z]*/g, ' ').match(/-?\d+(\.\d+)?/g) ?? []).map(Number);
+  return n.flatMap((v, i) => (i % 2 ? [] : [[v, n[i + 1]] as [number, number]]));
+}
 
 test('every exercise has a dedicated motion', () => {
-  const missing = [...EXISTING, ...ADDED].filter((id) => !hasDedicatedMotion(id));
+  const missing = [...EXISTING, ...ADDED, ...COMBAT].filter((id) => !hasDedicatedMotion(id));
   assert.deepEqual(missing, []);
 });
 
@@ -40,6 +55,7 @@ test('every exercise in the content seed has a dedicated motion', () => {
 
 test('category fallbacks point at real motions', () => {
   for (const [category, id] of Object.entries(CATEGORY_FALLBACK)) assert.ok(hasDedicatedMotion(id), `${category} -> ${id}`);
+  assert.deepEqual(EXERCISE_CATEGORIES.filter((c) => !(c in CATEGORY_FALLBACK)), []);
   assert.equal(getMotion('not-an-exercise', 'push'), MOTIONS['push-up']);
   assert.equal(getMotion('not-an-exercise'), MOTIONS['air-squat']);
   assert.equal(hasDedicatedMotion('toString'), false);
@@ -59,24 +75,34 @@ for (const [id, motion] of Object.entries(MOTIONS)) {
     assert.ok(thumb >= 0 && thumb < 1, `thumbT ${thumb}`);
   });
 
-  test(`${id}: frames stay finite and inside the view box`, () => {
-    const offset = centreOffset(motion);
-    assert.ok(Number.isFinite(offset));
+  test(`${id}: every drawing is clean`, () => {
+    const reel = new Reel(motion, SAMPLES, false);
+    for (let i = 0; i < SAMPLES; i++) {
+      const shapes = reel.frame(i);
+      assert.ok(shapes.length > 20, `only ${shapes.length} shapes in drawing ${i}`);
+      for (const s of shapes) {
+        assert.match(s.d, CLEAN_PATH, `broken path in drawing ${i}`);
+        assert.ok(s.fill || s.stroke, `invisible shape in drawing ${i}`);
+        for (const v of [s.width, s.opacity]) assert.ok(v === undefined || (Number.isFinite(v) && v >= 0), `bad width or opacity in drawing ${i}`);
+      }
+    }
+  });
+
+  test(`${id}: the athlete stays inside the frame`, () => {
+    const box = frameBox(motion);
+    const dx = centreOffset(motion);
+    const inside = (x: number, y: number, r: number, what: string, t: number) =>
+      assert.ok(x - r >= box.x && x + r <= box.x + box.size && y - r >= box.y && y + r <= box.y + box.size, `${what} leaves the frame at t=${t}`);
+    const reel = new Reel(motion, SAMPLES, false);
     for (let i = 0; i < SAMPLES; i++) {
       const t = i / SAMPLES;
-      const frame = frameAt(motion, t, offset);
-      for (const l of frame.lines) {
-        for (const v of [l.x1, l.y1, l.x2, l.y2]) {
-          assert.ok(Number.isFinite(v), `NaN in a line at t=${t}`);
-          assert.ok(inView(v), `line endpoint ${v.toFixed(2)} outside the view box at t=${t}`);
-        }
-      }
-      const { cx, cy, r } = frame.head;
-      assert.ok(Number.isFinite(cx) && Number.isFinite(cy), `NaN head at t=${t}`);
-      for (const v of [cx - r, cx + r, cy - r, cy + r]) assert.ok(inView(v), `head edge ${v.toFixed(2)} outside the view box at t=${t}`);
-      for (const p of frame.props) {
-        const nums = p.type === 'path' ? (p.d.match(/-?\d+(\.\d+)?/g) ?? []).map(Number) : Object.values(p).filter((v): v is number => typeof v === 'number');
-        for (const v of nums) assert.ok(Number.isFinite(v), `NaN in a ${p.type} prop at t=${t}`);
+      const j = solvePose(samplePose(motion, t), motion.view);
+      inside(j.head.x + dx, j.head.y, SEGMENT.headR, 'head', t);
+      // A close-up of the head leaves the rest of the body outside on purpose.
+      if (motion.crop) continue;
+      for (const s of reel.frame(i)) {
+        if (!s.fill || !BODY.has(s.fill)) continue;
+        for (const [x, y] of pointsOf(s.d)) inside(x, y, 0, s.fill, t);
       }
     }
   });
@@ -99,13 +125,35 @@ for (const [id, motion] of Object.entries(MOTIONS)) {
   });
 }
 
-test('every motion touches the floor at some point unless it hangs', () => {
+test('every motion touches the floor at some point unless it hangs from a bar', () => {
   for (const [id, motion] of Object.entries(MOTIONS)) {
+    if (motion.props?.some((p) => p.kind === 'bar')) continue;
     const poses = Array.from({ length: SAMPLES }, (_, i) => samplePose(motion, i / SAMPLES));
-    if (poses.every((p) => p.anchorY !== undefined)) continue;
     assert.ok(
       poses.some((p) => (p.lift ?? 0) < 0.5),
       `${id} never lands`,
     );
+  }
+});
+
+test('hands stay on the bar while hanging', () => {
+  for (const [id, motion] of Object.entries(MOTIONS)) {
+    const bar = motion.props?.find((p) => p.kind === 'bar');
+    if (!bar || bar.kind !== 'bar') continue;
+    for (let i = 0; i < SAMPLES; i++) {
+      const j = solvePose(samplePose(motion, i / SAMPLES), motion.view);
+      for (const w of [j.wristL, j.wristR]) assert.ok(Math.abs(w.y - bar.y) < 3, `${id}: a hand is ${(w.y - bar.y).toFixed(1)} away from the bar`);
+    }
+  }
+});
+
+test('acting directions belong to real motions and moments', () => {
+  assert.deepEqual(Object.keys(ACTING).filter((id) => !hasDedicatedMotion(id)), []);
+  for (const [id, m] of Object.entries(MOTIONS)) {
+    if (m.grit) assert.ok(m.grit[0] >= 0 && m.grit[0] < m.grit[1] && m.grit[1] <= 1, `${id}: grit ${m.grit}`);
+    for (const f of m.fx ?? []) {
+      if (f.kind === 'trail') assert.ok(f.from >= 0 && f.from < f.to && f.to <= 1, `${id}: trail ${f.from}-${f.to}`);
+      if (f.kind === 'impact' || f.kind === 'dust') assert.ok(f.at >= 0 && f.at < 1, `${id}: ${f.kind} at ${f.at}`);
+    }
   }
 });
