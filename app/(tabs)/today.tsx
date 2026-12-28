@@ -1,34 +1,42 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
+import { FocusLines } from '../../src/components/Arena';
 import { Button, IconButton } from '../../src/components/Button';
 import { ProgressRing } from '../../src/components/charts';
 import { DailyCard, TomorrowCard, type DailyStage } from '../../src/components/DailyCard';
-import { showToast } from '../../src/components/Dialogs';
+import { confirmAction, isConfirmOpen, showToast } from '../../src/components/Dialogs';
 import { Icon } from '../../src/components/Icon';
 import { MonsterTile } from '../../src/components/Monster';
 import { LiveDot, PressableScale, Rise } from '../../src/components/motion';
 import { Card, ProgressBar, Screen, SectionTitle } from '../../src/components/ui';
 import { WeekStrip } from '../../src/components/WeekStrip';
 import { Wordmark } from '../../src/components/Wordmark';
-import type { DailyPlan } from '../../src/content/daily';
+import { planDay, type DailyPlan, type StageKey } from '../../src/content/daily';
+import { WORKOUT_SEEDS } from '../../src/content/seed';
 import { getMetaValue, listWorkouts, loadWorkoutPlan, setMetaValue } from '../../src/db/repository';
 import type { WorkoutRow } from '../../src/db/schema';
+import type { Medal } from '../../src/domain/medals';
 import { monstersBeaten, rankFor } from '../../src/domain/ranks';
 import type { PartialKey, WorkoutStructure } from '../../src/domain/types';
 import { formatScore } from '../../src/domain/utils';
 import { useLayout } from '../../src/hooks/useLayout';
 import { addBand, getDaily, getTomorrow, getWeek, setDailySize, swapDaily, type Daily, type WeekDay } from '../../src/services/dailyService';
 import { getActiveProgram, type ActiveProgram } from '../../src/services/programService';
+import { haptic, playSound } from '../../src/services/cues';
 import { quickStart } from '../../src/services/quickStart';
+import { confirmDare, daresDone, dareToday, getMedalCase, settleRewards, takeHaul, type DareToday } from '../../src/services/rewardService';
 import { getActiveSession, getBeaten, getWorkoutStatsMap, type Beaten } from '../../src/services/sessionService';
 import { getRecentPbs, getTrainingStats, type TrainingStats } from '../../src/services/statsService';
 import { useSettings } from '../../src/store/settingsStore';
 import { colors, fonts, makeStyles, radius, spacing, typography } from '../../src/theme';
 
 const BAND_PROMPT = 'daily.band_prompt';
+/** Late enough for the day itself to be on screen first. */
+const HAUL_MS = 1800;
 /** Days whose monsters mostly fight with a band. */
 const BAND_DAYS = new Set(['tall', 'flex', 'boss', 'strong']);
+const BAND_MONSTERS = WORKOUT_SEEDS.filter((w) => w.equipment.includes('band')).length;
 
 interface Loaded {
   daily: Daily;
@@ -38,6 +46,9 @@ interface Loaded {
   tomorrow: DailyPlan;
   workouts: Map<string, WorkoutRow>;
   stats: Awaited<ReturnType<typeof getWorkoutStatsMap>>;
+  medal: Medal | null;
+  dare: DareToday | null;
+  dared: Set<string>;
   beaten: Map<string, Beaten>;
   training: TrainingStats;
   program: ActiveProgram | null;
@@ -54,7 +65,8 @@ export default function TodayScreen() {
   const weeklyGoal = useSettings((s) => s.weeklyGoal);
   const weekStartsOn = useSettings((s) => s.weekStartsOn);
   const [data, setData] = useState<Loaded | null>(null);
-  const [starting, setStarting] = useState(false);
+  const [starting, setStarting] = useState<StageKey | null>(null);
+  const [confirming, setConfirming] = useState(false);
 
   const load = useCallback(async (): Promise<Loaded> => {
     const now = new Date();
@@ -70,9 +82,14 @@ export default function TodayScreen() {
       getMetaValue(BAND_PROMPT),
     ]);
     const workouts = new Map(rows.map((w) => [w.id, w]));
+    const { workoutId, partialKey } = daily.plan;
+    const [plan, medals] = await Promise.all([loadWorkoutPlan(workoutId), getMedalCase(workoutId).catch(() => null)]);
     return {
       daily,
-      sizes: (await loadWorkoutPlan(daily.plan.workoutId))?.sizes ?? {},
+      sizes: plan?.sizes ?? {},
+      medal: medals?.sizes[partialKey] ?? null,
+      dare: plan ? await dareToday({ id: workoutId, kind: plan.workout.kind, structure: plan.structure }, now).catch(() => null) : null,
+      dared: (await daresDone()).dates,
       week: await getWeek(daily, now),
       tomorrow: await getTomorrow(now),
       workouts,
@@ -97,22 +114,42 @@ export default function TodayScreen() {
     }, [load, revision]),
   );
 
+  // The first start after an update judges every fight from before there were medals. That deserves a word.
+  const told = useRef(false);
+  const tell = useCallback(async () => {
+    await settleRewards();
+    // Somebody halfway through a fight wants that one first.
+    if (told.current || isConfirmOpen() || (await getActiveSession())) return;
+    told.current = true;
+    const haul = await takeHaul();
+    if (!haul) return;
+    const found = [haul.medals && `${haul.medals} ${haul.medals === 1 ? 'medal' : 'medals'}`, haul.stickers && `${haul.stickers} ${haul.stickers === 1 ? 'sticker' : 'stickers'}`].filter(Boolean).join(' and ');
+    if (await confirmAction({ title: 'Your old fights have been judged', message: `You had already won ${found}. From now on every fight can add to that.`, confirmLabel: 'Show me', cancelLabel: 'Later' })) router.push({ pathname: '/progress', params: { tab: 'rewards' } });
+  }, [router]);
+  useFocusEffect(
+    useCallback(() => {
+      if (told.current) return;
+      const t = setTimeout(() => void tell().catch(() => undefined), HAUL_MS);
+      return () => clearTimeout(t);
+    }, [tell]),
+  );
+
   /** Applies a change to the day and shows it. */
   const change = (what: Promise<void>) => void what.then(load).then(setData).catch(() => showToast('That did not stick. Try again.', { tone: 'error' }));
 
-  const startNow = async (workoutId: string, partialKey: PartialKey = 'full') => {
+  const startNow = async (stage: StageKey, workoutId: string, partialKey: PartialKey = 'full') => {
     if (starting) return;
-    setStarting(true);
+    setStarting(stage);
     try {
       if (await quickStart(workoutId, partialKey)) router.push('/workout/active');
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'Could not start the workout.', { tone: 'error' });
     } finally {
-      setStarting(false);
+      setStarting(null);
     }
   };
 
-  if (!data) return <Screen>{null}</Screen>;
+  if (!data) return <Waiting />;
   const { daily, sizes, week, tomorrow, workouts, stats, beaten, training, program, pbs, inProgress, bandPrompt } = data;
   const { plan } = daily;
   const workout = workouts.get(plan.workoutId);
@@ -125,6 +162,21 @@ export default function TodayScreen() {
   const rank = rankFor(fights);
   const open = (id: string, partialKey?: PartialKey) => router.push({ pathname: '/workout/[id]', params: { id, ...(partialKey && partialKey !== 'full' ? { variant: partialKey } : {}) } });
 
+  const swear = async () => {
+    if (confirming || !data.dare?.sessionId) return;
+    setConfirming(true);
+    try {
+      await confirmDare(data.dare.sessionId);
+      playSound('medal');
+      haptic('success');
+      setData(await load());
+    } catch {
+      showToast('That did not stick. Try again.', { tone: 'error' });
+    } finally {
+      setConfirming(false);
+    }
+  };
+
   const header = (
     <Rise key="header" style={styles.header}>
       <View style={styles.headerRow}>
@@ -132,7 +184,7 @@ export default function TodayScreen() {
         <PressableScale
           onPress={() => router.push({ pathname: '/progress', params: { tab: 'monsters' } })}
           accessibilityRole="button"
-          accessibilityLabel={`Your rank: ${rank.rank.title}. ${fights} monsters beaten.`}
+          accessibilityLabel={`Your rank: ${rank.rank.title}. ${fights} ${fights === 1 ? 'monster' : 'monsters'} beaten.`}
           style={styles.rank}
         >
           <Icon name="trophy" size={13} color={colors.pb} strokeWidth={2.2} />
@@ -172,8 +224,12 @@ export default function TodayScreen() {
       sizes={sizes}
       best={stats[workout.id]?.pb ?? null}
       wins={beaten.get(workout.id)?.wins ?? 0}
+      medal={data.medal}
+      dare={data.dare}
+      confirming={confirming}
+      onConfirmDare={() => void swear()}
       starting={starting}
-      onStart={(s) => startNow(s.workout.id, s.key === 'workout' ? plan.partialKey : 'full')}
+      onStart={(s) => startNow(s.key, s.workout.id, s.key === 'workout' ? plan.partialKey : 'full')}
       onOpen={(id) => open(id, id === plan.workoutId ? plan.partialKey : undefined)}
       onSize={(key) => change(setDailySize(daily, key))}
       onSwap={() => change(swapDaily(daily))}
@@ -240,7 +296,7 @@ export default function TodayScreen() {
     <Card style={styles.bar}>
       <View style={styles.flex}>
         <Text style={styles.cardTitle}>Got a resistance band?</Text>
-        <Text style={styles.secondary}>Ten more monsters only come out for people who do.</Text>
+        <Text style={styles.secondary}>{BAND_MONSTERS} more monsters only come out for people who do.</Text>
       </View>
       <Button
         title="I have one"
@@ -291,7 +347,7 @@ export default function TodayScreen() {
     </View>
   );
 
-  const strip = <WeekStrip days={week} workouts={workouts} onOpen={(id) => open(id)} />;
+  const strip = <WeekStrip days={week} workouts={workouts} dared={data.dared} onOpen={(id) => open(id)} />;
 
   return (
     <Screen>
@@ -304,6 +360,27 @@ export default function TodayScreen() {
       ) : (
         <View style={styles.stack}>{stagger([resumeCard, strip, dayCard, tomorrowCard, weekCard, programCard, bandCard, extras, pbStrip], 1)}</View>
       )}
+    </Screen>
+  );
+}
+
+/** The day is known before the database answers; only its monster is still putting its shoes on. */
+function Waiting() {
+  const styles = useStyles();
+  const { isWide } = useLayout();
+  const [theme] = useState(() => planDay(new Date(), { level: 'intermediate', minutes: 15, equipment: [], neck: true, push: 0, painAt: null }).theme);
+  return (
+    <Screen>
+      <View style={styles.header}>
+        <View style={styles.headerRow}>{isWide ? null : <Wordmark size={15} />}</View>
+        <Text style={styles.theme}>{theme.title}</Text>
+        <Text style={styles.themeLine}>
+          <Text style={styles.date}>{new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}</Text>  {theme.line}
+        </Text>
+      </View>
+      <View style={[styles.waiting, isWide && styles.waitingWide]} accessibilityLabel="Loading today" accessible>
+        <FocusLines color={colors.textMuted} y={38} inner={27} opacity={0.1} />
+      </View>
     </Screen>
   );
 }
@@ -322,6 +399,8 @@ function stagger(blocks: React.ReactNode[], from = 0) {
 
 const useStyles = makeStyles(() => ({
   flex: { flex: 1 },
+  waiting: { height: 560, marginTop: 84, borderRadius: radius.xl + 6, backgroundColor: colors.surface, overflow: 'hidden' },
+  waitingWide: { marginTop: 0 },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   header: { marginBottom: spacing.md },
   headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 30 },

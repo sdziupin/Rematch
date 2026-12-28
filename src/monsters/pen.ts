@@ -125,8 +125,9 @@ export class Pen {
   constructor(
     private map: (x: number, y: number) => Pt,
     readonly small: boolean,
+    ink = small ? 3.4 : 2.1,
   ) {
-    this.ink = small ? 3.4 : 2.1;
+    this.ink = ink;
   }
 
   /** Draws a part rotated about a point: a cocked head, a tipped hat. */

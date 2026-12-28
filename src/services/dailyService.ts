@@ -28,6 +28,9 @@ async function readPick(date: string): Promise<Pick | null> {
   }
 }
 
+/** The monster picked for that day, once Today has been opened. */
+export const pickedOn = async (date: string): Promise<string | null> => (await readPick(date))?.workoutId ?? null;
+
 const savePick = (pick: Pick) => setMetaValue(PICK_KEY, JSON.stringify(pick));
 
 /** Equipment from Profile, plus whatever was used in the last two months. */

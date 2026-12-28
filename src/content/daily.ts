@@ -6,7 +6,7 @@ import type { EquipmentId, WorkoutSeed } from './types';
 
 /**
  * One workout for every day, forever. Each weekday has a theme with its own small cast, and the
- * weeks rotate through it, so a monster comes back about a month later for its rematch. The plan
+ * weeks rotate through it, so a monster comes back about seven weeks later for its rematch. The plan
  * is a pure function of the date and the athlete's settings: nothing to download, nothing to run out.
  */
 export type ThemeKey = 'slow' | 'strong' | 'turbo' | 'tall' | 'fight' | 'flex' | 'boss' | 'holiday';
@@ -31,49 +31,64 @@ interface ThemeSpec extends DayTheme {
 
 /** By weekday, Sunday first, so `getDay()` is the index. Hard days for the same muscles never touch. */
 const THEMES: readonly ThemeSpec[] = [
-  { key: 'slow', title: 'Slow Sunday', line: 'Stretch, breathe, win nothing.', pool: ['sloth', 'teapot', 'puddle', 'pillow'], spare: [], wild: [] },
+  { key: 'slow', title: 'Slow Sunday', line: 'Stretch, breathe, win nothing.', pool: ['lava-lamp', 'sloth', 'bonsai', 'teapot', 'puddle', 'pillow'], spare: [], wild: [] },
   {
     key: 'strong', title: 'Strong Monday', line: 'Slow, heavy, weirdly satisfying.',
-    pool: ['snooze', 'keel', 'mammoth', 'gargoyle', 'couch'], spare: ['dune'], wild: ['basalt', 'rust', 'mesa', 'titan', 'pebble', 'obsidian', 'bastion'],
+    pool: ['snooze', 'inbox', 'keel', 'piano', 'mammoth', 'gargoyle', 'couch'], spare: ['dune'], wild: ['basalt', 'rust', 'mesa', 'titan', 'pebble', 'obsidian', 'bastion'],
     warmup: ['plumb', 'toaster'], cooldown: ['bathtub'],
   },
   {
     key: 'turbo', title: 'Turbo Tuesday', line: 'Heart up, feet quiet.',
-    pool: ['turbo', 'popcorn', 'buzz', 'elevator'], spare: [], wild: ['current', 'fuse', 'squall', 'riptide', 'surge', 'drift', 'scorch', 'inferno'],
+    pool: ['parcel', 'turbo', 'squirrel', 'popcorn', 'traffic', 'buzz', 'elevator'], spare: [], wild: ['current', 'fuse', 'squall', 'riptide', 'surge', 'drift', 'scorch', 'inferno'],
     warmup: ['toaster'], cooldown: ['still'],
   },
   {
     key: 'tall', title: 'Tall Wednesday', line: 'Back, shoulders, posture. Somebody is drawing you.',
-    pool: ['shrimp', 'mast', 'turtle', 'beacon'], spare: ['mirage', 'zephyr', 'shoal'], wild: ['undertow', 'aurora', 'stratus', 'horizon', 'crag'],
+    pool: ['umbrella', 'shrimp', 'meerkat', 'mast', 'cobra', 'turtle', 'beacon'], spare: ['mirage', 'zephyr', 'shoal'], wild: ['undertow', 'aurora', 'stratus', 'horizon', 'crag'],
     warmup: ['plumb', 'toaster'], cooldown: ['swivel'],
   },
   {
     key: 'fight', title: 'Fight Thursday', line: 'Kicks, balance, dramatic poses.',
-    pool: ['ninja', 'goose', 'bouncer', 'crane'], spare: [], wild: ['dojo', 'spar', 'ronin', 'tiger', 'katana', 'shogun'],
+    pool: ['ninja', 'raccoon', 'goose', 'knight', 'bouncer', 'kangaroo', 'crane'], spare: [], wild: ['dojo', 'spar', 'ronin', 'tiger', 'katana', 'shogun'],
     warmup: ['bow-in', 'toaster'], cooldown: ['bow-out', 'bathtub'],
   },
   {
     key: 'flex', title: 'Flex Friday', line: 'Arms and core. Sleeves optional.',
-    pool: ['noodle', 'lobster', 'joker', 'peacock'], spare: ['reef'], wild: ['cairn', 'flare', 'frost', 'eclipse', 'crucible', 'cinder', 'trench'],
+    pool: ['noodle', 'burger', 'lobster', 'accordion', 'joker', 'shaker', 'peacock'], spare: ['reef'], wild: ['cairn', 'flare', 'frost', 'eclipse', 'crucible', 'cinder', 'trench'],
     warmup: ['plumb', 'toaster'], cooldown: ['swivel'],
   },
   {
     key: 'boss', title: 'Boss Saturday', line: 'The big one. Bring water.',
-    pool: ['kraken', 'ufo', 'jackpot', 'hydra'], spare: ['abyss', 'dune'], wild: ['ledge', 'vortex', 'hundred', 'tempest', 'cyclone', 'gale', 'avalanche', 'sandbar', 'apex', 'kaiju', 'pinnacle'],
+    pool: ['manager', 'kraken', 'cerberus', 'ufo', 'wizard', 'jackpot', 'hydra'], spare: ['abyss', 'dune'], wild: ['ledge', 'vortex', 'hundred', 'tempest', 'cyclone', 'gale', 'avalanche', 'sandbar', 'apex', 'kaiju', 'pinnacle'],
     warmup: ['plumb', 'toaster'], cooldown: ['still'],
   },
 ];
 
+interface SpecialDay {
+  title: string;
+  line: string;
+  workout: string;
+}
+
 /** Days that bring their own monster. Keys are MM-DD. */
-const HOLIDAYS: Record<string, { title: string; line: string; workout: string }> = {
+const HOLIDAYS: Record<string, SpecialDay> = {
   '01-01': { title: "New Year's Day", line: 'Day one. Nobody sets records today.', workout: 'hatchling' },
   '02-14': { title: "Valentine's Day", line: 'Fourteen of everything. With love.', workout: 'cupid' },
+  '03-14': { title: 'Pi Day', line: 'Three, one, four, and so on, forever. We stop after three laps.', workout: 'pie' },
   '04-01': { title: "April Fools' Day", line: 'Pick a card, any card.', workout: 'joker' },
   '10-31': { title: 'Halloween', line: 'Something is knocking. It has a candle in it.', workout: 'pumpkin' },
   '12-24': { title: 'Christmas Eve', line: 'Earn the biscuits before they earn you.', workout: 'gingerbread' },
   '12-25': { title: 'Christmas Day', line: 'Twelve minutes, then back to the biscuits.', workout: 'gingerbread' },
   '12-31': { title: "New Year's Eve", line: 'Ten, nine, eight. You know the rest.', workout: 'midnight' },
 };
+
+const FRIDAY_13: SpecialDay = { title: 'Friday the 13th', line: 'Nothing bad will happen. Thirteen times.', workout: 'mirror' };
+
+/** The occasion on this local date, if it has one. */
+export function specialDay(date: Date): SpecialDay | null {
+  if (date.getDay() === 5 && date.getDate() === 13) return FRIDAY_13;
+  return HOLIDAYS[localDateKey(date).slice(5)] ?? null;
+}
 
 export interface DailyPrefs {
   level: Difficulty;
@@ -156,7 +171,7 @@ export function planDay(date: Date, prefs: DailyPrefs): DailyPlan {
   const key = localDateKey(date);
   const spec = THEMES[date.getDay()];
   const sore = isSore(date, prefs.painAt);
-  const holiday = sore ? undefined : HOLIDAYS[key.slice(5)];
+  const holiday = sore ? null : specialDay(date);
   const soft = sore && spec.key !== 'slow';
   const level = RANK[prefs.level] ?? 2;
 
@@ -204,6 +219,14 @@ export function helpersFor(workoutId: string): { warmupId: string; cooldownId: s
     return `w-${fits ?? fallback}`;
   };
   return { warmupId: pick(spec?.warmup ?? [], 'toaster'), cooldownId: pick(spec?.cooldown ?? [], 'bathtub') };
+}
+
+/** The theme a workout stood for on that date: it was one of the day's own monsters. */
+export function themeOn(date: Date, workoutId: string): ThemeKey | null {
+  const spec = THEMES[date.getDay()];
+  const slug = workoutId.replace(/^w-/, '');
+  if (specialDay(date)?.workout === slug) return spec.key;
+  return [spec.pool, spec.spare, spec.wild].some((list) => list.includes(slug)) ? spec.key : null;
 }
 
 /** The seven local dates of the week that contains `d`. `weekStartsOn`: 0 Sunday, 1 Monday. */

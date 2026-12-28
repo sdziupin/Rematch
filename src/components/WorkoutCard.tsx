@@ -3,11 +3,13 @@ import { Pressable, Text, View, type StyleProp, type ViewStyle } from 'react-nat
 import { insideOf } from '../content/moves';
 import { WORKOUT_SEEDS } from '../content/seed';
 import type { WorkoutRow } from '../db/schema';
+import type { Medal } from '../domain/medals';
 import type { WorkoutStructure } from '../domain/types';
 import { formatScore, minutesLabel } from '../domain/utils';
 import { formatLabel } from '../engine/workoutEngine';
 import { colors, fonts, makeStyles, radius, readable, spacing, typography } from '../theme';
 import { Icon } from './Icon';
+import { MedalMark } from './Medal';
 import { MonsterTile } from './Monster';
 import { Pill } from './ui';
 
@@ -16,6 +18,7 @@ interface WorkoutTileProps {
   pb?: { completionMs: number; scoreType?: string | null; scoreReps?: number | null } | null;
   /** Finished at least once. */
   beaten?: boolean;
+  medal?: Medal | null;
   /** Point out the workouts that go easy on the neck. */
   markNeck?: boolean;
   tag?: string;
@@ -23,7 +26,7 @@ interface WorkoutTileProps {
 }
 
 /** One workout in a list: its monster, what is in it, how long it takes and your best. */
-export const WorkoutTile = memo(function WorkoutTile({ workout: w, pb, beaten = false, markNeck = false, tag, onPress }: WorkoutTileProps) {
+export const WorkoutTile = memo(function WorkoutTile({ workout: w, pb, beaten = false, medal, markNeck = false, tag, onPress }: WorkoutTileProps) {
   const styles = useStyles();
   const inside = insideOf(w.id);
   const minutes = minutesLabel(w.estimatedMinutesMin, w.estimatedMinutesMax);
@@ -33,12 +36,14 @@ export const WorkoutTile = memo(function WorkoutTile({ workout: w, pb, beaten = 
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${w.name}. ${format}, ${minutes}.${inside ? ` ${inside.moves}.` : ''}${beaten ? ' Beaten.' : ''}${pb ? ` Best ${formatScore(pb)}.` : ''}${kind ? ' Easy on the neck.' : ''}`}
+      accessibilityLabel={`${w.name}. ${format}, ${minutes}.${inside ? ` ${inside.moves}.` : ''}${beaten ? ' Beaten.' : ''}${medal ? ` ${medal} medal.` : ''}${pb ? ` Best ${formatScore(pb)}.` : ''}${kind ? ' Easy on the neck.' : ''}`}
       style={(state) => [styles.tile, (state as { hovered?: boolean }).hovered && styles.hover, state.pressed && styles.pressed]}
     >
       <View>
         <MonsterTile workoutId={w.id} color={w.identityColor} size={64} />
-        {beaten ? (
+        {medal ? (
+          <MedalMark medal={medal} size={26} style={styles.medal} />
+        ) : beaten ? (
           <View style={[styles.check, { backgroundColor: readable(w.identityColor) }]}>
             <Icon name="check" size={10} color={colors.background} strokeWidth={4} />
           </View>
@@ -97,6 +102,7 @@ const useStyles = makeStyles(() => ({
   pressed: { opacity: 0.8 },
   tile: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 9, paddingRight: spacing.md, borderRadius: radius.xl, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
   hover: { backgroundColor: colors.surfaceRaised },
+  medal: { position: 'absolute', right: -7, bottom: -6 },
   check: { position: 'absolute', right: -3, bottom: -3, width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   name: { fontFamily: fonts.display, fontSize: 17, lineHeight: 22, letterSpacing: 0.1, color: colors.text, flexShrink: 1 },

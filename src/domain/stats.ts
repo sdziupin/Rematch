@@ -1,3 +1,7 @@
+import { buildRounds } from '../engine/workoutEngine';
+import { secondsPerRep } from './pace';
+import type { WorkoutStructure } from './types';
+
 /** Pure training statistics. Timestamps are ms since epoch, in local time. */
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -133,6 +137,11 @@ export function muscleLoad(work: MuscleWork[], muscles: Map<string, MuscleInfo>)
   const out: Record<string, number> = {};
   for (const [k, v] of Object.entries(raw)) out[k] = v / max;
   return out;
+}
+
+/** What a workout asks of every movement, as seconds of work, so ten slow push-ups outweigh ten jumping jacks. */
+export function workOf(structure: WorkoutStructure, swaps: Record<string, string> = {}): MuscleWork[] {
+  return buildRounds(structure, swaps).flatMap((r) => r.exercises.map((e) => ({ exerciseId: e.scaledExerciseId, reps: 0, seconds: e.durationSec ?? e.targetReps * secondsPerRep(e.scaledExerciseId) })));
 }
 
 /** Linear-regression slope of y over the index; negative = getting faster for time scores. */

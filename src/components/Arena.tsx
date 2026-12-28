@@ -1,7 +1,7 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useId } from 'react';
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withDelay, withSequence, withSpring, withTiming } from 'react-native-reanimated';
-import Svg, { Path } from 'react-native-svg';
+import Svg, { Defs, Path, RadialGradient, Stop } from 'react-native-svg';
 import { colors, fonts, makeStyles, mixHex, readable, typography, withAlpha } from '../theme';
 import { EASE_OUT, SPRING, useReducedMotionSetting } from './motion';
 
@@ -24,13 +24,22 @@ function focusPath(cx: number, cy: number, inner: number): string {
   return d;
 }
 
-/** Manga speed lines filling their parent, all pointing at (x, y) in percent. */
-export function FocusLines({ color, x = 50, y = 50, inner = 34, opacity = 0.16 }: { color: string; x?: number; y?: number; inner?: number; opacity?: number }) {
+/** Manga speed lines filling their parent, all pointing at (x, y) in percent. A halo fades out before it reaches the edge. */
+export function FocusLines({ color, x = 50, y = 50, inner = 34, opacity = 0.16, halo = false }: { color: string; x?: number; y?: number; inner?: number; opacity?: number; halo?: boolean }) {
   const d = useMemo(() => focusPath(x, y, inner), [x, y, inner]);
+  const id = `halo-${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
       <Svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice">
-        <Path d={d} fill={color} opacity={opacity} />
+        {halo ? (
+          <Defs>
+            <RadialGradient id={id} cx={x} cy={y} r={50} gradientUnits="userSpaceOnUse">
+              <Stop offset={inner / 50} stopColor={color} stopOpacity={opacity} />
+              <Stop offset={1} stopColor={color} stopOpacity={0} />
+            </RadialGradient>
+          </Defs>
+        ) : null}
+        <Path d={d} fill={halo ? `url(#${id})` : color} opacity={halo ? 1 : opacity} />
       </Svg>
     </View>
   );

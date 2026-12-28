@@ -1,4 +1,4 @@
-import { amrap, deathBy, emom, hold, intervals, ladder, pyramid, rep, rounds, tabata } from './structures';
+import { amrap, boss, chipper, deathBy, emom, hold, intervals, ladder, pyramid, rep, rounds, tabata } from './structures';
 import type { EquipmentId, WorkoutDraft } from './types';
 
 /**
@@ -40,6 +40,21 @@ const STRONG: WorkoutDraft[] = [
     notes: ['Aim to finish each set with 20 seconds left. That is your rest, and it is a good one.'],
     structure: emom(15, [[rep('sumo-squat', 14)], [rep('push-up', 10)], [rep('lunge-knee-drive', 12)]]),
   }),
+  daily({
+    slug: 'inbox', name: 'INBOX', symbol: '📨', focus: 'full_body', difficulty: 'intermediate', equipment: ['band', 'mat'], identityColor: '#6FA8FF',
+    description: 'Eleven unread messages and one Monday. Archive them slowly, one heavy set at a time, until the number says zero.',
+    notes: ['Answer them in order. Reading ahead has never made an inbox smaller.', 'The slow sets are slow on purpose: three seconds down, every time.'],
+    structure: chipper([
+      rep('sumo-squat', 20), rep('tempo-push-up', 8), hold('wall-sit', 45), rep('band-row', 20), rep('push-up', 15), rep('band-deadlift', 20),
+      rep('reverse-lunge', 24), rep('dead-bug', 16), rep('band-pull-apart', 20), rep('tempo-squat', 12), rep('glute-bridge', 25),
+    ]),
+  }),
+  daily({
+    slug: 'piano', name: 'PIANO', symbol: '🎹', focus: 'full_body', difficulty: 'intermediate', equipment: ['band', 'mat'], identityColor: '#8C7BD9',
+    description: 'A piano has 88 keys, so every round has 88 reps. Three rounds, all of them slow, none of them in tune.',
+    notes: ['Set down the piano between moves, not in the middle of one.', 'Rows and hinges: count two on the way back.'],
+    structure: rounds(3, [rep('sumo-squat', 18), rep('band-row', 20), rep('push-up', 14), rep('band-deadlift', 18), rep('glute-bridge', 18)], 60),
+  }),
 ];
 
 const TURBO: WorkoutDraft[] = [
@@ -67,6 +82,27 @@ const TURBO: WorkoutDraft[] = [
     notes: ['Going up, breathe. At the top, do not look down. On the way down, press the button and go.'],
     structure: pyramid(7, [rep('air-squat', 2), rep('push-up', 1), rep('skater-step', 2)]),
   }),
+  daily({
+    slug: 'parcel', name: 'PARCEL', symbol: '📦', focus: 'cardio', difficulty: 'intermediate', identityColor: '#D79A5B',
+    description: 'The courier says you were not at home. You were. A twelve-scene chase across town, on quiet feet, for a cardboard box.',
+    notes: ['It is a long chase: start at a jog, not at a sprint.', 'Land on soft feet all the way. The parcel says "fragile". The neighbours say worse.'],
+    structure: chipper([
+      rep('march', 70), rep('step-jack', 40), rep('skater-step', 34), rep('lunge-knee-drive', 14), rep('sneak-walk', 16), rep('march', 90),
+      rep('knee-strike', 36), rep('duck-walk', 20), rep('front-kick', 24), rep('top-shelf', 14), rep('skater-step', 34), hold('victory-dance', 45),
+    ]),
+  }),
+  daily({
+    slug: 'squirrel', name: 'SQUIRREL', symbol: '🐿', focus: 'cardio', difficulty: 'beginner', identityColor: '#D9773F',
+    description: 'Fourteen minutes, and every lap buries one nut. Dodge, reach, squat, dig, and try to remember where you put the last one.',
+    notes: ['A lap you can repeat beats a lap you can brag about.', 'Top Shelf: reach for the nut on your toes, then sit down with it.'],
+    structure: amrap(14, [rep('skater-step', 20), rep('top-shelf', 8), rep('air-squat', 10), rep('step-jack', 20)]),
+  }),
+  daily({
+    slug: 'traffic', name: 'TRAFFIC', symbol: '🚦', focus: 'conditioning', difficulty: 'beginner', identityColor: '#F2B53C',
+    description: 'Green: go. Yellow: slow. Red: freeze. Eighteen changes of the light, and nobody is allowed to honk.',
+    notes: ['On red you stand still for real. That is where you get your breath back.', 'Yellow means deep and slow, not "faster before it turns".'],
+    structure: intervals(30, 15, 18, ['step-jack', 'sumo-squat', 'horse-stance', 'skater-step', 'knee-push-up', 'crane-stance']),
+  }),
 ];
 
 const TALL: WorkoutDraft[] = [
@@ -81,6 +117,24 @@ const TALL: WorkoutDraft[] = [
     description: 'Slow and steady for the whole back of you: hinges, rows, bird dogs and pull-aparts in four calm rounds.',
     notes: ['Slow is the point. Each return takes twice as long as each pull.', 'Neck long, jaw loose, shoulders out of your ears.'],
     structure: rounds(4, [rep('band-deadlift', 14), rep('band-row', 12), rep('bird-dog', 10), rep('band-pull-apart', 12)], 30),
+  }),
+  daily({
+    slug: 'umbrella', name: 'UMBRELLA', symbol: '🌂', focus: 'upper', difficulty: 'beginner', equipment: ['band'], identityColor: '#5AA9E6',
+    description: 'Open, up, close: three Tabatas for the back, the calves and the shoulder blades. Forecast: excellent posture.',
+    notes: ['Open the band with the shoulder blades, not with the hands.', 'Ears far away from the shoulders, like under real rain.'],
+    structure: tabata(['band-pull-apart', 'calf-raise', 'band-row']),
+  }),
+  daily({
+    slug: 'meerkat', name: 'MEERKAT', symbol: '👀', focus: 'full_body', difficulty: 'beginner', equipment: ['band', 'mat'], identityColor: '#D8A76A',
+    description: 'Sixteen minutes on lookout. At the top of every minute you pop up, do your job, and scan the horizon until the next one.',
+    notes: ['Finish every rep as tall as you can. Taller. There you go.', 'What is left of the minute is for breathing and looking important.'],
+    structure: emom(16, [[rep('top-shelf', 10)], [rep('band-row', 14)], [rep('calf-raise', 18)], [rep('bird-dog', 12)]]),
+  }),
+  daily({
+    slug: 'cobra', name: 'COBRA', symbol: '🐍', focus: 'upper', difficulty: 'intermediate', equipment: ['band'], identityColor: '#58B368',
+    description: 'Rise five steps out of the basket, sink four back in. Rows, hinges and wall slides, and a spine that enjoys the music.',
+    notes: ['Grow one step at a time. The top rung is the long one.', 'Hinge from the hips with a long neck, and look a little ahead of your toes.'],
+    structure: pyramid(5, [rep('band-row', 3), rep('hip-hinge', 2), rep('wall-slide', 1)]),
   }),
 ];
 
@@ -108,6 +162,27 @@ const FIGHT: WorkoutDraft[] = [
     description: 'Twelve rounds of kicks, knees and duck walks against the angriest bird in the park. Do not make eye contact.',
     notes: ['Duck walk as low as the knees allow and no lower.', 'Alternate legs on every kick and count them all.'],
     structure: intervals(40, 20, 12, ['front-kick', 'duck-walk', 'knee-strike', 'side-kick']),
+  }),
+  daily({
+    slug: 'raccoon', name: 'RACCOON', symbol: '🦝', focus: 'full_body', difficulty: 'intermediate', identityColor: '#8A93A6',
+    description: 'A museum, one piece of very old cheese, thirteen scenes. In through the roof, past the lasers and out before breakfast.',
+    notes: ['The tiptoes are your rest. Take them slowly and nobody will hear you breathe.', 'Freeze means freeze: eyes on one point, ribs over the hips.'],
+    structure: chipper([
+      rep('rope-pull', 40), rep('sneak-walk', 20), hold('crane-stance', 40), rep('duck-walk', 24), rep('sumo-squat', 20), rep('hip-hinge', 15), rep('sneak-walk', 20),
+      hold('horse-stance', 35), rep('side-kick', 20), rep('knee-strike', 40), rep('front-kick', 24), rep('rope-pull', 50), hold('victory-dance', 40),
+    ]),
+  }),
+  daily({
+    slug: 'knight', name: 'KNIGHT', symbol: '🛡', focus: 'strength_endurance', difficulty: 'intermediate', identityColor: '#A9B4C8',
+    description: 'Five jousts: fencing lunges, push-ups in full armour, a horse stance, because somebody has to be the horse, and a kick at the shield.',
+    notes: ['The arm arrives first, then the front foot. Swap sides halfway through the lunges.', 'Getting up in armour is slow. Keep the push-ups in one straight line.'],
+    structure: rounds(5, [rep('fencing-lunge', 16), rep('push-up', 10), hold('horse-stance', 30), rep('front-kick', 16)], 45),
+  }),
+  daily({
+    slug: 'kangaroo', name: 'KANGAROO', symbol: '🦘', focus: 'conditioning', difficulty: 'intermediate', identityColor: '#D98E5F',
+    description: 'Fifteen one-minute rounds, like a real title fight, except that the referee is a baby in a pocket.',
+    notes: ['Work first, then hands on hips until the bell.', 'Knees drive forward, not up to your nose. Stay tall.'],
+    structure: emom(15, [[rep('knee-strike', 19)], [rep('push-up', 10)], [rep('side-kick', 16)]]),
   }),
 ];
 
@@ -142,6 +217,30 @@ const FLEX: WorkoutDraft[] = [
     notes: ['Curls: pick a band you can move for all eight intervals.', 'Push-ups: go to the knees before the form goes.'],
     structure: tabata(['band-curl', 'push-up', 'toe-tap']),
   }),
+  daily({
+    slug: 'burger', name: 'BURGER', symbol: '🍔', focus: 'upper', difficulty: 'intermediate', equipment: ['band', 'mat'], identityColor: '#E8A33D',
+    description: 'Eleven layers from bun to bun. You eat your way down, and yes, the second half is the first one upside down.',
+    notes: ['Split the patties in two before your arms do it for you.', 'Lettuce and onion are core work: low back on the mat, slow heels.'],
+    structure: chipper([
+      rep('push-up', 16), rep('toe-tap', 30), rep('band-curl', 20), rep('dead-bug', 18), rep('band-chest-press', 25), rep('bridge-march', 30),
+      rep('band-chest-press', 25), rep('dead-bug', 18), rep('band-curl', 20), rep('toe-tap', 30), rep('push-up', 16),
+    ]),
+  }),
+  daily({
+    slug: 'accordion', name: 'ACCORDION', symbol: '🪗', focus: 'upper', difficulty: 'beginner', equipment: ['band', 'mat'], identityColor: '#E05D6F',
+    description: 'Squeeze, stretch, squeeze. The band sets open from four reps to sixteen and fold back down, and it plays the whole time.',
+    notes: ['Slow out, slower back. The band should never snap you shut.', 'Toe taps: exhale as the heel goes down, like letting the air out.'],
+    structure: ladder(7, (n) => {
+      const k = [4, 8, 12, 16, 12, 8, 4][n - 1];
+      return [rep('band-chest-press', k), rep('band-pull-apart', k), rep('toe-tap', k * 2)];
+    }),
+  }),
+  daily({
+    slug: 'shaker', name: 'SHAKER', symbol: '🥤', focus: 'upper', difficulty: 'intermediate', equipment: ['band'], identityColor: '#5FC6B5',
+    description: 'One scoop in the first minute, two in the second. A scoop is a push-up and a curl. Do not smell it.',
+    notes: ['In the first five minutes the rest is on the house. Take all of it.', 'Go to the knees on push-ups before the hips start to sag.'],
+    structure: deathBy([rep('push-up', 1), rep('band-curl', 1)]),
+  }),
 ];
 
 const BOSS: WorkoutDraft[] = [
@@ -169,6 +268,38 @@ const BOSS: WorkoutDraft[] = [
     notes: ['Push-ups in one go every round: that is the whole game.', 'Squats are where you can speed up without paying for it.'],
     structure: rounds(7, [rep('push-up', 7), rep('reverse-lunge', 14), rep('air-squat', 21)]),
   }),
+  daily({
+    slug: 'manager', name: 'MANAGER', symbol: '💼', focus: 'full_body', difficulty: 'intermediate', equipment: ['band', 'mat'], identityColor: '#7C8BB8',
+    description: 'A boss in four meetings. Each one runs longer than the last, and the final one starts on a Friday at 17:59.',
+    notes: ['Phase one is a warm-up with a tie on. Keep something for phase four.', 'The breaks between the meetings are yours. Take all of them.'],
+    structure: boss([
+      [rep('march', 60), rep('air-squat', 20), rep('push-up', 10)],
+      [hold('wall-sit', 60), rep('band-row', 20), rep('bird-dog', 16)],
+      [rep('push-up', 15), rep('sumo-squat', 25), rep('lunge-knee-drive', 16), rep('band-deadlift', 20)],
+      [rep('step-jack', 40), rep('air-squat', 20), rep('push-up', 10), rep('glute-bridge', 25), rep('skater-step', 30)],
+    ], 60),
+  }),
+  daily({
+    slug: 'cerberus', name: 'CERBERUS', symbol: '🐕', focus: 'full_body', difficulty: 'intermediate', equipment: ['band', 'mat'], identityColor: '#C97B4A',
+    description: 'Three heads, three phases. The first wants to play, the second wants to fight, and the third just wants to go for a walk.',
+    notes: ['Quick feet with the first head, strong ones with the second, long steps with the third.', 'Sit down between the heads if you like. They will not mind.'],
+    structure: boss([
+      [rep('step-jack', 40), rep('skater-step', 30), rep('top-shelf', 12), rep('air-squat', 20)],
+      [rep('push-up', 15), rep('front-kick', 24), rep('sumo-squat', 20), rep('knee-strike', 30), rep('push-up', 10)],
+      [rep('reverse-lunge', 30), rep('band-row', 20), rep('bridge-march', 40), rep('dead-bug', 16), rep('march', 60)],
+    ], 75),
+  }),
+  daily({
+    slug: 'wizard', name: 'WIZARD', symbol: '🧙', focus: 'full_body', difficulty: 'intermediate', equipment: ['band', 'mat'], identityColor: '#7A6BE0',
+    description: 'Four spells, none of them pronounced correctly: heavy legs, tiny arms, no floor, and then the whole book at once.',
+    notes: ['Tempo squats: three seconds down. That is the spell, you cannot skip it.', 'In the third phase look at one point and let everything else wobble.'],
+    structure: boss([
+      [rep('tempo-squat', 12), rep('sumo-squat', 20), hold('horse-stance', 40)],
+      [rep('band-curl', 20), rep('push-up', 15), rep('band-chest-press', 20)],
+      [hold('crane-stance', 40), rep('side-kick', 20), rep('single-leg-deadlift', 16)],
+      [rep('lunge-knee-drive', 16), rep('band-row', 20), rep('dead-bug', 16), rep('fencing-lunge', 20), rep('step-jack', 40)],
+    ], 60),
+  }),
 ];
 
 const SLOW: WorkoutDraft[] = [
@@ -195,6 +326,18 @@ const SLOW: WorkoutDraft[] = [
     description: 'Ten minutes standing up, for shoulders and neck, while the kettle does its thing. No floor, no equipment, no hurry.',
     notes: ['Hands stay off the head in the neck stretches; the weight of the head is enough.', 'Everything stays in an easy range. Looser, never pulled.'],
     structure: rounds(1, [hold('arm-circles', 50), rep('wall-slide', 10), hold('doorway-chest-stretch', 80), rep('chin-tuck', 8), hold('head-turn', 60), rep('hip-hinge', 12), hold('side-neck-stretch', 60), hold('leg-swings', 60), hold('box-breather', 90)]),
+  }),
+  daily({
+    slug: 'lava-lamp', name: 'LAVA LAMP', symbol: '🫧', focus: 'mobility', difficulty: 'beginner', equipment: ['mat'], identityColor: '#FF6FAE', kind: 'flow',
+    description: 'Rise slowly, change your mind, sink slowly. Two warm loops for the hips and the spine, at the speed of wax.',
+    notes: ['Let one move finish before the next one starts. Wax does not hurry.', 'Halfway through the hip flexors and the open books, float over to the other side.'],
+    structure: rounds(2, [hold('child-pose', 45), rep('cat-cow', 8), rep('glute-bridge', 12), hold('hip-flexor-stretch', 70), rep('hip-hinge', 10), hold('open-book', 60), hold('box-breather', 40)]),
+  }),
+  daily({
+    slug: 'bonsai', name: 'BONSAI', symbol: '🪴', focus: 'mobility', difficulty: 'beginner', identityColor: '#7DBB6A', kind: 'flow',
+    description: 'Balance, tall shoulders and quiet breathing, all standing up. Nothing grows today, at least not so that you would notice.',
+    notes: ['Look at one leaf on the wall while you balance. Wobbling is also growing.', 'Crane stance and leg swings: change legs halfway, so that both sides grow.'],
+    structure: rounds(2, [hold('crane-stance', 60), rep('wall-slide', 6), hold('arm-circles', 30), rep('chin-tuck', 6), hold('doorway-chest-stretch', 50), rep('calf-raise', 15), hold('leg-swings', 40), hold('box-breather', 50)]),
   }),
 ];
 
@@ -248,6 +391,21 @@ const HOLIDAYS: WorkoutDraft[] = [
     description: 'Twelve minutes of twelves: squats, bridges, lunges and push-ups. Every lap earns one biscuit. We do not check.',
     notes: ['Steady laps beat fast ones. So do biscuits.'],
     structure: amrap(12, [rep('air-squat', 12), rep('glute-bridge', 12), rep('reverse-lunge', 12), rep('push-up', 6)]),
+  }),
+  daily({
+    slug: 'pie', name: 'PIE', symbol: '🥧', focus: 'full_body', difficulty: 'intermediate', equipment: ['mat'], identityColor: '#E3A857',
+    description: 'Three laps of 14, 15, 9, 26 and 5, with 35 seconds between them. If you know which number comes next, you are invited.',
+    notes: ['Nine push-ups in one go, every lap. The rest is just decimals.'],
+    structure: rounds(3, [rep('sumo-squat', 14), rep('dead-bug', 15), rep('push-up', 9), rep('skater-step', 26), rep('wall-slide', 5)], 35),
+  }),
+  daily({
+    slug: 'mirror', name: 'MIRROR', symbol: '🪞', focus: 'full_body', difficulty: 'intermediate', equipment: ['mat'], identityColor: '#9FC9D9',
+    description: 'Thirteen sets for a Friday the 13th. The second half is the first one backwards, because that is what mirrors do.',
+    notes: ['The slow squats are the middle. From there you already know the way home.', 'Moves that change legs are thirteen per side, to be fair to both.'],
+    structure: chipper([
+      rep('sumo-squat', 13), rep('push-up', 13), rep('skater-step', 26), rep('dead-bug', 13), rep('reverse-lunge', 26), rep('bridge-march', 26), rep('tempo-squat', 13),
+      rep('bridge-march', 26), rep('reverse-lunge', 26), rep('dead-bug', 13), rep('skater-step', 26), rep('push-up', 13), rep('sumo-squat', 13),
+    ]),
   }),
 ];
 

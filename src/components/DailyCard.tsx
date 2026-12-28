@@ -1,18 +1,25 @@
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { DailyPlan, SessionStage, StageKey } from '../content/daily';
 import { banter, monsterCard } from '../content/monsters';
+import { storyOf } from '../content/stories';
 import type { WorkoutRow } from '../db/schema';
+import type { Medal } from '../domain/medals';
 import type { PartialKey, WorkoutStructure } from '../domain/types';
 import { battleStyle, finalMood } from '../domain/battle';
 import { formatScore, minutesLabel } from '../domain/utils';
 import { minutesRange } from '../engine/workoutEngine';
+import { useLayout } from '../hooks/useLayout';
+import type { DareToday } from '../services/rewardService';
 import { colors, elevation, fonts, makeStyles, radius, readable, spacing, typography, withAlpha } from '../theme';
 import { arenaTint, Bubble, FocusLines, Stamp } from './Arena';
 import { Button } from './Button';
 import { Icon } from './Icon';
+import { MedalMark } from './Medal';
 import { headroom, Monster, MonsterTile } from './Monster';
 import { PressableScale } from './motion';
+import { DareLine } from './Rewards';
 import { Card, Pill } from './ui';
 
 export const STAGE_LABEL: Record<StageKey, string> = { warmup: 'Warm-up', workout: 'Fight', cooldown: 'Cool-down' };
@@ -22,8 +29,22 @@ const SIZES: { key: PartialKey; label: string; name: string }[] = [
   { key: 'half', label: '½', name: 'Half' },
 ];
 
-/** The star of the screen, but small enough to leave the start button in view. */
-const SIZE = 190;
+/** What the header, the names and the start button take on a phone, and the rows that may join them. */
+const FIXED = 556;
+const DARE_ROW = 84;
+const SIZE_ROW = 70;
+
+/**
+ * The start button is always in view without scrolling. The monster gets the room that is left; on
+ * tall phones the sizes fit in as well, on low ones the dare waits below the button.
+ */
+function fold(room: number, dare: boolean) {
+  const alone = room - FIXED;
+  const withDare = alone - (dare ? DARE_ROW : 0);
+  const withSizes = withDare - SIZE_ROW;
+  const size = withSizes >= 150 ? withSizes : withDare >= 110 ? withDare : alone;
+  return { size: Math.round(Math.max(100, Math.min(190, size))), dareFirst: withDare >= 110 };
+}
 
 export type DailyStage = SessionStage & { workout: WorkoutRow };
 
@@ -36,7 +57,13 @@ interface DailyCardProps {
   best?: { completionMs: number; scoreType?: string | null; scoreReps?: number | null } | null;
   /** How many times this one has already gone down. */
   wins: number;
-  starting?: boolean;
+  /** The best medal in today's size. */
+  medal?: Medal | null;
+  dare?: DareToday | null;
+  confirming?: boolean;
+  onConfirmDare: () => void;
+  /** Which part is being started. */
+  starting?: StageKey | null;
   onStart: (stage: DailyStage) => void;
   onOpen: (workoutId: string) => void;
   onSize: (key: PartialKey) => void;
@@ -44,8 +71,11 @@ interface DailyCardProps {
 }
 
 /** The workout of the day: today's monster, what it has to say, and one button that always starts the next part. */
-export function DailyCard({ plan, workout, stages, next, sizes, best, wins, starting, onStart, onOpen, onSize, onSwap }: DailyCardProps) {
+export function DailyCard({ plan, workout, stages, next, sizes, best, wins, medal, dare, confirming, onConfirmDare, starting, onStart, onOpen, onSize, onSwap }: DailyCardProps) {
   const styles = useStyles();
+  const { height, isWide } = useLayout();
+  const insets = useSafeAreaInsets();
+  const { size, dareFirst } = isWide ? { size: 210, dareFirst: true } : fold(height - insets.top - Math.max(0, insets.bottom - 8), !!dare);
   const color = workout.identityColor;
   const tint = readable(color);
   const card = monsterCard(workout.id);
@@ -53,24 +83,36 @@ export function DailyCard({ plan, workout, stages, next, sizes, best, wins, star
   const fight = style === 'fight';
   const beaten = stages.some((s) => s.key === 'workout' && s.done);
   const nextStage = next ? stages.find((s) => s.key === next.key) : undefined;
+  const fightStage = stages.find((s) => s.key === 'workout');
+  const story = storyOf(workout.id);
   const mood = beaten ? finalMood(style, true) : 'idle';
   const line = beaten ? banter(fight ? 'ko' : 'asleep', plan.date) : wins > 0 && fight ? banter('rematch', plan.date) : card.taunt;
 
-  const start =
-    nextStage?.key === 'workout' ? (fight ? `Fight ${workout.name}` : `Start ${workout.name}`) : nextStage?.key === 'warmup' ? 'Start with the warm-up' : nextStage?.key === 'cooldown' ? 'Finish with the cool-down' : null;
+  const start = nextStage?.key === 'workout' ? (fight ? `Fight ${workout.name}` : `Start ${workout.name}`) : nextStage?.key === 'warmup' ? 'Warm up' : nextStage?.key === 'cooldown' ? 'Cool down' : null;
+  // The warm-up comes first, but nobody has to look for the way around it.
+  const direct = nextStage?.key === 'warmup' ? fightStage : undefined;
+
+  const dareRow = dare ? <DareLine today={dare} busy={confirming} onConfirm={onConfirmDare} style={styles.dare} /> : null;
+  const startRow =
+    nextStage && start ? (
+      <View style={styles.start}>
+        <Button title={start} icon="play" size="lg" loading={starting === nextStage.key} onPress={() => onStart(nextStage)} style={styles.flex} />
+        {direct ? <Button title={fight ? 'Fight now' : 'Skip it'} icon={fight ? 'bolt' : 'skip'} size="lg" variant="secondary" loading={starting === 'workout'} onPress={() => onStart(direct)} style={styles.flex} accessibilityHint="Skips the warm-up" /> : null}
+      </View>
+    ) : null;
 
   return (
     <View style={[styles.card, { backgroundColor: arenaTint(color, 0.13), borderColor: withAlpha(tint, 0.28) }]}>
       <FocusLines color={tint} y={38} inner={27} opacity={colors.scheme === 'light' ? 0.2 : 0.13} />
 
       <View style={styles.tags}>
-        <Pill label={fight ? 'Monster of the day' : 'Slow one of the day'} color={tint} />
+        <Pill label={story ? `${story.kind === 'boss' ? 'Boss' : 'Mission'} of the day` : fight ? 'Monster of the day' : 'Slow one of the day'} color={tint} />
         {wins > 0 ? <Pill label={fight ? `Rematch · beaten ${wins}×` : `Done ${wins}×`} /> : <Pill label="New here" />}
       </View>
 
       <Pressable onPress={() => onOpen(workout.id)} accessibilityRole="button" accessibilityLabel={`${workout.name}, ${card.species}. See what is inside.`} style={styles.stage}>
         <Bubble tail="bottom">{line}</Bubble>
-        <Monster workoutId={workout.id} color={color} size={SIZE} mood={mood} alive style={{ marginTop: 14 - SIZE * headroom(workout.id, color, mood) }} accessibilityLabel={`${workout.name}: ${card.species}`} />
+        <Monster workoutId={workout.id} color={color} size={size} mood={mood} alive style={{ marginTop: 14 - size * headroom(workout.id, color, mood) }} accessibilityLabel={`${workout.name}: ${card.species}`} />
         {beaten ? <Stamp label={fight ? 'Knocked out' : 'Fast asleep'} color={fight ? colors.accent : colors.rest} size={24} style={styles.stamp} /> : null}
       </Pressable>
 
@@ -78,11 +120,18 @@ export function DailyCard({ plan, workout, stages, next, sizes, best, wins, star
         <Text style={styles.name} accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit>
           {workout.name}
         </Text>
-        <Text style={styles.species}>
-          {card.species}
-          {best ? ` · best ${formatScore(best)}` : ''}
-        </Text>
+        <View style={styles.record}>
+          {medal ? <MedalMark medal={medal} size={20} /> : null}
+          <Text style={styles.species}>
+            {card.species}
+            {best ? `, best ${formatScore(best)}` : ''}
+          </Text>
+        </View>
       </View>
+
+      {dareFirst ? dareRow : null}
+      {startRow}
+      {dareFirst ? null : dareRow}
 
       {!beaten && fight ? (
         <View style={styles.sizes} accessibilityRole="radiogroup" accessibilityLabel="Workout size">
@@ -108,8 +157,6 @@ export function DailyCard({ plan, workout, stages, next, sizes, best, wins, star
           })}
         </View>
       ) : null}
-
-      {nextStage && start ? <Button title={start} icon="play" size="lg" loading={starting} onPress={() => onStart(nextStage)} style={styles.start} /> : null}
 
       {stages.length > 1 ? (
         <View style={styles.stages}>
@@ -196,6 +243,8 @@ const useStyles = makeStyles(() => ({
   stopLabel: { ...typography.caption, fontFamily: fonts.semibold, color: colors.textSecondary, marginTop: 4 },
   stopName: { ...typography.caption, fontSize: 11.5, lineHeight: 15, color: colors.textMuted },
   rail: { flex: 1, maxWidth: 34, height: 2, borderRadius: 1, backgroundColor: colors.borderStrong, marginTop: 25, marginHorizontal: -10 },
-  start: { marginTop: spacing.md },
+  start: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md },
+  record: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  dare: { marginTop: spacing.md - 2 },
   more: { flexDirection: 'row', justifyContent: 'center', gap: spacing.sm, marginTop: 6 },
 }));

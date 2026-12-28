@@ -3,6 +3,7 @@
  *
  *   npx tsx scripts/motion-sheet.ts [out.html] [--only id1,id2] [--frames 6] [--size 150]
  *                                   [--accent volt] [--appearance dark|midnight|light] [--thumbs]
+ *                                   [--hat duck]
  *
  * Each row is one exercise sampled at evenly spaced points of its cycle, then its still.
  * With --thumbs the sheet is a grid of the small stills used in lists.
@@ -14,6 +15,7 @@ import { HERO_ACTS } from '../src/animation/motions/hero';
 import { frameBox, sceneAt, sceneToSvg } from '../src/animation/scene';
 import { centreOffset } from '../src/animation/skeleton';
 import { EXERCISE_SEEDS } from '../src/content/exercises';
+import type { HatId } from '../src/content/hats';
 import { buildPalette, type AccentId, type Appearance } from '../src/theme/colors';
 
 /** The hero's scenes can be reviewed too: --only ready,punch,cheer. */
@@ -31,7 +33,8 @@ const thumbs = args.includes('--thumbs');
 const size = Number(flag('--size') ?? (thumbs ? 48 : 150));
 const accent = (flag('--accent') ?? 'volt') as AccentId;
 const palette = buildPalette((flag('--appearance') ?? 'dark') as Appearance, accent);
-const tones = costumeTones(accent, palette);
+const hat = (flag('--hat') ?? null) as HatId | null;
+const tones = costumeTones(accent, palette, hat);
 
 const names = new Map(EXERCISE_SEEDS.map((e) => [e.id, e.name]));
 const ids = only ?? Object.keys(EXERCISES);
@@ -39,7 +42,7 @@ const ids = only ?? Object.keys(EXERCISES);
 function still(id: string, t: number, small: boolean): string {
   const motion = MOTIONS[id];
   const offset = centreOffset(motion);
-  return sceneToSvg(sceneAt(motion, t, { offset, small }), tones, { size, box: frameBox(motion), background: palette.surfaceRaised });
+  return sceneToSvg(sceneAt(motion, t, { offset, small, hat }), tones, { size, box: frameBox(motion, hat), background: palette.surfaceRaised });
 }
 
 const rows = ids.map((id) => {

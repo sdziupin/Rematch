@@ -5,10 +5,11 @@
 //   node scripts/screenshots.mjs [outDir=docs/screenshots] [--url http://localhost:8080] [--hero-only]
 //                                [--appearance dark|midnight|light] [--accent volt|mint|aqua|orchid|flamingo|mono] [--phone-only]
 //
-// It onboards a fresh browser profile, fights TEMPEST and three daily monsters, then
-// races TEMPEST again, all with a fake clock, so the history, collection, PBs and splits
-// are real. It photographs every main screen on a phone and a desktop viewport, then
-// composes the README hero from them. The dates are fixed, so the monster of the day is too.
+// It onboards a fresh browser profile, fights TEMPEST and a week of daily monsters, keeps their
+// dares, then takes on the mission of the day and races TEMPEST again, all with a fake clock, so
+// the history, medals, hats, PBs and splits are real. It photographs every main screen on a phone
+// and a desktop viewport, then composes the README hero from them. The dates are fixed, so the
+// monsters of the day and their dares are too. Takes about three minutes.
 // Set CHROMIUM_PATH to use an existing Chromium instead of Playwright's own.
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -29,13 +30,13 @@ const ACCENT_LABELS = { volt: 'Volt', mint: 'Mint', aqua: 'Aqua', orchid: 'Orchi
 mkdirSync(out, { recursive: true });
 
 const DAY = 24 * 60 * 60 * 1000;
-/** A Saturday; the pictures are taken on the Thursday after it. */
-const START = new Date('2027-01-16T07:10:00');
+/** A Saturday; the pictures are taken on the Thursday after it, which brings a mission. */
+const START = new Date('2027-01-02T07:10:00');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
 
-async function settle(page, ms = 900) {
+async function settle(page, ms = 600) {
   await page.waitForLoadState('networkidle').catch(() => undefined);
   await wait(ms);
 }
@@ -54,48 +55,66 @@ async function go(page, path) {
   await settle(page);
 }
 
+const button = (page, name) => page.getByRole('button', { name }).first();
+
 async function tap(page, name) {
   try {
-    await page.getByRole('button', { name }).first().click({ timeout: 15000 });
+    await button(page, name).click({ timeout: 15000 });
   } catch (error) {
     await page.screenshot({ path: join(out, '_failed.png') });
     throw error;
   }
-  await settle(page, 500);
+  await settle(page, 350);
 }
 
-/** One full TEMPEST attempt, driven by the keyboard. `pace(i)` is seconds per movement. */
-async function race(page, pace, { snapshotAt, snapshotName } = {}) {
-  await page.clock.fastForward(5000);
-  await settle(page, 600);
-  for (let i = 0; i < 15; i++) {
-    await page.clock.fastForward(Math.round(pace(i) * 1000));
-    await wait(250);
-    if (snapshotAt === i) await shot(page, snapshotName);
-    await page.keyboard.press('Space');
-    await wait(400);
-  }
-  // A press can land while the previous step is still being written; finish any stragglers.
-  for (let i = 0; i < 5 && !page.url().includes('/workout/result'); i++) {
-    await page.clock.fastForward(3000);
-    await page.keyboard.press('Space');
-    await wait(900);
-  }
-  await settle(page, 1500);
-}
-
-/** Knocks a workout out as fast as the keyboard allows: only the result matters. */
-async function win(page, id, seconds) {
+/** Opens a workout and sits the countdown out. */
+async function begin(page, id, countdown) {
   await go(page, `/workout/${id}`);
-  await tap(page, /^(fight|start)/i);
-  await page.clock.fastForward(5000);
-  await wait(600);
-  for (let i = 0; i < 160 && !page.url().includes('/workout/result'); i++) {
-    await page.clock.fastForward(seconds * 1000);
-    await page.keyboard.press('Space');
-    await wait(90);
+  await tap(page, /^(fight|start|rematch)/i);
+  if (countdown) {
+    await page.clock.runFor(1200);
+    await shot(page, countdown);
   }
-  await settle(page, 600);
+  await page.clock.runFor(4200);
+  await settle(page, 300);
+}
+
+/** Finishes set after set with the keyboard. `pace(i)` is seconds per set; `pose` is a set to photograph halfway, with some reps counted. */
+async function fight(page, pace, pose) {
+  for (let i = 0; i < 160 && !page.url().includes('/workout/result'); i++) {
+    const ms = Math.round(pace(i) * 1000);
+    if (pose?.set === i) {
+      await page.clock.fastForward(ms / 2);
+      for (let rep = 0; rep < (pose.reps ?? 0); rep++) {
+        await page.keyboard.press('ArrowUp');
+        await wait(60);
+      }
+      await wait(1200);
+      await shot(page, pose.name);
+      await page.clock.fastForward(ms / 2);
+    } else await page.clock.fastForward(ms);
+    await page.keyboard.press('Space');
+    // The next press waits until this one is written.
+    await wait(130);
+  }
+  await page.clock.runFor(4500);
+  await settle(page, 700);
+}
+
+/** The monster of that day, knocked out, with its dare kept and any new hat put on. */
+async function win(page, id, seconds) {
+  // The day is settled, dare included, once Today has been opened.
+  await go(page, '/today');
+  await begin(page, id);
+  await fight(page, () => seconds);
+  for (const name of ['I did it', 'Wear it']) {
+    const b = page.getByRole('button', { name, exact: true }).first();
+    if (await b.isVisible().catch(() => false)) {
+      await b.click();
+      await page.clock.runFor(1500);
+      await settle(page, 300);
+    }
+  }
 }
 
 async function capture(kind, viewport, scale) {
@@ -103,10 +122,9 @@ async function capture(kind, viewport, scale) {
   const page = await context.newPage();
   await page.clock.install({ time: START });
   await page.goto(base);
-  await settle(page, 2500);
+  await button(page, /first monster/i).waitFor({ timeout: 20000 });
 
   await shot(page, `${kind}-onboarding`);
-  await tap(page, /^no need$/i);
   await tap(page, /first monster/i);
 
   // Pick the look the same way a person would: Profile › Appearance.
@@ -114,47 +132,46 @@ async function capture(kind, viewport, scale) {
     await go(page, '/profile');
     if (appearance) await page.getByRole('radio', { name: `${THEME_LABELS[appearance]} theme` }).first().click();
     if (accent) await page.getByRole('radio', { name: `${ACCENT_LABELS[accent]} accent` }).first().click();
-    await settle(page, 600);
+    await settle(page);
   }
 
-  // Attempt one, a few days ago: steady and a little slow.
-  await go(page, '/workout/w-tempest');
-  await tap(page, /^fight/i);
-  await race(page, (i) => [41, 38, 35][i % 3] + Math.floor(i / 3) * 2);
-  await page.clock.fastForward(DAY);
-
-  // The monsters of the first half of the week.
-  for (const [id, seconds] of [['w-couch', 20], ['w-squall', 20], ['w-aurora', 16]]) {
-    await page.clock.fastForward(DAY);
+  // The first attempt at TEMPEST: steady and a little slow. Then the monster of every day.
+  await begin(page, 'w-tempest');
+  await fight(page, (i) => [41, 38, 35][i % 3] + Math.floor(i / 3) * 2);
+  for (const [id, seconds] of [['w-jackpot', 30], ['w-lava-lamp', 45], ['w-gargoyle', 32], ['w-turbo', 20], ['w-zephyr', 30]]) {
     await win(page, id, seconds);
+    await page.clock.fastForward(DAY);
   }
-  await page.clock.fastForward(DAY);
+
+  // Thursday: a mission.
   await go(page, '/today');
   await shot(page, `${kind}-today`);
-
-  // Attempt two, today: faster early, fading late. Photograph the live race.
-  await go(page, '/workout/w-tempest');
+  await go(page, '/workout/w-raccoon');
   await shot(page, `${kind}-workout`);
-  await tap(page, /^rematch/i);
-  await page.clock.fastForward(1200);
-  await shot(page, `${kind}-countdown`);
-  await race(page, (i) => [30, 28, 27][i % 3] + Math.floor(i / 3) * 2.6, { snapshotAt: 7, snapshotName: `${kind}-active` });
+  await begin(page, 'w-raccoon', `${kind}-countdown`);
+  await fight(page, () => 38, { set: 2, name: `${kind}-mission` });
   await shot(page, `${kind}-result`);
 
-  await go(page, '/library');
-  await shot(page, `${kind}-library`);
-  await go(page, '/exercises');
-  await shot(page, `${kind}-exercises`);
-  await go(page, '/exercise/burpee');
-  await shot(page, `${kind}-exercise`);
-  await go(page, '/progress');
-  await shot(page, `${kind}-progress`);
-  await go(page, '/progress?tab=monsters');
-  await shot(page, `${kind}-monsters`);
-  await go(page, '/program/p-first-rematch');
-  await shot(page, `${kind}-program`);
-  await go(page, '/profile');
-  await shot(page, `${kind}-profile`);
+  // And a rematch: faster early, fading late.
+  await begin(page, 'w-tempest');
+  await fight(page, (i) => [30, 28, 27][i % 3] + Math.floor(i / 3) * 2.6, { set: 7, reps: 9, name: `${kind}-active` });
+  await shot(page, `${kind}-rematch`);
+
+  for (const [path, name] of [['/library', 'library'], ['/exercises', 'exercises'], ['/exercise/burpee', 'exercise'], ['/progress', 'progress'], ['/progress?tab=monsters', 'monsters'], ['/progress?tab=rewards', 'rewards'], ['/program/p-first-rematch', 'program'], ['/profile', 'profile']]) {
+    await go(page, path);
+    await shot(page, `${kind}-${name}`);
+  }
+
+  // Last, because it stays unfinished: a boss between two of its phases.
+  await begin(page, 'w-manager');
+  const phase = page.getByText(/next, phase/i).first();
+  for (let i = 0; i < 40 && !(await phase.isVisible().catch(() => false)); i++) {
+    await page.clock.fastForward(20_000);
+    await page.keyboard.press('Space');
+    await wait(150);
+  }
+  await wait(700);
+  await shot(page, `${kind}-boss`);
   await context.close();
 }
 
@@ -174,7 +191,7 @@ async function hero() {
     h1 { font: 700 70px/1 'Inter Tight'; letter-spacing: -2.8px; margin: 56px 0 24px; }
     p { font-size: 21px; line-height: 1.5; color: #A1A1A8; margin: 0; max-width: 420px; }
     .phones { position: relative; flex: 1; height: 900px; }
-    .phone { position: absolute; width: 300px; border-radius: 44px; padding: 9px; background: #1A1A1D; box-shadow: 0 0 0 1px #2E2E33, 0 40px 80px rgba(0,0,0,.6); }
+    .phone { position: absolute; width: 300px; border-radius: 44px; padding: 9px; background: #1A1A1D; box-shadow: 0 0 0 1px #2E2E33; }
     .phone img { display: block; width: 100%; border-radius: 36px; }
     .a { left: 20px; top: 150px; } .b { left: 340px; top: 70px; } .c { left: 660px; top: 190px; }
   </style></head><body>
@@ -183,7 +200,7 @@ async function hero() {
       <p>A new one waits every day. Knock it out, then come back for a rematch against your own best time.</p></div>
     <div class="phones">
       <div class="phone a"><img src="${img('today')}"/></div>
-      <div class="phone b"><img src="${img('active')}"/></div>
+      <div class="phone b"><img src="${img('mission')}"/></div>
       <div class="phone c"><img src="${img('result')}"/></div>
     </div>
   </body></html>`);

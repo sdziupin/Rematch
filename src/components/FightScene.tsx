@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import { HAT_RISE } from '../animation/hats';
 import { finalMood, type BattleStyle } from '../domain/battle';
 import { haptic, playSound } from '../services/cues';
+import { useSettings } from '../store/settingsStore';
 import { colors, fonts, makeStyles, readable, spacing } from '../theme';
 import { Bubble, Stamp } from './Arena';
 import { HERO_BOX, HeroFigure, PUNCH } from './ExerciseAnimation';
@@ -12,6 +14,14 @@ import { SPRING_SOFT, useReducedMotionSetting } from './motion';
 /** Where the ground is in the hero's frame and in a monster's, as a fraction of their size. */
 const HERO_FLOOR = (92 - HERO_BOX.y) / HERO_BOX.size;
 const MONSTER_FLOOR = 100 / 110;
+/** Nothing but air above the hero's head in his frame, as a fraction of its size. A hat takes some of it. */
+const HERO_AIR = 0.1;
+
+/** What is left of that air under the hat he wears. Negative when the hat sticks out of the frame. */
+function useAir(size: number) {
+  const hat = useSettings((s) => s.hat);
+  return size * (HERO_AIR - (hat ? HAT_RISE[hat] / HERO_BOX.size : 0));
+}
 
 interface SceneProps {
   workoutId: string;
@@ -31,8 +41,8 @@ export function VersusScene({ workoutId, name, color, style, width, line }: Scen
   const size = Math.min(188, width * 0.5);
   const drop = size * (HERO_FLOOR - MONSTER_FLOOR);
   const mood = style === 'wake' ? 'sleep' : 'idle';
-  // The hero's head is as high as his frame; a low monster lets the bubble come down to it.
-  const bare = Math.min(size * 0.1, drop + size * headroom(workoutId, color, mood) - 10);
+  // A low monster lets the bubble come down to the top of the hero's head, or of his hat.
+  const bare = Math.min(useAir(size), drop + size * headroom(workoutId, color, mood) - 10);
   const come = useSharedValue(reduce ? 1 : 0);
   useEffect(() => {
     come.value = withSpring(1, SPRING_SOFT);
@@ -107,13 +117,14 @@ export function EndScene({ workoutId, name, color, style, width, line, outcome, 
 
   const standing = phase === 'wind-up';
   const hero = Math.min(176, width * 0.52);
+  const air = useAir(hero);
   const monster = hero * 0.92;
   // Close enough for the fist to land. Nobody stands that close to a monster they did not hit.
   const overlap = (hero * (1 - PUNCH.x) + monster * 0.3) * (won && style === 'fight' ? 1 : 0.4);
   const mood = won ? (standing ? 'worried' : finalMood(style, true)) : outcome === 'capped' ? 'worried' : finalMood(style, false);
   return (
     <View style={[styles.scene, { width }]}>
-      <View style={styles.lastWords}>
+      <View style={[styles.lastWords, { marginBottom: Math.max(4, 12 - air) }]}>
         {standing ? null : (
           <Bubble tail="bottom" offset={0.72}>
             {line}
@@ -146,7 +157,7 @@ const useStyles = makeStyles(() => ({
   taunt: { marginBottom: spacing.sm, maxWidth: '100%' },
   corners: { flexDirection: 'row', marginTop: 4 },
   corner: { flex: 1, fontFamily: fonts.display, fontSize: 20, lineHeight: 26, letterSpacing: -0.2, color: colors.text, textAlign: 'center' },
-  lastWords: { minHeight: 48, justifyContent: 'flex-end', marginBottom: 4 },
+  lastWords: { minHeight: 48, justifyContent: 'flex-end' },
   // Kept free from the start, so the score below does not jump when the stamp lands.
   verdict: { height: 46, marginTop: -24, alignItems: 'center' },
 }));

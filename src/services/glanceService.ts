@@ -1,5 +1,6 @@
 import { desc, eq } from 'drizzle-orm';
 import { localDateKey, planDay } from '../content/daily';
+import { dareFor } from '../content/dares';
 import { monsterCard } from '../content/monsters';
 import { WORKOUT_SEEDS } from '../content/seed';
 import { getDb } from '../db/client';
@@ -49,7 +50,7 @@ async function whoIsWaiting() {
   return (at: Date): Waiting | null => {
     const plan = localDateKey(at) === today.date ? today : planDay(at, prefs);
     const seed = WORKOUT_SEEDS.find((w) => w.id === plan.workoutId);
-    return seed ? { theme: plan.theme.title, name: seed.name, taunt: monsterCard(seed.id).taunt } : null;
+    return seed ? { theme: plan.theme.title, name: seed.name, taunt: monsterCard(seed.id).taunt, dare: dareFor(plan.date, seed).text } : null;
   };
 }
 

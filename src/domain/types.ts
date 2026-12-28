@@ -40,6 +40,8 @@ export interface WorkoutStructure {
    * movement (default 8). Death by: the most windows it can last (default 20).
    */
   intervalRounds?: number;
+  /** A boss fight: the rounds are its phases. A smaller size has smaller sets, never fewer phases. */
+  phases?: true;
 }
 
 export interface SessionExerciseState {

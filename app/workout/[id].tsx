@@ -4,28 +4,35 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { arenaTint, Bubble, FocusLines } from '../../src/components/Arena';
 import { Button } from '../../src/components/Button';
-import { TrendChart } from '../../src/components/charts';
+import { BodyMap, TrendChart } from '../../src/components/charts';
 import { confirmAction, showToast } from '../../src/components/Dialogs';
 import { ExerciseAnimation } from '../../src/components/ExerciseAnimation';
 import { Icon } from '../../src/components/Icon';
+import { MEDAL_NAME, MedalMark } from '../../src/components/Medal';
 import { headroom, Monster, MonsterTile } from '../../src/components/Monster';
+import { DareLine, medalGoal, MedalRow } from '../../src/components/Rewards';
 import { StructurePreview } from '../../src/components/StructurePreview';
-import { Card, Chip, EmptyState, Pill, Screen, ScreenHeader, SectionTitle, Segmented, Stat } from '../../src/components/ui';
+import { Card, Chip, EmptyState, Pill, ProgressBar, Screen, ScreenHeader, SectionTitle, Segmented, Stat } from '../../src/components/ui';
 import { helpersFor } from '../../src/content/daily';
 import { banter, monsterCard } from '../../src/content/monsters';
 import { insideOf } from '../../src/content/moves';
 import { WORKOUT_SEEDS } from '../../src/content/seed';
-import { EQUIPMENT_LABELS, type EquipmentId } from '../../src/content/types';
+import { storyOf } from '../../src/content/stories';
+import { EQUIPMENT_LABELS, MUSCLE_LABELS, type EquipmentId, type MuscleId } from '../../src/content/types';
 import { getExercisesByIds, getWorkoutById, loadWorkoutPlan, parseJsonArray } from '../../src/db/repository';
 import type { ExerciseRow, PersonalBestRow, ResultRow, WorkoutRow } from '../../src/db/schema';
 import { battleStyle } from '../../src/domain/battle';
+import { hasMedals, medalTargets, nextMedal } from '../../src/domain/medals';
+import { muscleLoad, workOf } from '../../src/domain/stats';
 import { categoryForSwaps, easierChain, presetSwaps, SCALING_LABELS } from '../../src/domain/scaling';
 import type { PartialKey, ScalingCategory, WorkoutStructure } from '../../src/domain/types';
 import { formatDuration, formatScore, minutesLabel, titleCase } from '../../src/domain/utils';
 import { minutesRange, structureLabel } from '../../src/engine/workoutEngine';
 import { useLayout } from '../../src/hooks/useLayout';
+import { haptic, playSound } from '../../src/services/cues';
 import { archiveCustomWorkout } from '../../src/services/customWorkoutService';
 import { difficultyLabel } from '../../src/services/recommendationService';
+import { confirmDare, dareToday, getMedalCase, type DareToday, type MedalCase } from '../../src/services/rewardService';
 import { getBeaten, getLastSize, getPb, listResults } from '../../src/services/sessionService';
 import { getWorkoutTrend, type TrendPoint } from '../../src/services/statsService';
 import { beginWorkout, resolveDanglingSession } from '../../src/services/startWorkout';
@@ -60,6 +67,16 @@ export default function WorkoutDetailScreen() {
   const [trend, setTrend] = useState<TrendPoint[]>([]);
   const [wins, setWins] = useState(0);
   const [warmup, setWarmup] = useState<WorkoutRow | null>(null);
+  const [medals, setMedals] = useState<MedalCase | null>(null);
+  const [dare, setDare] = useState<DareToday | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  /** Nobody can look at a monster for long without poking it. */
+  const [pokes, setPokes] = useState(0);
+  const onPoke = () => {
+    setPokes((n) => n + 1);
+    haptic('light');
+    playSound('pop');
+  };
   const [picked, setPicked] = useState<Rival | null>(null);
   const [starting, setStarting] = useState(false);
 
@@ -96,6 +113,8 @@ export default function WorkoutDetailScreen() {
     setExercises(map);
     setTrend(await getWorkoutTrend(p.workout.id, p.version.id));
     setWins((await getBeaten()).get(p.workout.id)?.wins ?? 0);
+    setMedals(await getMedalCase(p.workout.id).catch(() => null));
+    setDare(await dareToday({ id: p.workout.id, kind: p.workout.kind, structure: p.sizes.full ?? p.fullStructure }).catch(() => null));
   }, [params.id, chosenSize]);
 
   const loadScores = useCallback(async () => {
@@ -119,6 +138,13 @@ export default function WorkoutDetailScreen() {
     if (helper) getWorkoutById(helper.warmupId).then(setWarmup);
   }, [params.id]);
 
+  const targets = useMemo(() => (plan && hasMedals(plan.workout.kind) ? medalTargets(plan.structure, activeSwaps) : null), [plan, activeSwaps]);
+  const effort = useMemo(() => {
+    if (!plan) return {};
+    const muscles = new Map([...exercises.values()].map((e) => [e.id, { primary: parseJsonArray(e.primaryMusclesJson), secondary: parseJsonArray(e.secondaryMusclesJson) }]));
+    return muscleLoad(workOf(plan.structure, activeSwaps), muscles);
+  }, [plan, activeSwaps, exercises]);
+
   const sizes = useMemo(() => (plan ? VARIANTS.flatMap((key) => (plan.sizes[key] ? [{ key, minutes: minutesRange(plan.sizes[key]) }] : [])) : []), [plan]);
 
   if (missing) {
@@ -135,6 +161,7 @@ export default function WorkoutDetailScreen() {
   const color = w.identityColor;
   const tint = readable(color);
   const card = monsterCard(w.id);
+  const story = storyOf(w.id);
   const style = battleStyle(w.kind);
   const fight = style === 'fight';
   const structure: WorkoutStructure = plan.structure;
@@ -145,12 +172,16 @@ export default function WorkoutDetailScreen() {
   const equipment = parseJsonArray(w.equipmentJson).filter((e) => e !== 'bodyweight') as EquipmentId[];
   const program = params.program ? { programEnrollmentId: params.program, programSessionKey: params.key ?? null } : {};
 
+  const won = medals?.sizes[partialKey] ?? null;
+  /** The medal whose pace runs along when no past attempt does. */
+  const goal = nextMedal(won) ?? 'gold';
+
   // Profile › "Rematch button races" decides who runs along by default.
   const rivals: { key: Rival; label: string; sessionId: string | null }[] = fight
     ? [
         ...(pb ? [{ key: 'best' as const, label: `Best ${formatScore(pb)}`, sessionId: pb.sessionId }] : []),
         ...(last && last.sessionId !== pb?.sessionId ? [{ key: 'last' as const, label: `Last ${formatScore(last)}`, sessionId: last.sessionId }] : []),
-        ...(pb || last ? [{ key: 'none' as const, label: 'Nobody', sessionId: null }] : []),
+        ...(pb || last ? [{ key: 'none' as const, label: targets ? `${MEDAL_NAME[goal]} pace` : 'Nobody', sessionId: null }] : []),
       ]
     : [];
   const wanted: Rival[] = picked ? [picked] : defaultOpponent === 'last' ? ['last', 'best'] : ['best', 'last'];
@@ -204,22 +235,25 @@ export default function WorkoutDetailScreen() {
   const headerBlock = (
     <View style={[styles.arena, { backgroundColor: arenaTint(color, 0.13), borderColor: withAlpha(tint, 0.28) }]}>
       <FocusLines color={tint} y={40} inner={26} opacity={colors.scheme === 'light' ? 0.2 : 0.13} />
-      <Bubble>{wins > 0 && fight ? banter('rematch', wins) : card.taunt}</Bubble>
-      <Monster
-        workoutId={w.id}
-        color={color}
-        size={MONSTER}
-        mood={style === 'wake' ? 'sleep' : 'idle'}
-        alive
-        style={{ marginTop: 14 - MONSTER * headroom(w.id, color) }}
-        accessibilityLabel={`${w.name}: ${card.species}`}
-      />
+      <Bubble>{pokes > 0 ? banter('poke', w.name.length + pokes) : wins > 0 && fight ? banter('rematch', wins) : card.taunt}</Bubble>
+      <Pressable onPress={onPoke} accessibilityRole="button" accessibilityLabel={`${w.name}: ${card.species}. Poke it.`}>
+        <Monster
+          workoutId={w.id}
+          color={color}
+          size={MONSTER}
+          mood={style === 'wake' && pokes === 0 ? 'sleep' : 'idle'}
+          alive
+          hit={pokes}
+          style={{ marginTop: 14 - MONSTER * headroom(w.id, color) }}
+          accessibilityLabel={`${w.name}: ${card.species}`}
+        />
+      </Pressable>
       <Text style={styles.name} accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit>
         {w.name}
       </Text>
       <Text style={styles.species}>{card.species}</Text>
       <View style={styles.pills}>
-        <Pill label={structureLabel(plan.structure)} color={tint} />
+        <Pill label={story?.kind === 'mission' ? 'Mission' : structureLabel(plan.structure)} color={tint} />
         <Pill label={difficultyLabel(w.difficulty)} />
         <Pill label={w.kind === 'warmup' ? 'Warm-up' : w.kind === 'cooldown' ? 'Cool-down' : w.kind === 'flow' ? 'Slow flow' : titleCase(w.focus)} />
         {(equipment.length ? equipment : []).map((e) => (
@@ -232,9 +266,50 @@ export default function WorkoutDetailScreen() {
     </View>
   );
 
+  const swear = async () => {
+    if (confirming || !dare?.sessionId) return;
+    setConfirming(true);
+    try {
+      await confirmDare(dare.sessionId);
+      await load();
+    } catch {
+      showToast('That did not stick. Try again.', { tone: 'error' });
+    } finally {
+      setConfirming(false);
+    }
+  };
+
+  const medalBlock = targets && (
+    <Card style={styles.medalCard}>
+      <MedalRow targets={targets} won={won} size={38} />
+      <Text style={styles.medalNote}>
+        {won === 'gold' ? 'Gold in this size. Only you can beat you now.' : `${MEDAL_NAME[goal]} ${won ? 'is next' : 'comes first'}: ${targets.type === 'time' ? `finish within ${medalGoal(targets, goal)}` : `reach ${medalGoal(targets, goal)}`}.`}
+      </Text>
+    </Card>
+  );
+
+  const muscles = Object.entries(effort).sort((a, b) => b[1] - a[1]).slice(0, 4);
+  const muscleBlock = muscles.length > 0 && (
+    <View>
+      <SectionTitle style={styles.sectionHead}>Where you will feel it</SectionTitle>
+      <Card style={styles.muscles}>
+        <BodyMap load={effort} height={150} labels={false} color={tint} />
+        <View style={styles.muscleList}>
+          {muscles.map(([m, share]) => (
+            <View key={m} style={styles.muscle}>
+              <Text style={styles.muscleName}>{MUSCLE_LABELS[m as MuscleId] ?? m.replace(/_/g, ' ')}</Text>
+              <ProgressBar progress={share} color={tint} />
+            </View>
+          ))}
+        </View>
+      </Card>
+    </View>
+  );
+
   const about = (
     <View style={styles.about}>
-      {w.description ? <Text style={styles.description}>{w.description}</Text> : null}
+      {dare ? <DareLine today={dare} busy={confirming} onConfirm={() => void swear()} style={styles.dare} /> : null}
+      {story || w.description ? <Text style={styles.description}>{story?.brief ?? w.description}</Text> : null}
       <Card accent={tint} style={styles.tip}>
         <View style={[styles.tipIcon, { backgroundColor: withAlpha(tint, 0.16) }]}>
           <Icon name="target" size={18} color={tint} strokeWidth={2.2} />
@@ -257,11 +332,12 @@ export default function WorkoutDetailScreen() {
             onPress={() => setPartialKey(key)}
             accessibilityRole="radio"
             accessibilityState={{ checked: on }}
-            accessibilityLabel={`${VARIANT_LABEL[key]} size, ${minutesLabel(minutes.min, minutes.max)}`}
+            accessibilityLabel={`${VARIANT_LABEL[key]} size, ${minutesLabel(minutes.min, minutes.max)}${medals?.sizes[key] ? `, ${medals.sizes[key]} medal` : ''}`}
             style={(st) => [styles.size, on && { backgroundColor: withAlpha(tint, 0.16), borderColor: tint }, st.pressed && styles.pressed]}
           >
             <Text style={[styles.sizeLabel, on && { color: colors.text }]}>{VARIANT_LABEL[key]}</Text>
             <Text style={styles.sizeMinutes}>{minutesLabel(minutes.min, minutes.max)}</Text>
+            {medals?.sizes[key] ? <MedalMark medal={medals.sizes[key]!} size={20} style={styles.sizeMedal} /> : null}
           </Pressable>
         );
       })}
@@ -281,8 +357,8 @@ export default function WorkoutDetailScreen() {
 
   const workoutBlock = (
     <View>
-      <SectionTitle style={styles.sectionHead} right={scaling === 'rx' ? undefined : <Pill label={SCALING_LABELS[scaling]} color={colors.behind} />}>{fight ? 'The fight' : 'The plan'}</SectionTitle>
-      <StructurePreview structure={structure} exercises={exercises} swaps={swaps} onExercisePress={(id) => router.push(`/exercise/${id}`)} />
+      <SectionTitle style={styles.sectionHead} right={scaling === 'rx' ? undefined : <Pill label={SCALING_LABELS[scaling]} color={colors.behind} />}>{story ? (story.kind === 'boss' ? 'The boss' : 'The mission') : fight ? 'The fight' : 'The plan'}</SectionTitle>
+      <StructurePreview structure={structure} exercises={exercises} swaps={swaps} onExercisePress={(id) => router.push(`/exercise/${id}`)} phases={story?.phases?.map((p) => p.title)} />
       {notes.length > 0 ? (
         <View style={styles.notes} accessibilityLabel="Coaching notes">
           {notes.map((n) => (
@@ -378,7 +454,7 @@ export default function WorkoutDetailScreen() {
         </View>
       ) : null}
       <Button title={!fight ? `Start ${w.name}` : race ? `Rematch: beat ${formatScore(race)}` : `Fight ${w.name}`} icon={race ? 'bolt' : 'play'} size="lg" loading={starting} onPress={() => void start()} />
-      {results.length === 0 && fight ? <Text style={styles.hint}>Your first time becomes the one to beat.</Text> : null}
+      {results.length === 0 && fight ? <Text style={styles.hint}>{targets ? `First time: you race the ${goal} pace.` : 'Your first time becomes the one to beat.'}</Text> : null}
     </View>
   );
 
@@ -413,7 +489,9 @@ export default function WorkoutDetailScreen() {
           <View style={styles.side}>
             {sizeBlock}
             {actions}
+            {medalBlock}
             {about}
+            {muscleBlock}
             {stats}
             {easierBlock}
             {warmupRow}
@@ -423,8 +501,10 @@ export default function WorkoutDetailScreen() {
         <View style={styles.main}>
           {headerBlock}
           {sizeBlock}
+          {medalBlock}
           {about}
           {workoutBlock}
+          {muscleBlock}
           {warmupRow}
           {stats}
           {easierBlock}
@@ -445,6 +525,14 @@ const useStyles = makeStyles(() => ({
   species: { ...typography.callout, color: colors.textSecondary, textAlign: 'center', marginTop: 2 },
   pills: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 6, marginTop: spacing.sm + 4 },
   about: { gap: spacing.md },
+  dare: { backgroundColor: colors.surface },
+  medalCard: { alignItems: 'center', gap: spacing.sm },
+  medalNote: { ...typography.caption, color: colors.textSecondary, textAlign: 'center' },
+  muscles: { flexDirection: 'row', alignItems: 'center', gap: spacing.md + 4 },
+  muscleList: { flex: 1, gap: spacing.sm + 4 },
+  muscle: { gap: 5 },
+  muscleName: { ...typography.callout, color: colors.text },
+  sizeMedal: { position: 'absolute', top: -5, right: -3 },
   description: { ...typography.body, color: colors.textSecondary, maxWidth: 620 },
   tip: { flexDirection: 'row', gap: spacing.sm + 4, alignItems: 'flex-start' },
   tipIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },

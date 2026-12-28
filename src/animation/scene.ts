@@ -2,7 +2,9 @@ import { capeBody, createCape, drawCape, stepCape, type CapeState } from './cape
 import { buildFigure, inkWidth, type FigureOptions, type Shape, type Tone } from './figure';
 import { dust, impact, sweat, trail } from './fx';
 import { buildGear } from './gear';
-import { ellipse, type Pt } from './geometry';
+import { HAT_RISE } from './hats';
+import type { HatId } from '../content/hats';
+import { dirOf, ellipse, move, type Pt } from './geometry';
 import type { Mood } from './head';
 import { GROUND_Y, SEGMENT, centreOffset, samplePose, solvePose, type JointName, type Joints, type Motion } from './skeleton';
 
@@ -13,6 +15,7 @@ export interface SceneOptions {
   cape?: CapeState;
   /** Thumbnail detail. */
   small?: boolean;
+  hat?: HatId | null;
 }
 
 function jointsAt(motion: Motion, t: number, dx: number): Joints {
@@ -75,9 +78,11 @@ export function sceneAt(motion: Motion, t: number, o: SceneOptions = {}): Shape[
     hands: { L: motion.hands?.L ?? fist, R: motion.hands?.R ?? fist },
     support,
     small,
+    hat: o.hat,
+    t,
   });
   const cape = o.cape ?? settledCape(motion, t, dx);
-  const gear = buildGear({ motion, t, dx, grips: fig.grips, head: j.head, feet: Math.max(j.toeL.y, j.toeR.y) + 2, hipX: j.hip.x, box: frameBox(motion), ink, small });
+  const gear = buildGear({ motion, t, dx, grips: fig.grips, head: j.head, feet: Math.max(j.toeL.y, j.toeR.y) + 2, hipX: j.hip.x, box: frameBox(motion, o.hat), ink, small });
 
   const out: Shape[] = [];
   if (fig.shadow.opacity > 0.02) out.push({ d: ellipse({ x: fig.shadow.cx, y: GROUND_Y + 0.4 }, fig.shadow.rx, 2.1), fill: 'shadow', opacity: fig.shadow.opacity });
@@ -99,12 +104,24 @@ function joined(shapes: Shape[]): Shape[] {
   return out;
 }
 
+/** Kept per motion for the hat being worn; a new hat replaces what was drawn for the old one. */
+interface Worn<T> {
+  hat: HatId | null;
+  value: T;
+}
+function kept<T>(cache: WeakMap<Motion, Worn<T>>, motion: Motion, hat: HatId | null, make: () => T): T {
+  const found = cache.get(motion);
+  if (found?.hat === hat) return found.value;
+  const value = make();
+  cache.set(motion, { hat, value });
+  return value;
+}
+
 /** The representative still of a motion, kept because lists show the same ones again and again. */
-const stills = new WeakMap<Motion, { full?: Shape[]; small?: Shape[] }>();
-export function stillOf(motion: Motion, small: boolean): Shape[] {
-  const kept = stills.get(motion) ?? {};
-  stills.set(motion, kept);
-  return (kept[small ? 'small' : 'full'] ??= sceneAt(motion, motion.thumbT ?? 0.5, { small }));
+const stills = new WeakMap<Motion, Worn<{ full?: Shape[]; small?: Shape[] }>>();
+export function stillOf(motion: Motion, small: boolean, hat: HatId | null = null): Shape[] {
+  const both = kept(stills, motion, hat, () => ({}) as { full?: Shape[]; small?: Shape[] });
+  return (both[small ? 'small' : 'full'] ??= sceneAt(motion, motion.thumbT ?? 0.5, { small, hat }));
 }
 
 /**
@@ -122,7 +139,7 @@ export class Reel {
   private played = 0;
 
   /** `dx` moves the figure sideways; by default it is centred in its frame. */
-  constructor(private readonly motion: Motion, count: number, private readonly small: boolean, dx = centreOffset(motion)) {
+  constructor(private readonly motion: Motion, count: number, private readonly small: boolean, dx = centreOffset(motion), private readonly hat: HatId | null = null) {
     this.count = Math.max(2, Math.round(count));
     this.dx = dx;
     this.dt = motion.durationMs / 1000 / this.count;
@@ -133,7 +150,7 @@ export class Reel {
     const kept = this.drawings.get(i);
     if (kept) return kept;
     this.drape(i);
-    const shapes = sceneAt(this.motion, i / this.count, { offset: this.dx, cape: this.cloth!, small: this.small });
+    const shapes = sceneAt(this.motion, i / this.count, { offset: this.dx, cape: this.cloth!, small: this.small, hat: this.hat });
     // The first lap starts from resting cloth; from then on each lap repeats the last.
     if (this.played >= this.count) this.drawings.set(i, shapes);
     return shapes;
@@ -193,15 +210,26 @@ export interface Box {
   size: number;
 }
 
-const boxes = new WeakMap<Motion, Box>();
-/** Square of the view box that shows the whole motion as large as it goes, floor included. */
-export function frameBox(motion: Motion): Box {
-  const box = boxes.get(motion) ?? motion.crop ?? fit(motion, centreOffset(motion));
-  boxes.set(motion, box);
-  return box;
+const boxes = new WeakMap<Motion, Worn<Box>>();
+/** Square of the view box that shows the whole motion as large as it goes, floor and hat included. */
+export const frameBox = (motion: Motion, hat: HatId | null = null): Box => kept(boxes, motion, hat, () => (motion.crop ? closeUp(motion, motion.crop, hat) : fit(motion, centreOffset(motion), hat)));
+
+/** How far the top of a hat is from the centre of the skull. */
+const hatReach = (hat: HatId | null) => SEGMENT.headR + (hat ? HAT_RISE[hat] : 0);
+const crownAt = (motion: Motion, t: number, head: Pt, hat: HatId | null): Pt => {
+  const pose = samplePose(motion, t);
+  return move(head, dirOf(pose.head ?? pose.torso), hatReach(hat));
+};
+
+/** A close-up steps back just far enough for the hat. */
+function closeUp(motion: Motion, crop: Box, hat: HatId | null): Box {
+  if (!hat || !HAT_RISE[hat]) return crop;
+  const tops = Array.from({ length: 16 }, (_, i) => crownAt(motion, i / 16, jointsAt(motion, i / 16, centreOffset(motion)).head, hat).y - 1.5);
+  const more = Math.max(0, crop.y - Math.min(...tops));
+  return { x: crop.x - more / 2, y: crop.y - more, size: crop.size + more };
 }
 
-function fit(motion: Motion, dx: number): Box {
+function fit(motion: Motion, dx: number, hat: HatId | null): Box {
   let left = Infinity;
   let right = -Infinity;
   let top = Infinity;
@@ -221,6 +249,10 @@ function fit(motion: Motion, dx: number): Box {
     if (motion.view === 'side') grow(j.hip.x - 9 * Math.max(0, Math.cos((torso * Math.PI) / 180) * -1), j.hip.y, 4);
     for (const a of [j.toeL, j.toeR, j.ankleL, j.ankleR]) grow(a.x, a.y, 3.5);
     grow(j.head.x, j.head.y, SEGMENT.headR + 1.5);
+    if (hat && HAT_RISE[hat]) {
+      const crown = crownAt(motion, i / 16, j.head, hat);
+      grow(crown.x, crown.y, 1.5);
+    }
     grow(j.hip.x, j.hip.y, 6);
   }
   for (const p of motion.props ?? []) {

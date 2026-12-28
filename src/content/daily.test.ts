@@ -45,19 +45,19 @@ test('there is something to do every single day for two years, whoever you are',
   }
 });
 
-test('a week never repeats a monster, and each one is back for a rematch within six weeks', () => {
+test('a week never repeats a monster, and each one is back for a rematch within seven weeks', () => {
   const plans = Array.from({ length: 200 }, (_, i) => planDay(plus(day(2027, 1, 4), i), ME));
   const picks = plans.map((p) => p.workoutId);
   picks.forEach((id, i) => assert.ok(!picks.slice(i + 1, i + 7).includes(id), `${id} twice in a week`));
   for (let i = 0; i < 150; i++) {
     // A holiday takes somebody's turn, who then waits for the next round.
-    const turns = [0, 7, 14, 21, 28, 35, 42].map((d) => i + d);
+    const turns = [0, 7, 14, 21, 28, 35, 42, 49].map((d) => i + d);
     if (turns.some((t) => plans[t].theme.key === 'holiday')) continue;
     const back = plans.findIndex((p, j) => j > i && p.theme.key !== 'holiday' && p.workoutId === picks[i]) - i;
-    assert.ok(back >= 28 && back <= 42, `${picks[i]} is back after ${back} days`);
+    assert.ok(back >= 28 && back <= 49, `${picks[i]} is back after ${back} days`);
   }
   // Someone with a band meets a good number of them, not the same five forever.
-  assert.ok(new Set(picks).size >= 25);
+  assert.ok(new Set(picks).size >= 40);
 });
 
 test('the day belongs to the local calendar, from midnight to midnight', () => {

@@ -37,7 +37,12 @@ export type IconName =
   | 'keyboard'
   | 'heart'
   | 'palette'
-  | 'sync';
+  | 'sync'
+  | 'undo'
+  | 'dare'
+  | 'hat'
+  | 'share'
+  | 'tap';
 
 interface IconProps {
   name: IconName;
@@ -196,6 +201,16 @@ function renderIcon(name: IconName, p: StrokeProps, color: string) {
       );
     case 'sync':
       return <Path d="M20 11a8 8 0 0 0-14.3-4.6M4 5v3.5h3.5M4 13a8 8 0 0 0 14.3 4.6M20 19v-3.5h-3.5" {...p} />;
+    case 'undo':
+      return <Path d="M8.5 5 4 9.5 8.5 14M4 9.5h9.5a5.5 5.5 0 0 1 0 11H8" {...p} />;
+    case 'dare':
+      return <Path d="M12 21a6.5 6.5 0 0 0 6.5-6.5c0-3.4-2-5.3-3.6-7.2C13.7 5.9 13 4.6 13 3c-3 1.4-4.4 4-4.1 7-.9-.5-1.5-1.3-1.7-2.4C6 9.3 5.5 11.5 5.5 14.5A6.5 6.5 0 0 0 12 21zM12 21a2.9 2.9 0 0 1-2.9-3c0-1.8 1.3-2.7 2.9-4.5 1.6 1.8 2.9 2.7 2.9 4.5a2.9 2.9 0 0 1-2.9 3z" {...p} />;
+    case 'hat':
+      return <Path d="M3 18.5h18M6.5 18.5 7.5 6.5c3-1.3 6-1.3 9 0l1 12M7 13.5c3.3 1 6.7 1 10 0" {...p} />;
+    case 'share':
+      return <Path d="M12 15V3.5M8 7.2l4-3.7 4 3.7M6 11H5v9.5h14V11h-1" {...p} />;
+    case 'tap':
+      return <Path d="M9.5 12.5V6.2a1.7 1.7 0 0 1 3.4 0V11l4 .8c1.2.3 2 1.3 1.9 2.5l-.4 3.2c-.2 1.9-1.8 3.2-3.7 3.2H12c-1.3 0-2.4-.6-3.1-1.6L5.4 14.2c-.9-1.5 1-3 2.3-1.9zM5.8 7.5a5.5 5.5 0 0 1 10.8-.3" {...p} />;
     case 'keyboard':
       return (
         <>

@@ -194,3 +194,44 @@ export const MonsterTile = memo(function MonsterTile({ workoutId, color, size = 
     </View>
   );
 });
+
+/** The paper left around a cut-out monster, and the room that takes. */
+const PAPER = 11;
+const CUT_OUT = '-10 -11 120 122';
+
+/**
+ * A monster on a sticker: cut out with a white edge. Until it is earned the page only shows where
+ * it goes.
+ */
+export const MonsterSticker = memo(function MonsterSticker({ workoutId, color, size = 84, mood = 'idle', earned = true, style }: { workoutId: string; color: string; size?: number; mood?: Mood; earned?: boolean; style?: StyleProp<ViewStyle> }) {
+  const version = useThemeStore((s) => s.version);
+  const light = colors.scheme === 'light';
+  const tones = useMemo(() => monsterTones(monsterOf(workoutId, color).colors, { surface: '#FFFFFF', light: true }), [workoutId, color, version]);
+  const small = size < SMALL;
+  const outline = shapesOf(workoutId, color, mood, small, false, 0, true);
+  const edge = (paint: string, extra: number, lower = 0) =>
+    outline.map((s, i) => <Path key={`${paint}${extra}${lower}${i}`} d={s.d} transform={lower ? `translate(0 ${lower})` : undefined} fill={s.fill ? paint : 'none'} stroke={paint} strokeWidth={(s.stroke ? (s.width ?? 1) : 0) + extra} strokeLinecap="round" strokeLinejoin="round" />);
+  return (
+    <View style={[{ width: size, height: size }, style]} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+      <Svg width={size} height={size} viewBox={CUT_OUT}>
+        {earned ? (
+          <>
+            {edge(light ? '#B9BBC6' : '#000000', PAPER + 1, 2.5)}
+            {edge('#FFFFFF', PAPER)}
+            {shapesOf(workoutId, color, mood, small, false, 0, false).map((s, i) =>
+              // On paper there is no floor to throw a shadow on.
+              s.fill === 'shadow' ? null : (
+                <Path key={i} d={s.d} fill={s.fill ? tones[s.fill] : 'none'} stroke={s.stroke ? tones[s.stroke] : 'none'} strokeWidth={s.stroke ? (s.width ?? 1) : 0} strokeLinecap="round" strokeLinejoin="round" opacity={s.opacity ?? 1} />
+              ),
+            )}
+          </>
+        ) : (
+          <>
+            {edge(colors.borderStrong, PAPER)}
+            {edge(colors.surface, PAPER - 5)}
+          </>
+        )}
+      </Svg>
+    </View>
+  );
+});

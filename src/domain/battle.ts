@@ -22,7 +22,8 @@ export function battleStyle(kind: string | null | undefined): BattleStyle {
 }
 
 const HOLD_SEC_PER_POINT = 3;
-const cost = (e: SessionExerciseState) => (e.durationSec ? Math.max(1, Math.round(e.durationSec / HOLD_SEC_PER_POINT)) : e.targetReps);
+/** What a whole set takes off, however much of it was counted along the way. */
+export const cost = (e: SessionExerciseState) => (e.durationSec ? Math.max(1, Math.round(e.durationSec / HOLD_SEC_PER_POINT)) : e.targetReps);
 const costOf = (rounds: SessionRoundState[]) => rounds.reduce((sum, r) => sum + r.exercises.reduce((s, e) => s + cost(e), 0), 0);
 
 /** A Death by has no last round, so its monster gets the health of the minutes an ordinary try lasts, plus one. */

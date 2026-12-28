@@ -11,7 +11,7 @@ const LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 const NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 /** The week as a row of monsters: the beaten, today's, and the silhouettes still to come. */
-export function WeekStrip({ days, workouts, onOpen }: { days: WeekDay[]; workouts: ReadonlyMap<string, WorkoutRow>; onOpen: (workoutId: string) => void }) {
+export function WeekStrip({ days, workouts, dared, onOpen }: { days: WeekDay[]; workouts: ReadonlyMap<string, WorkoutRow>; /** Dates whose dare was done: their tick is a flame. */ dared: ReadonlySet<string>; onOpen: (workoutId: string) => void }) {
   const styles = useStyles();
   return (
     <View style={styles.row}>
@@ -27,7 +27,7 @@ export function WeekStrip({ days, workouts, onOpen }: { days: WeekDay[]; workout
             key={d.key}
             onPress={() => onOpen(id)}
             accessibilityRole="button"
-            accessibilityLabel={`${NAMES[weekday]}: ${w.name}${d.state === 'done' ? ', beaten' : today ? ', today' : d.state === 'missed' ? ', rested' : ''}`}
+            accessibilityLabel={`${NAMES[weekday]}: ${w.name}${d.state === 'done' ? `, beaten${dared.has(d.key) ? ', dare done' : ''}` : today ? ', today' : d.state === 'missed' ? ', rested' : ''}`}
             style={(st) => [styles.day, st.pressed && styles.pressed]}
           >
             <Text style={[styles.letter, today && styles.letterToday]}>{LETTERS[weekday]}</Text>
@@ -42,7 +42,7 @@ export function WeekStrip({ days, workouts, onOpen }: { days: WeekDay[]; workout
               />
               {d.state === 'done' ? (
                 <View style={[styles.check, { backgroundColor: readable(w.identityColor) }]}>
-                  <Icon name="check" size={9} color={colors.background} strokeWidth={4} />
+                  {dared.has(d.key) ? <Icon name="dare" size={11} color={colors.background} strokeWidth={3} /> : <Icon name="check" size={9} color={colors.background} strokeWidth={4} />}
                 </View>
               ) : null}
             </View>

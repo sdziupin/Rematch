@@ -16,6 +16,7 @@ import { initTheme } from '../src/services/themeService';
 import { refreshGlances } from '../src/services/glanceService';
 import { syncRecentSessionsToHealth } from '../src/services/healthService';
 import { configureNotifications, observeNotificationTaps } from '../src/services/notificationService';
+import { settleRewards } from '../src/services/rewardService';
 import { useSettings } from '../src/store/settingsStore';
 import { DialogHost } from '../src/components/Dialogs';
 import { Button } from '../src/components/Button';
@@ -175,6 +176,12 @@ function Glances() {
   }, []);
 
   useEffect(() => observeNotificationTaps((url) => router.navigate(url as Href)), [router]);
+
+  // Fights from before there were stickers are judged once, out of everybody's way.
+  useEffect(() => {
+    const t = setTimeout(() => void settleRewards().catch((error) => console.warn('[rematch] rewards not settled', error)), 1500);
+    return () => clearTimeout(t);
+  }, []);
 
   // Catch up on anything that didn't reach Apple Health / Health Connect (access was off,
   // the phone was offline from the store's point of view). Quiet, once per launch.

@@ -67,6 +67,7 @@ export function AppTabBar({ state, descriptors, navigation, sidebar }: BottomTab
           <Text style={styles.sideFooterTitle}>Shortcuts</Text>
           <Shortcut keys="Space" label="Next" />
           <Shortcut keys="↑ ↓" label="Count reps" />
+          <Shortcut keys="U" label="Undo" />
           <Shortcut keys="P" label="Pause" />
         </View>
       </View>

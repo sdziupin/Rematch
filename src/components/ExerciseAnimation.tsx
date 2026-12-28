@@ -4,9 +4,12 @@ import { useIsFocused } from 'expo-router';
 import Svg, { Ellipse, Path, Rect } from 'react-native-svg';
 import { costumeTones } from '../animation/costume';
 import { getMotion } from '../animation/motions';
+import { HAT_RISE } from '../animation/hats';
 import { HERO_ACTS, type HeroAct } from '../animation/motions/hero';
 import { Reel, frameBox, sceneAt, stageOf, stillOf, type Box } from '../animation/scene';
 import type { Motion } from '../animation/skeleton';
+import type { HatId } from '../content/hats';
+import { useSettings } from '../store/settingsStore';
 import { colors } from '../theme';
 import { useThemeStore } from '../theme/themeStore';
 import { useReducedMotionSetting } from './motion';
@@ -72,6 +75,8 @@ interface MotionFigureProps {
   background?: string | null;
   /** The soft shadow he stands on. */
   floor?: boolean;
+  /** What he has on. By default it is whatever the athlete picked. */
+  hat?: HatId | null;
   style?: StyleProp<ViewStyle>;
   accessibilityLabel?: string;
 }
@@ -83,12 +88,14 @@ interface MotionFigureProps {
  * pushed screen or another tab), when the app goes to the background, and whenever the
  * OS asks for reduced motion, showing the representative still frame instead.
  */
-export const MotionFigure = memo(function MotionFigure({ motion, size = 160, playing = true, speed = 1, once = false, box: shared, background = null, floor = true, style, accessibilityLabel }: MotionFigureProps) {
+export const MotionFigure = memo(function MotionFigure({ motion, size = 160, playing = true, speed = 1, once = false, box: shared, background = null, floor = true, hat: tryOn, style, accessibilityLabel }: MotionFigureProps) {
   const small = size < SMALL;
   const accent = useThemeStore((s) => s.accent);
   const version = useThemeStore((s) => s.version);
+  const worn = useSettings((s) => s.hat);
+  const hat = tryOn === undefined ? worn : tryOn;
   // `colors` is rewritten in place, so the theme version stands in for it.
-  const tones = useMemo(() => costumeTones(accent, colors), [accent, version]);
+  const tones = useMemo(() => costumeTones(accent, colors, hat), [accent, version, hat]);
   const reduceMotion = useReducedMotionSetting();
   const focused = useIsFocused();
   const appActive = useAppActive();
@@ -101,7 +108,7 @@ export const MotionFigure = memo(function MotionFigure({ motion, size = 160, pla
   const frameMs = tickMs * Math.max(1, Math.ceil(lapMs / tickMs / MAX_DRAWINGS));
   const count = Math.max(2, Math.round(lapMs / frameMs));
   const fixed = !!shared;
-  const reel = useMemo(() => (showStill ? null : new Reel(motion, count, small, fixed ? 0 : undefined)), [showStill, motion, count, small, fixed]);
+  const reel = useMemo(() => (showStill ? null : new Reel(motion, count, small, fixed ? 0 : undefined, hat)), [showStill, motion, count, small, fixed, hat]);
   const [t, setT] = useState(start);
   /** Phase carried across pauses and tempo changes, so the figure never jumps. */
   const phase = useRef(start);
@@ -147,16 +154,19 @@ export const MotionFigure = memo(function MotionFigure({ motion, size = 160, pla
     setT(start);
   }, [motion, start]);
 
-  const box = useMemo(() => shared ?? frameBox(motion), [motion, shared]);
+  const box = useMemo(() => shared ?? frameBox(motion, hat), [motion, shared, hat]);
+  // A shared frame keeps its size, so the scene around it does not move: a tall hat sticks out at the top.
+  const over = fixed && hat ? HAT_RISE[hat] : 0;
+  const lift = (size * over) / box.size;
   const stage = stageOf(box);
   const shapes = useMemo(
-    () => (reel ? reel.frame(Math.round(t * reel.count)) : fixed ? sceneAt(motion, still, { offset: 0, small }) : stillOf(motion, small)),
-    [reel, t, motion, fixed, still, small],
+    () => (reel ? reel.frame(Math.round(t * reel.count)) : fixed ? sceneAt(motion, still, { offset: 0, small, hat }) : stillOf(motion, small, hat)),
+    [reel, t, motion, fixed, still, small, hat],
   );
 
   return (
     <View style={[{ width: size, height: size }, style]} accessible accessibilityRole="image" accessibilityLabel={accessibilityLabel}>
-      <Svg width={size} height={size} viewBox={`${box.x} ${box.y} ${box.size} ${box.size}`}>
+      <Svg width={size} height={size + lift} viewBox={`${box.x} ${box.y - over} ${box.size} ${box.size + over}`} style={lift ? { marginTop: -lift } : undefined}>
         {background ? <Rect x={box.x} y={box.y} width={box.size} height={box.size} rx={box.size * 0.14} fill={background} /> : null}
         {floor ? <Ellipse cx={stage.cx} cy={stage.cy} rx={stage.rx} ry={stage.ry} fill={tones.stage} /> : null}
         {shapes.map((s, i) => (
@@ -200,6 +210,6 @@ export const PUNCH = { x: (89 - HERO_BOX.x) / HERO_BOX.size, y: (38 - HERO_BOX.y
 const ACT_LABEL: Record<HeroAct, string> = { ready: 'The hero, fists up', idle: 'The hero, unimpressed', punch: 'The hero lands one punch', cheer: 'The hero with one fist up', winded: 'The hero catching his breath' };
 
 /** The hero in a fight scene. The punch plays once. */
-export function HeroFigure({ act, size = 160, playing, style }: { act: HeroAct; size?: number; playing?: boolean; style?: StyleProp<ViewStyle> }) {
-  return <MotionFigure key={act} motion={HERO_ACTS[act]} once={act === 'punch'} box={HERO_BOX} floor={false} size={size} playing={playing} style={style} accessibilityLabel={ACT_LABEL[act]} />;
+export function HeroFigure({ act, size = 160, playing, hat, style }: { act: HeroAct; size?: number; playing?: boolean; hat?: HatId | null; style?: StyleProp<ViewStyle> }) {
+  return <MotionFigure key={act} motion={HERO_ACTS[act]} once={act === 'punch'} box={HERO_BOX} floor={false} size={size} playing={playing} hat={hat} style={style} accessibilityLabel={ACT_LABEL[act]} />;
 }

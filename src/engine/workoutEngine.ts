@@ -85,12 +85,13 @@ export function formatLabel(format: WorkoutFormat): string {
   }
 }
 
-/** The label for a specific structure: an EMOM on two-minute windows is an E2MOM. */
+/** The label for a specific structure: an EMOM on two-minute windows is an E2MOM, a chipper with phases is a boss. */
 export function structureLabel(structure: WorkoutStructure): string {
   if (structure.format === 'emom') {
     const w = structure.intervalWorkSec ?? DEFAULT_EMOM_WINDOW_SEC;
     if (w !== 60 && w % 60 === 0) return `E${w / 60}MOM`;
   }
+  if (structure.phases) return 'Boss fight';
   return formatLabel(structure.format);
 }
 
@@ -405,6 +406,7 @@ export function roundNoun(structure: WorkoutStructure): string {
   if (isTimedIntervals(structure.format)) return 'Interval';
   if (isWindowed(structure.format)) return (structure.intervalWorkSec ?? DEFAULT_EMOM_WINDOW_SEC) === 60 ? 'Minute' : 'Set';
   if (structure.format === 'ladder') return 'Rung';
+  if (structure.phases) return 'Phase';
   return 'Round';
 }
 
@@ -744,7 +746,7 @@ export function describeStructure(structure: WorkoutStructure): string {
       return `${n} × ${structure.intervalWorkSec ?? 30}s work / ${structure.intervalRestSec ?? 0}s rest`;
     }
     case 'chipper':
-      return 'Work through the list once, for time';
+      return structure.phases ? `${structure.rounds.length} phases, for time` : 'Work through the list once, for time';
     case 'ladder':
       return `${structure.rounds.length} rungs, for time`;
     default: {
