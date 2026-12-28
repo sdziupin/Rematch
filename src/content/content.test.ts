@@ -273,9 +273,9 @@ test('legacy benchmark structures never change', () => {
   }
 });
 
-test('nothing that shipped by 1.3.0 is a different workout now', () => {
+test('nothing that shipped by 1.5.0 is a different workout now', () => {
   const shipped = Object.entries(shippedStructures as Record<string, string>);
-  assert.equal(shipped.length, 94);
+  assert.equal(shipped.length, 148);
   for (const [id, identity] of shipped) {
     const w = workouts.get(id);
     assert.ok(w, `${id} is missing`);
@@ -343,6 +343,9 @@ test('every program rematches a week-1 benchmark in its final week', () => {
     const first = new Set(p.sessions.filter((s) => s.week === 1).map(key));
     const last = p.sessions.filter((s) => s.week === p.weeks).map(key);
     assert.ok(last.some((k) => first.has(k)), `${p.id}: nothing from week 1 is re-tested in week ${p.weeks}`);
+    // The program page promises this one by name.
+    const finale = p.sessions[p.sessions.length - 1];
+    assert.ok(finale.week === p.weeks && p.sessions.some((s) => s.week === 1 && s.workoutId === finale.workoutId), `${p.id}: ${finale.workoutId} is a stranger in the last session`);
   }
 });
 

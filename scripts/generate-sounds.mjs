@@ -65,6 +65,8 @@ function punchy(samples, peak) {
   return samples.map((v) => (v / max) * peak);
 }
 
+const mixed = (a, b) => a.map((v, i) => Math.max(-0.95, Math.min(0.95, v * 0.8 + (b[i] ?? 0) * 0.8)));
+
 const silence = (sec) => new Float32Array(Math.ceil(sec * RATE));
 
 function wav(samples) {
@@ -95,6 +97,8 @@ const sounds = {
   finish: render([[660, 0, 0.14], [880, 0.12, 0.14], [1320, 0.24, 0.4, 0.7]], 0.7),
   /** One finished movement lands on the monster. */
   hit: punchy(slap(sweep(silence(0.2), [420, 120, 0, 0.16, 0.5]), [0, 0.05, 0.6, 0.45]), 0.62),
+  /** The same blow, but it rings. */
+  crit: mixed(punchy(slap(sweep(silence(0.55), [620, 90, 0, 0.2, 0.7]), [0, 0.07, 0.8, 0.35]), 0.66), render([[1568, 0.03, 0.4, 0.34], [2093, 0.09, 0.42, 0.3]], 0.55)),
   /** The last punch, a wobbly fall and a thud. */
   ko: punchy(
     slap(
@@ -103,6 +107,10 @@ const sounds = {
     ),
     0.72,
   ),
+  /** A coin of some value, set down on the podium. */
+  medal: render([[988, 0, 0.16, 0.5], [1319, 0.09, 0.6, 0.55], [1976, 0.12, 0.5, 0.22]], 0.75),
+  /** A sticker, pressed on with a thumb. */
+  pop: punchy(slap(sweep(silence(0.14), [300, 760, 0, 0.09, 0.6]), [0.055, 0.03, 0.4, 0.3]), 0.5),
   pb: render([[523, 0, 0.12], [659, 0.1, 0.12], [784, 0.2, 0.12], [1047, 0.3, 0.5, 0.7]], 0.85),
 };
 

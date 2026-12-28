@@ -1,3 +1,4 @@
+import { hatById, type HatId } from '../content/hats';
 import { getMetaValue, setMetaValue } from '../db/repository';
 import { DEFAULT_SETTINGS, useSettings, type Settings } from '../store/settingsStore';
 import { ACCENTS, APPEARANCES } from '../theme/colors';
@@ -5,7 +6,7 @@ import { ACCENTS, APPEARANCES } from '../theme/colors';
 /** Settings that belong to this device (app_meta), not to the profile or backups. */
 export type DeviceSettings = Pick<
   Settings,
-  'healthSync' | 'restAlerts' | 'reminders' | 'reminderHour' | 'appearance' | 'accent' | 'defaultOpponent' | 'liveDemos' | 'restStepSec' | 'neckFriendly'
+  'healthSync' | 'restAlerts' | 'reminders' | 'reminderHour' | 'appearance' | 'accent' | 'hat' | 'defaultOpponent' | 'liveDemos' | 'restStepSec' | 'neckFriendly'
 >;
 
 type Codec<T> = { key: string; decode: (raw: string | null) => T; encode: (value: T) => string };
@@ -38,6 +39,7 @@ const CODECS: { [K in keyof DeviceSettings]: Codec<DeviceSettings[K]> } = {
   reminderHour: int('device.reminder_hour', (h) => h >= 0 && h < 24, DEFAULT_SETTINGS.reminderHour),
   appearance: oneOf('device.appearance', APPEARANCES, DEFAULT_SETTINGS.appearance),
   accent: oneOf('device.accent', ACCENTS, DEFAULT_SETTINGS.accent),
+  hat: { key: 'device.hat', decode: (raw): HatId | null => hatById(raw)?.id ?? null, encode: (v) => v ?? '' },
   defaultOpponent: oneOf('device.default_opponent', ['best', 'last'] as const, DEFAULT_SETTINGS.defaultOpponent),
   liveDemos: bool('device.live_demos', DEFAULT_SETTINGS.liveDemos),
   restStepSec: int('device.rest_step_sec', (s) => s >= 5 && s <= 120, DEFAULT_SETTINGS.restStepSec),

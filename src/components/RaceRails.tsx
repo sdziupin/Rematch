@@ -4,7 +4,9 @@ import Animated, { Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withT
 import { HERO_ACTS } from '../animation/motions/hero';
 import { colors, typography, makeStyles } from '../theme';
 import { formatDelta, formatRepDelta } from '../domain/utils';
+import type { Medal } from '../domain/medals';
 import { MotionFigure } from './ExerciseAnimation';
+import { MedalMark } from './Medal';
 
 /** The hero's face, cut out of his drawing. */
 const FACE = { x: 41.4, y: 15, size: 14.8 };
@@ -15,7 +17,7 @@ const LEVEL = 0.05;
 const PEEK = 14;
 
 /** One lane, two runners: you, and past you as a pale copy, who peeks out from whichever side he is on. */
-export function RaceTrack({ you, opponent, behind: losing = false }: { you: number; opponent: number; /** Past you got to the last split first. */ behind?: boolean }) {
+export function RaceTrack({ you, opponent, behind: losing = false, medal = null }: { you: number; opponent: number; /** The rival got to the last split first. */ behind?: boolean; /** Racing the pace of a medal, not past you. */ medal?: Medal | null }) {
   const styles = useStyles();
   const at = useGlide(you);
   const ghostAt = useGlide(opponent);
@@ -29,11 +31,11 @@ export function RaceTrack({ you, opponent, behind: losing = false }: { you: numb
   const front = useAnimatedStyle(() => ({ left: `${at.value * 100}%` }));
   const behind = useAnimatedStyle(() => ({ left: `${ghostAt.value * 100}%`, transform: [{ translateX: peek.value }] }));
   return (
-    <View style={styles.lane} accessible accessibilityLabel={`You ${Math.round(clamp(you) * 100)} percent, past you ${Math.round(clamp(opponent) * 100)} percent`}>
+    <View style={styles.lane} accessible accessibilityLabel={`You ${Math.round(clamp(you) * 100)} percent, ${medal ? `${medal} pace` : 'past you'} ${Math.round(clamp(opponent) * 100)} percent`}>
       <View style={styles.track} />
       <Animated.View style={[styles.run, run]} />
       <Animated.View style={[styles.runner, styles.ghost, behind]}>
-        <Face opacity={0.5} />
+        {medal ? <MedalMark medal={medal} size={FACE_SIZE - 2} /> : <Face opacity={0.5} past />}
       </Animated.View>
       <Animated.View style={[styles.runner, styles.you, front]}>
         <Face />
@@ -54,9 +56,9 @@ function useGlide(progress: number) {
   return v;
 }
 
-/** Your face, or past you's when it is pale. */
-export const Face = memo(function Face({ opacity = 1, size = FACE_SIZE - 4 }: { opacity?: number; size?: number }) {
-  return <MotionFigure motion={HERO_ACTS.idle} box={FACE} floor={false} playing={false} size={size} background={null} style={{ opacity }} />;
+/** Your face, or past you's when it is pale. Past you had not earned any hats yet. */
+export const Face = memo(function Face({ opacity = 1, size = FACE_SIZE - 4, past = false }: { opacity?: number; size?: number; past?: boolean }) {
+  return <MotionFigure motion={HERO_ACTS.idle} box={FACE} hat={past ? null : undefined} floor={false} playing={false} size={size} background={null} style={{ opacity }} />;
 });
 
 export function CheckpointBreakdown({ items, unit = 'time' }: { items: { label: string; deltaMs: number; repDelta?: number }[]; unit?: 'time' | 'reps' }) {

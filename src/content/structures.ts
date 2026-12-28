@@ -24,6 +24,11 @@ export function chipper(steps: Step[]): WorkoutStructure {
   return { format: 'chipper', rounds: [{ roundNumber: 1, steps }] };
 }
 
+/** A boss: phases with a list each, fought once from the first to the last, for time. */
+export function boss(phases: Step[][], restBetweenRoundsSec: number): WorkoutStructure {
+  return { format: 'chipper', phases: true, restBetweenRoundsSec, rounds: phases.map((steps, i) => ({ roundNumber: i + 1, steps })) };
+}
+
 /** Rungs whose reps change with the rung number (1-based), for time. */
 export function ladder(rungs: number, stepsFor: (rung: number) => Step[]): WorkoutStructure {
   return { format: 'ladder', rounds: Array.from({ length: rungs }, (_, i) => ({ roundNumber: i + 1, steps: stepsFor(i + 1) })) };

@@ -145,6 +145,28 @@ export const MONSTER_CARDS: Record<string, MonsterCard> = {
   pumpkin: card('Pumpkin with candle breath', 'Trick or squat?', 'Tiptoeing wakes up your ankles for the squats. In the statue, look at something that is not moving.'),
   gingerbread: card('Overconfident gingerbread', 'Nobody has ever caught me. Ask the milk.', 'Same lap time on every lap. There are only six push-ups, so never split them.'),
   ninja: card("Ninja (you didn't see it)", "I'm behind you. Don't look. It's dramatic.", 'On your toes, knees soft, breath quiet. Save the noise for after the last round.'),
+  // The second generation of daily monsters
+  'lava-lamp': card('Lava lamp from 1974', 'Everything I do, I do slowly. And upside down.', 'Let every move finish before the next one starts. If a blob would lose patience, you are going at the right speed.'),
+  bonsai: card('Very patient tree', "I've been working on this leaf since March.", 'Pick one spot on the wall and look at it while you balance. Shoulders low, jaw loose, roots in the floor.'),
+  inbox: card('Inbox with 4,386 unread', 'You have one new me.', 'One message at a time. Use the wall sit to calm your breathing, and save your arms for "reply all".'),
+  piano: card('Grand piano, no elevator', 'Eighty-eight keys. All of them heavy.', 'One rep per key, 88 a round. Let the squats set the rhythm and keep the rows slow on the way back.'),
+  parcel: card('Parcel on the run', 'Sorry we missed you. We were not sorry.', 'Nobody wins a chase in the first minute. Quick feet, soft landings, and keep a big breath for the lift.'),
+  squirrel: card('Squirrel after eleven coffees', 'Did you hear that? What was that? NUTS.', 'Find a lap you can repeat and let the squirrel run ahead. It has no plan. You do.'),
+  traffic: card('Traffic light with power issues', 'Green! Just kidding.', 'Green is for speed, yellow is for depth, red is for breathing. Freeze properly on red and you get everything back.'),
+  umbrella: card('Umbrella with trust issues', 'I only open up to the right people.', 'Start every pull from the shoulder blades. If your hands do all the work, the band is winning.'),
+  meerkat: card('Meerkat on lookout', 'Somebody is coming! Oh. It is only you.', 'Grow taller at the top of every rep, as if somebody pulled a string. Then use the rest of the minute, all of it.'),
+  cobra: card('Cobra in a basket', 'Play something slow. I stand up for slow.', 'One rung at a time with a long spine. On the hinges the hips go back and the neck stays out of it.'),
+  raccoon: card('Raccoon with a floor plan', 'You never saw me. You never saw the cheese.', 'The slow steps are your rest, so take them slowly and spend the energy on the kicks and the ropes.'),
+  knight: card('Knight whose horse quit', 'Halt! Who goes there? Ow, my knees.', 'Reach long in the lunge and push back off the front heel. In the horse stance you are the horse. Breathe like one.'),
+  kangaroo: card('Heavyweight with a pocket', 'Ding ding! The little one keeps the score.', 'Work first, then rest until the bell. If the rest drops under fifteen seconds, take two reps off and stay elegant.'),
+  burger: card('Burger, double everything', 'Nobody has ever finished me with dignity.', 'One layer at a time. The two patties are the big sets, so split them before your arms make that decision.'),
+  accordion: card('Accordion nobody invited', 'I know one song. It is long.', 'Slow out and slower back, with shoulders low. The set of sixteen is the chorus, and singers never hold their breath.'),
+  shaker: card('Shaker from the bottom of the bag', 'Open me. I dare you.', 'For five minutes, do your scoop and then rest for real. After that, curls go first if the push-ups start to look sad.'),
+  manager: card('Middle manager, weekend edition', 'Do you have a quick minute? It takes eighteen.', 'Four phases, each longer than the last, like the meetings. Stay polite until phase three, then stop being polite.'),
+  cerberus: card('Three very good boys', 'Woof! Grr. (The third one is asleep.)', 'One head at a time. Use every second between the phases, because the last head has been waiting for this walk all day.'),
+  wizard: card('Wizard without a spell book', 'Abra... something. Give me a second.', 'Two spells of strength, one of balance, then everything at once. Go into the last one with your breath back.'),
+  pie: card('Pie that goes on forever', 'Three point one four one five... sit down, this takes a while.', 'Keep the push-ups in one piece and do the wall slides slowly. After that it is only decimals.'),
+  mirror: card('Mirror with seven bad years', 'You again. Every single time.', 'You will do almost everything twice, so set a pace in the first half that you would like to meet again in the second.'),
 };
 
 /** For workouts the athlete built: the monster is theirs too. */
@@ -164,6 +186,12 @@ const hash = (text: string) => {
 
 export function monsterCard(workoutId: string): MonsterCard {
   return MONSTER_CARDS[workoutId.replace(/^w-/, '')] ?? HOMEMADE[hash(workoutId) % HOMEMADE.length];
+}
+
+/** How it sounds when it is read out: somewhere between a mouse and a cement mixer. */
+export function voiceOf(workoutId: string): { pitch: number; rate: number } {
+  const n = hash(workoutId) % 9;
+  return { pitch: [0.5, 1.7, 0.7, 1.45, 0.6, 1.9, 0.8, 1.6, 0.55][n], rate: [0.86, 1.12, 0.92, 1.05, 0.9, 1.16, 0.95, 1.08, 0.82][n] };
 }
 
 /** Lines that fit any monster, picked by how the fight is going. */
@@ -228,6 +256,8 @@ export const BANTER = {
     'New day, same me, better excuses.',
     'I brought a lucky pebble this time.',
   ],
+  /** Somebody poked it. */
+  poke: ['Hey.', 'Rude.', 'Hands off the art.', 'That tickles. Stop. Again.', 'I bite, you know. Sometimes.', 'Was that a rep? That was not a rep.', 'Do I poke you when you rest?', 'I am telling the others about this.', 'Boop yourself.', 'Careful. I am ticklish and powerful.'],
   /** Put to sleep by a cool-down or a slow flow. */
   asleep: ['Zzz...', 'Five more hours...', 'So... calm... good... night...', 'Mmm. Who turned off the gravity?'],
   /** Woken up by a warm-up. */

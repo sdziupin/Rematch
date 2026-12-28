@@ -3,11 +3,14 @@ import { ScrollView, Text, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Button } from '../../src/components/Button';
 import { Icon } from '../../src/components/Icon';
+import { medalGap } from '../../src/components/Rewards';
+import { Poster, Shelf } from '../../src/components/Shelf';
 import { MonsterLineup, WorkoutTile } from '../../src/components/WorkoutCard';
 import { Card, Chip, ChipRow, EmptyState, FilterButton, FilterGroup, Grid, ListScreen, Pill, ScreenHeader, SearchField, Segmented, type ListSection } from '../../src/components/ui';
 import { monsterCard } from '../../src/content/monsters';
 import { insideOf } from '../../src/content/moves';
 import { WORKOUT_SEEDS } from '../../src/content/seed';
+import { STORIES } from '../../src/content/stories';
 import type { ProgramSeed, WorkoutCollection } from '../../src/content/types';
 import { getProfile, listWorkouts, parseJsonArray, profileEquipment } from '../../src/db/repository';
 import type { WorkoutRow } from '../../src/db/schema';
@@ -16,6 +19,7 @@ import { formatLabel } from '../../src/engine/workoutEngine';
 import { useLayout } from '../../src/hooks/useLayout';
 import { getActiveEnrollment, listPrograms } from '../../src/services/programService';
 import { difficultyLabel } from '../../src/services/recommendationService';
+import { getGrudges, getMedals, type Grudge, type MedalCase } from '../../src/services/rewardService';
 import { getBeaten, getWorkoutStatsMap, type Beaten } from '../../src/services/sessionService';
 import { useSettings } from '../../src/store/settingsStore';
 import { colors, makeStyles, radius, spacing, typography } from '../../src/theme';
@@ -78,6 +82,8 @@ export default function LibraryScreen() {
   const [workouts, setWorkouts] = useState<WorkoutRow[]>([]);
   const [stats, setStats] = useState<Awaited<ReturnType<typeof getWorkoutStatsMap>>>({});
   const [beaten, setBeaten] = useState<Map<string, Beaten>>(new Map());
+  const [medals, setMedals] = useState<Map<string, MedalCase>>(new Map());
+  const [grudges, setGrudges] = useState<Grudge[]>([]);
   const [owned, setOwned] = useState<string[]>(['bodyweight']);
   const [activeProgramId, setActiveProgramId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
@@ -97,7 +103,10 @@ export default function LibraryScreen() {
         setBeaten(b);
         setOwned(profileEquipment(profile));
         setActiveProgramId(enrollment?.programId ?? null);
-      })();
+        const [won, due] = await Promise.all([getMedals(), getGrudges()]);
+        setMedals(won);
+        setGrudges(due);
+      })().catch((error) => console.error('[rematch] library failed to load', error));
     }, [revision]),
   );
 
@@ -156,6 +165,30 @@ export default function LibraryScreen() {
     router.setParams({ tab: next });
   };
 
+  // Picks for whoever is only looking around. They step aside as soon as somebody searches.
+  const browsing = tab === 'benchmarks' && !query && quick.length === 0 && activeFilters === 0 && !showFilters;
+  const byId = new Map(workouts.map((w) => [w.id, w]));
+  const due = grudges.flatMap((g) => (byId.has(g.workoutId) ? [{ ...g, workout: byId.get(g.workoutId)! }] : []));
+  const plots = Object.entries(STORIES).flatMap(([slug, story]) => (byId.has(`w-${slug}`) ? [{ story, workout: byId.get(`w-${slug}`)! }] : []));
+  const shelves = browsing && (
+    <>
+      {due.length > 0 ? (
+        <Shelf title="Due for a rematch" line="The closest medal first.">
+          {due.map((g) => (
+            <Poster key={g.workoutId} workout={g.workout} goal={g.medal} caption={`${medalGap(g.targets, g.missing, true)} to ${g.medal}`} onPress={() => router.push({ pathname: '/workout/[id]', params: { id: g.workoutId, variant: g.partial } })} />
+          ))}
+        </Shelf>
+      ) : null}
+      {plots.length > 0 ? (
+        <Shelf title="With a plot" line="Missions and bosses. Every movement is a scene.">
+          {plots.map(({ workout, story }) => (
+            <Poster key={workout.id} workout={workout} medal={medals.get(workout.id)?.best} caption={story.kind === 'boss' ? `${story.phases?.length} phases` : `${story.scenes?.length} scenes`} onPress={() => router.push(`/workout/${workout.id}`)} />
+          ))}
+        </Shelf>
+      ) : null}
+    </>
+  );
+
   const header = (
     <View>
       <ScreenHeader
@@ -209,6 +242,7 @@ export default function LibraryScreen() {
             </View>
           )}
           {collection && <Text style={styles.intro}>{collection.intro}</Text>}
+          {shelves}
           {filtered.length > 0 ? (
             <Text style={styles.count}>
               {filtered.length} workout{filtered.length === 1 ? '' : 's'}
@@ -240,6 +274,7 @@ export default function LibraryScreen() {
           workout={w}
           pb={stats[w.id]?.pb ?? null}
           beaten={beaten.has(w.id)}
+          medal={medals.get(w.id)?.best}
           markNeck={neckFriendly && !quick.includes('neck') && tab !== 'neck'}
           tag={w.source === 'custom' && tab !== 'mine' ? 'Mine' : undefined}
           onPress={() => router.push(`/workout/${w.id}`)}

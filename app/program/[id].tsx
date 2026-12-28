@@ -94,6 +94,8 @@ export default function ProgramScreen() {
   };
 
   const equipmentText = program.equipment.length === 0 ? 'No equipment' : program.equipment.map((e) => EQUIPMENT_LABELS[e] ?? e).join(', ');
+  // Whoever is fought last was already met in the first week (content.test.ts holds every program to that).
+  const finale = workouts.get(program.sessions[program.sessions.length - 1].workoutId);
 
   const header = (
     <View style={[styles.hero, isWide && styles.heroWide]}>
@@ -131,8 +133,15 @@ export default function ProgramScreen() {
           </>
         ) : (
           <>
-            <Text style={styles.label}>Every program opens and closes on the same benchmark</Text>
-            <Text style={styles.description}>So the last session is a rematch against the person who started.</Text>
+            {finale ? (
+              <View style={styles.finale}>
+                <MonsterTile workoutId={finale.id} color={finale.identityColor} size={56} />
+                <View style={styles.flex}>
+                  <Text style={styles.finaleTitle}>{finale.name} waits at the end</Text>
+                  <Text style={styles.note}>You meet it in week 1 too, so the last session is a rematch against the person who started.</Text>
+                </View>
+              </View>
+            ) : null}
             <Button title="Start this program" icon="calendar" size="lg" onPress={start} loading={busy} style={{ marginTop: spacing.sm }} />
           </>
         )}
@@ -203,6 +212,8 @@ const useStyles = makeStyles(() => ({
   label: { ...typography.overline, color: colors.textMuted },
   actionCard: { gap: spacing.sm + 2, padding: spacing.lg - 4 },
   actionCardWide: { width: 360 },
+  finale: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 6 },
+  finaleTitle: { ...typography.callout, fontFamily: fonts.semibold, color: colors.text },
   progressHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
   progressValue: { fontFamily: fonts.display, fontSize: 26, lineHeight: 30, letterSpacing: -0.6, color: colors.text, fontVariant: ['tabular-nums'] },
   progressOf: { color: colors.textMuted, fontSize: 18 },

@@ -2,6 +2,8 @@ import {
   angleOf, backEdge, clamp, curve, dirOf, distance, frontEdge, frontOf, mix, mixPt, move, outline, place, polygon, RAD, shadow, smoothstep, tube, turn, unit,
   type Frame, type Pt, type Ring, type Station,
 } from './geometry';
+import type { HatId } from '../content/hats';
+import { buildHat } from './hats';
 import { buildHead, type Mood } from './head';
 import { GROUND_Y, SEGMENT, SIDE_TWIST, type HandPose, type JointName, type Joints, type View } from './skeleton';
 
@@ -43,7 +45,13 @@ export type Tone =
   | 'shadow'
   | 'sweat'
   | 'fx'
-  | 'fxHot';
+  | 'fxHot'
+  | 'hat'
+  | 'hatShade'
+  | 'hatTrim'
+  | 'hatTrimShade'
+  | 'hatLight'
+  | 'hatLightShade';
 
 export interface Shape {
   d: string;
@@ -71,6 +79,9 @@ export interface FigureOptions {
   support?: { floors: number[]; walls: number[]; pinned: boolean };
   /** Thumbnail: fewer lines, bolder contour. */
   small?: boolean;
+  hat?: HatId | null;
+  /** Where the motion is in its cycle, for a hat with a life of its own. */
+  t?: number;
 }
 
 /** Contour thickness; half of it shows outside the fill. */
@@ -461,7 +472,9 @@ export function buildFigure(j: Joints, o: FigureOptions): FigureBody {
   };
 
   const headYaw = side ? SIDE_YAW + (o.look ?? 0) * 60 : (o.look ?? 0) * 78;
-  const head = buildHead({ at: j.head, deg: o.headDeg, yaw: headYaw, mood: o.mood ?? 'calm', blink: o.blink, small });
+  const face = buildHead({ at: j.head, deg: o.headDeg, yaw: headYaw, mood: o.mood ?? 'calm', blink: o.blink, small });
+  const hat = o.hat ? buildHat(o.hat, { at: j.head, deg: o.headDeg, yaw: headYaw, t: o.t ?? 0, small, ink }) : null;
+  const head: Shape[] = [...(hat?.back ?? []), contour(face.contour, ink), ...face.shapes, ...(hat?.front ?? [])];
   const neckSt = tube([trunk.section(0.97).p, mixPt(j.neck, j.head, 0.62)], [[[0, 2.45, 2.55], [0.5, 2.1, 2.25], [1, 2.2, 2.35]]]);
   const neckD = outline(neckSt, { start: 0.2, end: 0.4 });
   const neck: Shape[] = [contour(neckD, ink), { d: neckD, fill: 'skinShade' }];
@@ -496,7 +509,7 @@ export function buildFigure(j: Joints, o: FigureOptions): FigureBody {
     return {
       far: [contour(farLeg.outline, ink), ...farLeg.body, ...farLeg.boot, ...farArm.arm],
       farHand: farArm.hand,
-      body: [contour(torsoD + nearLeg.outline + nearArm.outline, ink), ...neck, ...torso, ...nearLeg.body, ...nearLeg.boot, collar, contour(head.contour, ink), ...head.shapes],
+      body: [contour(torsoD + nearLeg.outline + nearArm.outline, ink), ...neck, ...torso, ...nearLeg.body, ...nearLeg.boot, collar, ...head],
       arms: nearArm.arm,
       hands: nearArm.hand,
       shadow: contactShadow(j),
@@ -523,8 +536,7 @@ export function buildFigure(j: Joints, o: FigureOptions): FigureBody {
       ...neck,
       ...torso,
       collar,
-      contour(head.contour, ink),
-      ...head.shapes,
+      ...head,
     ],
     arms: [...armL.arm, ...armR.arm],
     hands: [...armL.hand, ...armR.hand],

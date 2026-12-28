@@ -33,25 +33,27 @@ interface BattleStripProps {
   /** Points of health are only worth reading when movements take them. */
   points?: boolean;
   onPause?: () => void;
+  /** False while the monster is on the big stage itself. */
+  portrait?: boolean;
   containerStyle?: StyleProp<ViewStyle>;
 }
 
 /** The monster's corner during a workout: how it is holding up, and what it thinks about that. */
-export const BattleStrip = memo(function BattleStrip({ workoutId, name, color, style, health, notches, label, mood, line, blow, points = true, onPause, containerStyle }: BattleStripProps) {
+export const BattleStrip = memo(function BattleStrip({ workoutId, name, color, style, health, notches, label, mood, line, blow, points = true, onPause, portrait = true, containerStyle }: BattleStripProps) {
   const styles = useStyles();
   const tint = readable(color);
   const fight = style === 'fight';
   return (
-    <View style={[styles.strip, { backgroundColor: arenaTint(color, 0.13), borderColor: withAlpha(tint, 0.28) }, containerStyle]}>
+    <View style={[styles.strip, !portrait && styles.stripSlim, { backgroundColor: arenaTint(color, 0.13), borderColor: withAlpha(tint, 0.28) }, containerStyle]}>
       <FocusLines color={tint} x={15} inner={12} opacity={colors.scheme === 'light' ? 0.18 : 0.11} />
-      <View style={styles.monster}>
+      {portrait ? <View style={styles.monster}>
         <Monster workoutId={workoutId} color={color} size={92} mood={mood} alive hit={style === 'calm' ? 0 : blow?.n} damage={fight ? damageFor(health.ratio) : 0} accessibilityLabel={name} />
         {blow?.label ? <Impact key={blow.n} label={blow.label} size={blow.big ? 84 : 62} color={blow.big ? COMIC.yellow : COMIC.lime} style={blow.big ? styles.bigBlow : styles.blow} /> : null}
-      </View>
+      </View> : null}
       <View style={styles.side}>
         <View style={styles.words}>
           {line ? (
-            <Bubble tail="left" small style={styles.bubble}>
+            <Bubble tail={portrait ? 'left' : 'none'} small style={styles.bubble}>
               {line}
             </Bubble>
           ) : (
@@ -59,7 +61,7 @@ export const BattleStrip = memo(function BattleStrip({ workoutId, name, color, s
               <Text style={styles.name} numberOfLines={1} adjustsFontSizeToFit>
                 {name}
               </Text>
-              <Text style={styles.label} numberOfLines={1}>
+              <Text style={styles.label} numberOfLines={2}>
                 {label}
                 {fight ? '' : ` · ${Math.round(health.ratio * 100)}% ${style === 'calm' ? 'awake' : 'asleep'}`}
               </Text>
@@ -84,6 +86,7 @@ export const BattleStrip = memo(function BattleStrip({ workoutId, name, color, s
 
 const useStyles = makeStyles(() => ({
   strip: { flexDirection: 'row', alignItems: 'center', borderRadius: radius.xl, borderWidth: 1, overflow: 'hidden', minHeight: 108, paddingLeft: 6, paddingRight: 12, gap: 8 },
+  stripSlim: { minHeight: 88, paddingLeft: 16 },
   monster: { width: 92, height: 100, justifyContent: 'flex-end' },
   // On its left shoulder, clear of the name and of anything it says.
   blow: { left: -2, top: 2 },

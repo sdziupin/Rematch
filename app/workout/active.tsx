@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Platform, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, AppState, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { Redirect, useNavigation, useRouter, type Href } from 'expo-router';
 import { usePreventRemove } from 'expo-router/react-navigation';
@@ -9,15 +9,20 @@ import { Button, IconButton } from '../../src/components/Button';
 import { ExerciseAnimation } from '../../src/components/ExerciseAnimation';
 import { Bubble, FocusLines } from '../../src/components/Arena';
 import { BattleStrip, type Blow } from '../../src/components/BattleStrip';
+import { RestScene, TapStage, UndoPill, stageTalks } from '../../src/components/FightStage';
 import { VersusScene } from '../../src/components/FightScene';
+import { Icon } from '../../src/components/Icon';
 import { Monster } from '../../src/components/Monster';
 import { RaceTrack } from '../../src/components/RaceRails';
 import { Bump, fadeIn, popIn, ProgressRing, riseIn, useFlash } from '../../src/components/motion';
 import { confirmAction, isConfirmOpen } from '../../src/components/Dialogs';
 import { banter, monsterCard } from '../../src/content/monsters';
+import { phaseAt, sceneAt, storyOf } from '../../src/content/stories';
 import { getExercisesByIds, getWorkoutById, parseJsonArray } from '../../src/db/repository';
 import type { ExerciseRow } from '../../src/db/schema';
-import { battleMood, battleStyle, healthOf, roundNotches } from '../../src/domain/battle';
+import { battleMood, battleStyle, cost, damageFor, healthOf, roundNotches } from '../../src/domain/battle';
+import { judgeBlow, type Marks } from '../../src/domain/crit';
+import { hasMedals, medalPacer, nextMedal, type Medal } from '../../src/domain/medals';
 import { getLiveRace, getOpponentProgress, opponentRepsAt, type OpponentCheckpoint } from '../../src/domain/rematch';
 import { getElapsedActiveMs, pauseTimer, resumeTimer, startTimer } from '../../src/domain/timer';
 import type { ActiveWorkoutState } from '../../src/domain/types';
@@ -32,6 +37,7 @@ import {
   getCheckpointKey,
   getCurrentExercise,
   getCurrentRound,
+  isExerciseComplete,
   isWindowed,
   liveReps,
   roundNoun,
@@ -50,18 +56,21 @@ import {
   type EngineResult,
 } from '../../src/engine/workoutEngine';
 import { useLayout } from '../../src/hooks/useLayout';
-import { haptic, playSound, prepareAudio, speak, stopSpeaking } from '../../src/services/cues';
+import { growl, haptic, playSound, prepareAudio, speak, stopSpeaking } from '../../src/services/cues';
 import { cancelRestAlert, scheduleRestAlert } from '../../src/services/notificationService';
+import { CRITICAL, dareOf, getMedalCase } from '../../src/services/rewardService';
 import { afterSessionEnded } from '../../src/services/sessionEffects';
 import {
   abandonSession,
   appendEvent,
   finishSession,
+  forgetWritten,
   getBeaten,
   getCheckpoints,
   getResultBySession,
   recordEngineEvents,
   saveSessionState,
+  type Written,
 } from '../../src/services/sessionService';
 import { useSettings } from '../../src/store/settingsStore';
 import { useWorkoutStore } from '../../src/store/workoutStore';
@@ -77,6 +86,23 @@ const ACTIVITY_DELTA_EVERY_MS = 15_000;
 /** Quitting sooner than this is a false start; there is nothing to look back at. */
 const FALSE_START_MS = 60_000;
 
+/** How long a set that was ticked off can be taken back. */
+const UNDO_MS = 6000;
+/** Finding a button by ear takes longer. */
+const UNDO_SLOW_MS = 20_000;
+/** A tap this soon after the last rep of a set was meant for that set, not for the next one. */
+const SETTLE_MS = 600;
+/** A break shorter than this has no room for a monster's opinion, spoken after the coach's. */
+const TALK_MS = 10_000;
+
+/** Who the athlete is racing: a past attempt or, when there is none, the pace of a medal. */
+interface Rival {
+  medal: Medal | null;
+  checkpoints: OpponentCheckpoint[];
+  finalMs: number;
+  finalReps: number;
+}
+
 /** The word on a blow: a finished round, and a movement that takes no points of its own. */
 const WORDS = {
   round: ['POW!', 'BONK!', 'WHAM!', 'BIFF!', 'THWACK!', 'KAPOW!'],
@@ -86,6 +112,16 @@ const WORDS = {
 } as const;
 
 type Meta = Map<string, ExerciseRow>;
+
+/** How worried the monster is: not at all, a little, a lot. */
+const troubleOf = (ratio: number) => (ratio > 0.5 ? 0 : ratio > 0.25 ? 1 : 2);
+
+/** What it says between rounds; a boss announces its next phase. */
+const restWords = (s: ActiveWorkoutState, seed: number, trouble: number) =>
+  phaseAt(s.workoutId, s.currentRoundIndex + 1)?.line ?? banter(trouble === 0 ? 'rest' : trouble === 1 ? 'half' : 'low', seed + s.currentRoundIndex + 1);
+
+/** What it says before the first blow. */
+const openingWords = (workoutId: string, seed: number, rematch: boolean) => phaseAt(workoutId, 0)?.line ?? (rematch ? banter('rematch', seed) : monsterCard(workoutId).taunt);
 
 function describeTarget(ex: ActiveWorkoutState['rounds'][number]['exercises'][number] | undefined, scoring: string | undefined): string {
   if (!ex) return '';
@@ -124,12 +160,24 @@ export default function ActiveWorkoutScreen() {
   const [meta, setMeta] = useState<Meta>(new Map());
   const [workout, setWorkout] = useState<{ id: string; name: string; color: string; kind: string } | null>(null);
   /** How many times this monster has gone down before. */
-  const [wins, setWins] = useState(0);
+  const [wins, setWins] = useState<number | null>(null);
   const [blow, setBlow] = useState<Blow | null>(null);
   /** Something the monster lets slip mid-fight. */
   const [aside, setAside] = useState<string | null>(null);
-  const [room, setRoom] = useState(0);
-  const [opponent, setOpponent] = useState<{ checkpoints: OpponentCheckpoint[]; finalMs: number; finalReps: number } | null>(null);
+  const [room, setRoom] = useState({ w: 0, h: 0 });
+  /** How much of the stage its bottom row takes, so the undo button can sit right above it. */
+  const [foot, setFoot] = useState(0);
+  const [opponent, setOpponent] = useState<Rival | null>(null);
+  const [dare, setDare] = useState<string | null>(null);
+  /** Nobody needs to be told twice that the stage counts reps. */
+  const [tapped, setTapped] = useState(false);
+  /** The best sets so far, for critical hits. */
+  const marks = useRef<Marks>({});
+  const stepEndedAt = useRef(0);
+  const undo = useRef<{ state: ActiveWorkoutState; keep: number; marks: Marks; written: Promise<Written | null> } | null>(null);
+  const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const undoMs = useRef(UNDO_MS);
+  const [undoLabel, setUndoLabel] = useState<string | null>(null);
   const navigation = useNavigation();
   const finishing = useRef(false);
   const lastSave = useRef(0);
@@ -180,18 +228,61 @@ export default function ActiveWorkoutScreen() {
       return easier.length ? getExercisesByIds(easier).then((extra) => setMeta(new Map([...m, ...extra]))) : setMeta(m);
     });
     getWorkoutById(s.workoutId).then((w) => w && setWorkout({ id: w.id, name: w.name, color: w.identityColor, kind: w.kind }));
-    getBeaten().then((all) => setWins(all.get(s.workoutId)?.wins ?? 0)).catch(() => undefined);
+    getBeaten().then((all) => setWins(all.get(s.workoutId)?.wins ?? 0)).catch(() => setWins(0));
   }, [sessionId]);
 
+  const structure = state?.structure;
+  const swaps = state?.exerciseSwaps;
+  const size = state?.partialKey;
   useEffect(() => {
-    if (!opponentSessionId) {
-      setOpponent(null);
-      return;
-    }
-    Promise.all([getCheckpoints(opponentSessionId), getResultBySession(opponentSessionId)]).then(([checkpoints, result]) =>
-      setOpponent({ checkpoints, finalMs: result?.completionMs ?? checkpoints[checkpoints.length - 1]?.elapsedActiveMs ?? 0, finalReps: result?.scoreReps ?? result?.totalReps ?? 0 }),
-    );
-  }, [opponentSessionId]);
+    let live = true;
+    const meet = (rival: Rival | null) => {
+      if (live) setOpponent(rival);
+    };
+    if (opponentSessionId) {
+      void Promise.all([getCheckpoints(opponentSessionId), getResultBySession(opponentSessionId)]).then(([checkpoints, result]) =>
+        meet({ medal: null, checkpoints, finalMs: result?.completionMs ?? checkpoints[checkpoints.length - 1]?.elapsedActiveMs ?? 0, finalReps: result?.scoreReps ?? result?.totalReps ?? 0 }),
+      );
+    } else if (workout && structure && size && hasMedals(workout.kind)) {
+      // Nobody to race yet: the next medal sets the pace.
+      void getMedalCase(workout.id)
+        .catch(() => null)
+        .then((medals) => {
+          const medal = nextMedal(medals?.sizes[size] ?? null) ?? 'gold';
+          const checkpoints = medalPacer(structure, medal, swaps);
+          const last = checkpoints[checkpoints.length - 1];
+          meet(last ? { medal, checkpoints, finalMs: last.elapsedActiveMs, finalReps: last.reps ?? 0 } : null);
+        });
+    } else meet(null);
+    return () => {
+      live = false;
+    };
+  }, [opponentSessionId, workout, structure, swaps, size]);
+
+  useEffect(() => {
+    if (sessionId) void dareOf(sessionId).then((d) => setDare(d?.text ?? null)).catch(() => undefined);
+  }, [sessionId]);
+
+  const dropUndo = useCallback(() => {
+    if (undoTimer.current) clearTimeout(undoTimer.current);
+    undoTimer.current = null;
+    undo.current = null;
+    setUndoLabel(null);
+  }, []);
+  /** Counts down only while the fight goes on: whoever pauses to sort out a mistake still finds the button. */
+  const holdUndo = useCallback(() => {
+    if (undoTimer.current) clearTimeout(undoTimer.current);
+    undoTimer.current = null;
+  }, []);
+  const armUndo = useCallback(() => {
+    holdUndo();
+    if (undo.current) undoTimer.current = setTimeout(dropUndo, undoMs.current);
+  }, [dropUndo, holdUndo]);
+  useEffect(() => holdUndo, [holdUndo]);
+  useEffect(() => {
+    // On the web this always answers yes, whoever is there.
+    if (Platform.OS !== 'web') void AccessibilityInfo.isScreenReaderEnabled().then((on) => on && (undoMs.current = UNDO_SLOW_MS)).catch(() => undefined);
+  }, []);
 
   // ---------------------------------------------------------------- persistence + cues
   const persist = useCallback((s: ActiveWorkoutState, force = false) => {
@@ -240,14 +331,20 @@ export default function ActiveWorkoutScreen() {
   );
 
   /** Finishing a movement lands on the monster; `damage` is what it took from its health. */
-  const land = useCallback((damage: number, round: boolean) => {
+  const land = useCallback((damage: number, round: boolean, crit: boolean) => {
+    const fight = styleRef.current === 'fight';
     setBlow((last) => {
       const n = (last?.n ?? 0) + 1;
       const words = styleRef.current !== 'fight' ? WORDS[styleRef.current] : round ? WORDS.round : WORDS.step;
-      return { n, label: styleRef.current === 'fight' && !round && damage > 0 ? `−${damage}` : words[n % words.length], big: round && styleRef.current === 'fight' };
+      return { n, label: crit ? 'CRIT!' : fight && !round && damage > 0 ? `−${damage}` : words[n % words.length], big: fight && (round || crit) };
     });
-    if (styleRef.current === 'fight') playSound('hit');
+    if (!fight) return;
+    playSound(crit ? 'crit' : 'hit');
+    if (crit) haptic('heavy');
   }, []);
+
+  /** Picks this session's lines out of the many. */
+  const seed = useMemo(() => [...(sessionId ?? '')].reduce((sum, c) => sum + c.charCodeAt(0), 0), [sessionId]);
 
   const cues = useCallback(
     (events: EngineEvent[], s: ActiveWorkoutState) => {
@@ -263,6 +360,8 @@ export default function ActiveWorkoutScreen() {
           playSound('rest');
           const next = s.rounds[Math.min(s.currentRoundIndex + 1, s.rounds.length - 1)]?.exercises[0];
           speak(`Rest. Next, ${spokenStep(next, meta)}`);
+          // Long enough to hear the monster out as well.
+          if (styleRef.current === 'fight' && (restRemainingMs(s, e.atMs) ?? 0) >= TALK_MS) growl(s.workoutId, restWords(s, seed, troubleOf(healthOf(s, e.atMs).ratio)));
         } else if (e.type === 'RestEnded') {
           playSound('go');
         } else if (e.type === 'StepStarted' && s.phase === 'active') {
@@ -272,26 +371,46 @@ export default function ActiveWorkoutScreen() {
         }
       }
     },
-    [meta, pulse],
+    [meta, pulse, seed],
   );
 
   const apply = useCallback(
-    (r: EngineResult) => {
-      const { sessionId: id, state: before } = useWorkoutStore.getState();
+    (r: EngineResult, /** Where to go back to if this was a mistake. */ back?: { state: ActiveWorkoutState; label: string }) => {
+      const { sessionId: id, state: before, yourCheckpoints: earlier } = useWorkoutStore.getState();
       if (!id || finishing.current) return;
       useWorkoutStore.getState().setState(r.state);
       if (r.events.length) {
+        dropUndo();
         const round = r.events.some((e) => e.type === 'Checkpoint' && e.kind === 'round');
-        // The very last blow belongs to the result screen.
-        if (before && r.state.phase !== 'completed' && (round || r.events.some((e) => e.type === 'Checkpoint' && e.kind === 'step'))) {
-          const at = r.events[0].atMs;
-          land(r.state.structure.format === 'amrap' ? 0 : healthOf(before, at).left - healthOf(r.state, at).left, round);
+        const steps = r.events.filter((e) => e.type === 'Checkpoint' && e.kind === 'step').length;
+        const at = r.events[0].atMs;
+        const known = marks.current;
+        let crit = false;
+        if (before && (round || steps > 0)) {
+          stepEndedAt.current = Date.now();
+          // A minute that ran out ends a round without its set. Coming back from the background can
+          // end several at once; none of those was seen.
+          if (styleRef.current === 'fight' && steps === 1) ({ crit, marks: marks.current } = judgeBlow(back?.state ?? before, at, known));
+          // The very last blow belongs to the result screen.
+          const ended = getCurrentExercise(before);
+          if (steps > 0 && r.state.phase !== 'completed') land(r.state.structure.format === 'amrap' || !ended ? 0 : cost(ended), round, crit);
         }
         const cps = r.events.flatMap((e) =>
           e.type === 'Checkpoint' && e.kind !== 'cap' ? [{ checkpointKey: e.key, label: e.label, elapsedActiveMs: e.atMs, reps: e.reps }] : [],
         );
         if (cps.length) useWorkoutStore.getState().addCheckpoints(cps);
-        void recordEngineEvents(id, r.events).catch((err) => console.error('[rematch] telemetry write failed', err));
+        const written = recordEngineEvents(id, r.events)
+          .then(async (w) => (crit ? { ...w, events: [...w.events, await appendEvent(id, CRITICAL, {}, at)] } : w))
+          .catch((err) => {
+            console.error('[rematch] telemetry write failed', err);
+            return null;
+          });
+        // The clock can beat the tap to it. Then the set was not ticked off, and there is nothing to take back.
+        if (back && steps > 0 && r.state.phase !== 'completed') {
+          undo.current = { state: back.state, keep: earlier.length, marks: known, written };
+          setUndoLabel(back.label);
+          armUndo();
+        }
         cues(r.events, r.state);
       }
       const done = r.events.find((e) => e.type === 'WorkoutCompleted');
@@ -301,7 +420,7 @@ export default function ActiveWorkoutScreen() {
       }
       persist(r.state, r.events.length > 0);
     },
-    [cues, finish, land, persist],
+    [armUndo, cues, dropUndo, finish, land, persist],
   );
 
   const metaRef = useRef(meta);
@@ -393,24 +512,70 @@ export default function ActiveWorkoutScreen() {
     return () => clearInterval(t);
   }, [state?.phase, sessionId]);
 
-  // ---------------------------------------------------------------- actions
-  const onDone = useCallback(() => {
-    const { state: s, timer: t } = useWorkoutStore.getState();
-    if (!s || finishing.current || !canCompleteManually(s)) return;
-    apply(completeStep(s, getElapsedActiveMs(t)));
-  }, [apply]);
+  // The taunt is spoken as well when the countdown leaves time to hear it out.
+  const opening = workout && wins !== null && style === 'fight' && state?.phase === 'countdown' ? openingWords(workout.id, seed, wins > 0) : null;
+  useEffect(() => {
+    if (opening && workout && useSettings.getState().countdownSec * 1000 >= TALK_MS / 2) growl(workout.id, opening);
+  }, [opening, workout]);
 
-  const onRep = useCallback((delta: number) => {
-    const s = useWorkoutStore.getState().state;
-    if (!s || finishing.current || (s.phase !== 'active' && s.phase !== 'rest')) return;
-    const next = advanceRep(s, delta);
-    if (next !== s) {
+  // ---------------------------------------------------------------- actions
+  /** Ends the current set. `from` is what an undo brings back. */
+  const complete = useCallback(
+    (s: ActiveWorkoutState, from: ActiveWorkoutState) => {
+      const ex = getCurrentExercise(s);
+      const name = ex ? (metaRef.current.get(ex.scaledExerciseId)?.name ?? ex.scaledExerciseId.replace(/-/g, ' ')) : 'the last set';
+      apply(completeStep(s, getElapsedActiveMs(useWorkoutStore.getState().timer)), { state: from, label: ex?.targetReps ? `${ex.targetReps} ${name}` : name });
+    },
+    [apply],
+  );
+
+  const onDone = useCallback(() => {
+    const { state: s } = useWorkoutStore.getState();
+    // Two taps in a row are one: the second would tick off a set nobody has done.
+    if (!s || finishing.current || !canCompleteManually(s) || Date.now() - stepEndedAt.current < SETTLE_MS) return;
+    complete(s, s);
+  }, [complete]);
+
+  /** Counts a rep, or takes one back. The last one of a set ends it. Says which rep it was. */
+  const onRep = useCallback(
+    (delta: number): number | null => {
+      const s = useWorkoutStore.getState().state;
+      if (!s || finishing.current || (s.phase !== 'active' && s.phase !== 'rest')) return null;
+      if (delta > 0 && Date.now() - stepEndedAt.current < SETTLE_MS) return null;
+      const next = advanceRep(s, delta);
+      if (next === s) return null;
+      const n = getCurrentExercise(next)?.completedReps ?? 0;
+      if (delta > 0 && canCompleteManually(next) && isExerciseComplete(next)) {
+        complete(next, s);
+        return n;
+      }
       useWorkoutStore.getState().setState(next);
       haptic('light');
       // Every counted rep makes it flinch.
       if (delta > 0) setBlow((last) => ({ n: (last?.n ?? 0) + 1, label: '' }));
-    }
-  }, []);
+      return n;
+    },
+    [complete],
+  );
+
+  const onTap = useCallback(() => {
+    const n = onRep(1);
+    if (n !== null) setTapped(true);
+    return n;
+  }, [onRep]);
+
+  const onUndo = useCallback(() => {
+    const last = undo.current;
+    if (!last || finishing.current || useWorkoutStore.getState().state?.phase === 'paused') return;
+    dropUndo();
+    marks.current = last.marks;
+    useWorkoutStore.getState().rewind(last.state, last.keep);
+    void last.written.then((w) => w && forgetWritten(w)).catch(() => undefined);
+    stopSpeaking();
+    haptic('selection');
+    setBlow(null);
+    persist(last.state, true);
+  }, [dropUndo, persist]);
 
   const onSkipRest = useCallback(() => {
     const { state: s, timer: t } = useWorkoutStore.getState();
@@ -440,9 +605,10 @@ export default function ActiveWorkoutScreen() {
     const next = pauseState(s);
     useWorkoutStore.getState().setState(next);
     stopSpeaking();
+    holdUndo();
     void appendEvent(id, 'WorkoutPaused', {}, getElapsedActiveMs(paused));
     persist(next, true);
-  }, [persist]);
+  }, [holdUndo, persist]);
 
   const onResume = useCallback(() => {
     const { state: s, timer: t, sessionId: id } = useWorkoutStore.getState();
@@ -452,9 +618,10 @@ export default function ActiveWorkoutScreen() {
     const next = resumeState(s);
     useWorkoutStore.getState().setState(next);
     playSound('go');
+    armUndo();
     void appendEvent(id, 'WorkoutResumed', {}, getElapsedActiveMs(resumed));
     persist(next, true);
-  }, [persist]);
+  }, [armUndo, persist]);
 
   const onEnd = useCallback(async () => {
     const ok = await confirmAction({
@@ -483,10 +650,12 @@ export default function ActiveWorkoutScreen() {
     if (!easierId) return;
     const category = ex.scaledExerciseId === ex.exerciseId ? 'scaled' : 'modified';
     const next = swapExercise(s, ex.exerciseId, easierId, category);
+    // Going back past the swap would quietly undo that too.
+    dropUndo();
     useWorkoutStore.getState().setState(next);
     void appendEvent(id, 'ExerciseScaled', { from: ex.scaledExerciseId, to: easierId, category }, getElapsedActiveMs(t));
     persist(next, true);
-  }, [meta, persist]);
+  }, [dropUndo, meta, persist]);
 
   // Guard against leaving mid-workout (Android back, browser back, swipe).
   const live = !!state && state.phase !== 'completed';
@@ -514,8 +683,8 @@ export default function ActiveWorkoutScreen() {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
     const handler = (e: KeyboardEvent) => {
       if (e.target && ['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement).tagName)) return;
-      // Dialogs own the keyboard while open; holding a key must not fire repeatedly.
-      if (isConfirmOpen() || e.repeat) return;
+      // Dialogs own the keyboard while open; holding a key must not fire repeatedly. Ctrl+U is the browser's.
+      if (isConfirmOpen() || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       const s = useWorkoutStore.getState().state;
       if (!s) return;
       if (e.key === ' ' || e.key === 'Enter') {
@@ -532,11 +701,13 @@ export default function ActiveWorkoutScreen() {
       } else if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') {
         if (s.phase === 'paused') onResume();
         else onPause();
+      } else if (e.key === 'u' || e.key === 'U' || e.key === 'Backspace') {
+        onUndo();
       }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [onDone, onRep, onSkipRest, onPause, onResume]);
+  }, [onDone, onRep, onSkipRest, onPause, onResume, onUndo]);
 
   // ---------------------------------------------------------------- derived view data
   const race = useMemo(() => {
@@ -603,8 +774,7 @@ export default function ActiveWorkoutScreen() {
   // The same object for as long as nothing changed, so the strip rests between ticks.
   const health = useMemo(() => fresh, [fresh?.left, fresh?.max]);
   const notches = useMemo(() => (state ? roundNotches(state) : []), [state?.rounds.length, state?.structure]);
-  const seed = useMemo(() => [...(sessionId ?? '')].reduce((sum, c) => sum + c.charCodeAt(0), 0), [sessionId]);
-  const trouble = !health || health.ratio > 0.5 ? 0 : health.ratio > 0.25 ? 1 : 2;
+  const trouble = health ? troubleOf(health.ratio) : 0;
   const lastTrouble = useRef(trouble);
   useEffect(() => {
     const worse = trouble > lastTrouble.current;
@@ -613,7 +783,9 @@ export default function ActiveWorkoutScreen() {
       setAside(null);
       return;
     }
-    setAside(banter(trouble === 1 ? 'half' : 'low', seed));
+    const words = banter(trouble === 1 ? 'half' : 'low', seed);
+    setAside(words);
+    if (useWorkoutStore.getState().state?.phase === 'active') growl(useWorkoutStore.getState().state!.workoutId, words);
     const timer = setTimeout(() => setAside(null), 4200);
     return () => clearTimeout(timer);
   }, [trouble, seed]);
@@ -648,13 +820,12 @@ export default function ActiveWorkoutScreen() {
   // ---------------------------------------------------------------- countdown
   if (state.phase === 'countdown') {
     const first = state.rounds[0]?.exercises[0];
-    const card = monsterCard(state.workoutId);
     return (
       <SafeAreaView style={styles.safe}>
         {workout ? <FocusLines color={readable(color)} y={36} inner={26} opacity={colors.scheme === 'light' ? 0.2 : 0.13} /> : null}
         <View style={[styles.countdownWrap, height < 720 && styles.countdownTight]}>
           {workout ? (
-            <VersusScene workoutId={workout.id} name={workout.name} color={color} style={style} width={Math.min(420, width - gutter * 2)} line={wins > 0 && style === 'fight' ? banter('rematch', seed) : card.taunt} />
+            <VersusScene workoutId={workout.id} name={workout.name} color={color} style={style} width={Math.min(420, width - gutter * 2)} line={openingWords(state.workoutId, seed, !!wins && style === 'fight')} />
           ) : null}
           <ProgressRing progress={state.countdownRemaining / Math.max(1, useSettings.getState().countdownSec)} size={height < 720 ? 116 : 148} stroke={5} glideMs={1000}>
             <Animated.Text key={state.countdownRemaining} entering={popIn()} style={styles.countdown}>
@@ -671,7 +842,7 @@ export default function ActiveWorkoutScreen() {
               </View>
             </View>
           )}
-          {opponentSessionId ? <Text style={styles.secondary}>Past you is running too. Every movement is a split.</Text> : null}
+          {opponentSessionId ? <Text style={styles.secondary}>Past you is running too. Every movement is a split.</Text> : opponent?.medal ? <Text style={styles.secondary}>{`You are racing the ${opponent.medal} pace.`}</Text> : null}
         </View>
       </SafeAreaView>
     );
@@ -690,6 +861,12 @@ export default function ActiveWorkoutScreen() {
       : state.rounds[(state.currentRoundIndex + 1) % Math.max(1, state.rounds.length)]?.exercises[0];
   const hasNext = isAmrap || state.currentRoundIndex < state.rounds.length - 1 || state.currentExerciseIndex < (round?.exercises.length ?? 0) - 1;
   const noun = roundNoun(state.structure);
+  const space = Math.min(room.w, room.h);
+
+  const story = storyOf(state.workoutId);
+  const phase = phaseAt(state.workoutId, state.currentRoundIndex);
+  const restLine = style === 'fight' ? restWords(state, seed, trouble) : null;
+  const mood = battleMood(style, health.ratio, resting);
 
   const strip = (
     <BattleStrip
@@ -699,8 +876,9 @@ export default function ActiveWorkoutScreen() {
       style={style}
       health={health}
       notches={notches}
-      mood={battleMood(style, health.ratio, resting)}
-      line={style !== 'fight' ? null : resting ? banter(trouble === 0 ? 'rest' : trouble === 1 ? 'half' : 'low', seed + state.currentRoundIndex + 1) : aside}
+      mood={mood}
+      line={style !== 'fight' ? null : !resting ? aside : stageTalks(room.h) ? null : restLine}
+      portrait={!resting}
       blow={blow}
       points={!isAmrap}
       onPause={paused ? undefined : onPause}
@@ -708,8 +886,12 @@ export default function ActiveWorkoutScreen() {
         isAmrap
           ? `${structureLabel(state.structure)} · ${formatRoundsAndReps(state.roundsCompleted ?? 0, Math.max(0, reps - lastRoundReps))}`
           : state.structure.format === 'death_by'
-            ? `${noun} ${state.currentRoundIndex + 1} · miss one and it's over`
-            : `${noun} ${state.currentRoundIndex + 1} of ${state.rounds.length}`
+            ? `${noun} ${state.currentRoundIndex + 1}, until you miss one`
+            : phase
+              ? `${noun} ${state.currentRoundIndex + 1} of ${state.rounds.length}. ${phase.title}`
+              : story?.scenes && state.rounds.length === 1
+                ? `Scene ${state.currentExerciseIndex + 1} of ${story.scenes.length}`
+                : `${noun} ${state.currentRoundIndex + 1} of ${state.rounds.length}`
       }
     />
   );
@@ -723,6 +905,7 @@ export default function ActiveWorkoutScreen() {
         ? { ms: windowLeft, text: formatCountdown(windowLeft), note: `left this ${noun === 'Minute' ? 'minute' : 'set'}` }
         : { ms: elapsed, text: formatDuration(elapsed), note: capLeft !== null ? `${formatDuration(capLeft)} to the cap` : '' };
   const split = race && race.status !== 'none' && race.delta !== null ? race : null;
+  const rivalName = opponent?.medal ? `${opponent.medal} pace` : 'past you';
   const splitColor = !split || split.status === 'tied' ? colors.textSecondary : split.status === 'ahead' ? colors.ahead : colors.behind;
 
   const clock = (
@@ -735,12 +918,12 @@ export default function ActiveWorkoutScreen() {
           {mainClock.note ? <Text style={styles.capLabel}>{mainClock.note}</Text> : null}
         </View>
         {opponent ? (
-          <View style={styles.clockSide} accessible accessibilityLiveRegion="polite" accessibilityLabel={split ? `${split.status === 'tied' ? 'Level with' : split.status === 'ahead' ? 'Ahead of' : 'Behind'} past you` : 'First split pending'}>
+          <View style={styles.clockSide} accessible accessibilityLiveRegion="polite" accessibilityLabel={split ? `${split.status === 'tied' ? 'Level with' : split.status === 'ahead' ? 'Ahead of' : 'Behind'} ${rivalName}` : 'First split pending'}>
             {/* Overtaking (or being overtaken) lands with a small bump. */}
             <Bump trigger={split?.status ?? 'none'} amount={1.12}>
               <Text style={[styles.delta, { color: splitColor }]}>{!split ? '±0' : split.status === 'tied' ? '±0' : split.unit === 'reps' ? formatRepDelta(split.delta!) : formatDelta(split.delta!)}</Text>
             </Bump>
-            <Text style={styles.capLabel}>{!split ? 'vs past you' : split.status === 'tied' ? 'dead even' : split.status === 'ahead' ? 'ahead of past you' : 'behind past you'}</Text>
+            <Text style={styles.capLabel}>{!split ? `vs ${rivalName}` : split.status === 'tied' ? 'dead even' : split.status === 'ahead' ? `ahead of ${rivalName}` : `behind ${rivalName}`}</Text>
           </View>
         ) : scoring === 'reps' ? (
           <View style={styles.clockSide}>
@@ -749,7 +932,7 @@ export default function ActiveWorkoutScreen() {
           </View>
         ) : null}
       </View>
-      {opponent ? <RaceTrack you={youProgress} opponent={oppProgress} behind={split?.status === 'behind'} /> : null}
+      {opponent ? <RaceTrack you={youProgress} opponent={oppProgress} behind={split?.status === 'behind'} medal={opponent.medal} /> : null}
     </View>
   );
 
@@ -760,31 +943,51 @@ export default function ActiveWorkoutScreen() {
   if (resting) {
     const total = Math.max(1, (state.restEndsAtMs ?? 0) - (state.restStartedAtMs ?? elapsed));
     const upcoming = state.rounds[state.currentRoundIndex + 1]?.exercises[0];
+    const nextPhase = phaseAt(state.workoutId, state.currentRoundIndex + 1);
     stage = (
       <Animated.View key={`rest-${state.currentRoundIndex}`} entering={fadeIn(0, 260)} style={styles.stage}>
-        <Text style={[styles.kicker, { color: colors.rest }]}>{windowed ? (noun === 'Minute' ? 'Rest until the minute' : 'Rest until the next set') : 'Breathe'}</Text>
-        <View style={styles.room} onLayout={(e) => setRoom(Math.min(e.nativeEvent.layout.width, e.nativeEvent.layout.height))}>
-          {room > 0 ? (
-            <ProgressRing progress={(restLeft ?? 0) / total} size={Math.max(104, Math.min(room, isWide ? 300 : 230))} stroke={6} color={colors.rest} glideMs={TICK_MS + 40}>
-              <Text style={[styles.ringNumber, room < 150 && styles.ringNumberSmall]}>{formatCountdown(restLeft ?? 0)}</Text>
-            </ProgressRing>
+        <Text style={styles.restTitle} numberOfLines={2}>
+          {nextPhase ? `Next, phase ${state.currentRoundIndex + 2}: ${nextPhase.title}` : windowed ? (noun === 'Minute' ? 'Rest until the minute' : 'Rest until the next set') : 'Breathe'}
+        </Text>
+        <View style={styles.room} onLayout={(e) => setRoom({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
+          {space > 0 ? (
+            <RestScene
+              workoutId={state.workoutId}
+              name={workout?.name ?? 'the monster'}
+              color={color}
+              mood={mood}
+              damage={style === 'fight' ? damageFor(health.ratio) : 0}
+              line={restLine}
+              blow={blow}
+              leftMs={restLeft ?? 0}
+              totalMs={total}
+              width={room.w}
+              height={room.h}
+              max={isWide ? 360 : 260}
+              glideMs={TICK_MS + 40}
+              seed={seed}
+              onPoke={() => haptic('light')}
+            />
           ) : null}
         </View>
-        {upcoming && (
-          <View style={styles.upFirst}>
-            <ExerciseAnimation exerciseId={upcoming.scaledExerciseId} category={meta.get(upcoming.scaledExerciseId)?.category} size={84} playing={liveDemos} />
-            <View style={styles.flex}>
-              <Text style={styles.label}>Next</Text>
-              <Text style={styles.upFirstName}>{nameOf(upcoming.scaledExerciseId)}</Text>
-              <Text style={[styles.secondary, styles.left]}>{describeTarget(upcoming, scoring)}</Text>
-              {firstCue(upcoming, meta) ? (
-                <Text style={styles.restCue} numberOfLines={2}>
-                  {firstCue(upcoming, meta)}
-                </Text>
-              ) : null}
+        <View style={styles.foot} onLayout={(e) => setFoot(e.nativeEvent.layout.height)}>
+          {dare && height >= 760 ? <DareReminder text={dare} /> : null}
+          {upcoming && (
+            <View style={styles.upFirst}>
+              <ExerciseAnimation exerciseId={upcoming.scaledExerciseId} category={meta.get(upcoming.scaledExerciseId)?.category} size={84} playing={liveDemos} />
+              <View style={styles.flex}>
+                <Text style={styles.label}>Next</Text>
+                <Text style={styles.upFirstName}>{nameOf(upcoming.scaledExerciseId)}</Text>
+                <Text style={[styles.secondary, styles.left]}>{describeTarget(upcoming, scoring)}</Text>
+                {firstCue(upcoming, meta) ? (
+                  <Text style={styles.restCue} numberOfLines={2}>
+                    {firstCue(upcoming, meta)}
+                  </Text>
+                ) : null}
+              </View>
             </View>
-          </View>
-        )}
+          )}
+        </View>
       </Animated.View>
     );
     controls =
@@ -800,52 +1003,80 @@ export default function ActiveWorkoutScreen() {
     const stepKey = `${state.loop ?? 0}-${state.currentRoundIndex}-${state.currentExerciseIndex}`;
     const cue = firstCue(ex, meta);
     const secondsLeft = Math.ceil((stepLeft ?? 0) / 1000);
-    const figure = Math.max(84, Math.min(room, isWide ? 400 : 270));
+    const figure = Math.max(84, Math.min(space, isWide ? 400 : 270));
+    const scene = state.currentRoundIndex === 0 ? sceneAt(state.workoutId, state.currentExerciseIndex) : null;
+    const last = style === 'fight' && !hasNext;
+    const hint = !tapped && countReps && state.phase === 'active' && state.currentRoundIndex === 0 && state.currentExerciseIndex < 2 && !ex?.completedReps;
     stage = (
       <View style={styles.stage}>
-        <Animated.View key={stepKey} entering={riseIn(0)} style={styles.stepHead}>
-          <View style={styles.count} accessible accessibilityLabel={timed ? `${secondsLeft} seconds left` : describeTarget(ex, scoring)}>
-            <Text style={[styles.countNumber, timed && secondsLeft <= 3 && { color: colors.behind }]}>{timed && stepLeft !== null ? formatCountdown(stepLeft) : ex?.targetReps ?? ''}</Text>
-            <Text style={styles.capLabel}>{timed ? (secondsLeft >= 60 ? 'min' : 'sec') : repWord(ex?.targetReps ?? 0)}</Text>
-          </View>
-          <View style={styles.flex}>
-            <Text style={styles.exerciseName} numberOfLines={2} adjustsFontSizeToFit accessibilityRole="header">
-              {ex ? nameOf(ex.scaledExerciseId) : ''}
-            </Text>
-            {timed && countReps ? <Text style={styles.maxReps}>As many as you can</Text> : null}
-            {cue ? (
-              <Text style={styles.cue} numberOfLines={2}>
-                {cue}
+        <TapStage onTap={countReps && state.phase === 'active' ? onTap : undefined} style={styles.tapStage}>
+          <Animated.View key={stepKey} entering={riseIn(0)} style={styles.stepHead}>
+            <View style={styles.count} accessible accessibilityLabel={timed ? `${secondsLeft} seconds left` : describeTarget(ex, scoring)}>
+              <Text style={[styles.countNumber, timed && secondsLeft <= 3 && { color: colors.behind }]}>{timed && stepLeft !== null ? formatCountdown(stepLeft) : ex?.targetReps ?? ''}</Text>
+              <Text style={styles.capLabel}>{timed ? (secondsLeft >= 60 ? 'min' : 'sec') : repWord(ex?.targetReps ?? 0)}</Text>
+            </View>
+            <View style={styles.flex}>
+              {scene ? (
+                <Text style={styles.scene} numberOfLines={2}>
+                  {scene}
+                </Text>
+              ) : null}
+              <Text style={styles.exerciseName} numberOfLines={2} adjustsFontSizeToFit accessibilityRole="header">
+                {ex ? nameOf(ex.scaledExerciseId) : ''}
               </Text>
+              {timed && countReps ? <Text style={styles.maxReps}>As many as you can</Text> : null}
+              {cue ? (
+                <Text style={styles.cue} numberOfLines={scene ? 1 : 2}>
+                  {cue}
+                </Text>
+              ) : null}
+            </View>
+          </Animated.View>
+          <View style={styles.room} onLayout={(e) => setRoom({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
+            {last && space > 0 ? (
+              <View pointerEvents="none" style={[styles.halo, { width: space * 1.12, height: space * 1.12 }]}>
+                <FocusLines halo color={readable(color)} inner={25} opacity={colors.scheme === 'light' ? 0.34 : 0.26} />
+              </View>
+            ) : null}
+            {space > 0 && ex && liveDemos ? (
+              <Animated.View key={`fig-${stepKey}`} entering={fadeIn(80, 300)}>
+                {timed && stepLeft !== null ? (
+                  <ProgressRing progress={stepLeft / (ex.durationSec! * 1000)} size={figure} stroke={6} glideMs={TICK_MS + 40}>
+                    <ExerciseAnimation exerciseId={ex.scaledExerciseId} category={exMeta?.category} size={Math.round(figure * 0.76)} background={null} playing={state.phase === 'active'} />
+                  </ProgressRing>
+                ) : (
+                  <ExerciseAnimation exerciseId={ex.scaledExerciseId} category={exMeta?.category} size={figure} playing={state.phase === 'active'} background={null} />
+                )}
+              </Animated.View>
+            ) : space > 0 && timed && stepLeft !== null ? (
+              <ProgressRing progress={stepLeft / (ex!.durationSec! * 1000)} size={figure} stroke={6} glideMs={TICK_MS + 40}>
+                <Text style={styles.ringNumber}>{formatCountdown(stepLeft)}</Text>
+              </ProgressRing>
+            ) : null}
+            {hint && room.h >= 210 ? (
+              <View style={styles.hint}>
+                <Icon name="tap" size={16} color={colors.textSecondary} />
+                <Text style={styles.hintText}>Tap here for every rep</Text>
+              </View>
             ) : null}
           </View>
-        </Animated.View>
-        <View style={styles.room} onLayout={(e) => setRoom(Math.min(e.nativeEvent.layout.width, e.nativeEvent.layout.height))}>
-          {room > 0 && ex && liveDemos ? (
-            <Animated.View key={`fig-${stepKey}`} entering={fadeIn(80, 300)}>
-              {timed && stepLeft !== null ? (
-                <ProgressRing progress={stepLeft / (ex.durationSec! * 1000)} size={figure} stroke={6} glideMs={TICK_MS + 40}>
-                  <ExerciseAnimation exerciseId={ex.scaledExerciseId} category={exMeta?.category} size={Math.round(figure * 0.76)} background={null} playing={state.phase === 'active'} />
-                </ProgressRing>
-              ) : (
-                <ExerciseAnimation exerciseId={ex.scaledExerciseId} category={exMeta?.category} size={figure} playing={state.phase === 'active'} background={null} />
-              )}
-            </Animated.View>
-          ) : room > 0 && timed && stepLeft !== null ? (
-            <ProgressRing progress={stepLeft / (ex!.durationSec! * 1000)} size={figure} stroke={6} glideMs={TICK_MS + 40}>
-              <Text style={styles.ringNumber}>{formatCountdown(stepLeft)}</Text>
-            </ProgressRing>
+        </TapStage>
+        <View style={styles.foot} onLayout={(e) => setFoot(e.nativeEvent.layout.height)}>
+          {last ? (
+            <View style={[styles.nextUp, styles.lastUp]}>
+              <Text style={styles.lastText}>{timed ? 'Last one. Hang on.' : 'Last one. Make it count.'}</Text>
+            </View>
           ) : null}
+          {nextEx && hasNext && (
+            <Animated.View key={`next-${stepKey}`} entering={fadeIn(160, 260)} style={styles.nextUp}>
+              <ExerciseAnimation exerciseId={nextEx.scaledExerciseId} category={meta.get(nextEx.scaledExerciseId)?.category} size={36} playing={false} />
+              <Text style={styles.nextText} numberOfLines={1}>
+                <Text style={styles.nextLabel}>Next </Text>
+                {describeTarget(nextEx, scoring)} · {nameOf(nextEx.scaledExerciseId)}
+              </Text>
+            </Animated.View>
+          )}
         </View>
-        {nextEx && hasNext && (
-          <Animated.View key={`next-${stepKey}`} entering={fadeIn(160, 260)} style={styles.nextUp}>
-            <ExerciseAnimation exerciseId={nextEx.scaledExerciseId} category={meta.get(nextEx.scaledExerciseId)?.category} size={36} playing={false} />
-            <Text style={styles.nextText} numberOfLines={1}>
-              <Text style={styles.nextLabel}>Next </Text>
-              {describeTarget(nextEx, scoring)} · {nameOf(nextEx.scaledExerciseId)}
-            </Text>
-          </Animated.View>
-        )}
       </View>
     );
     controls = (
@@ -871,6 +1102,7 @@ export default function ActiveWorkoutScreen() {
     );
   }
 
+  const undoPill = undoLabel && !paused ? <UndoPill label={undoLabel} onPress={onUndo} style={[styles.undoSpot, isWide && styles.undoWide, { bottom: foot + spacing.lg + spacing.sm }]} /> : null;
   const easier = ex && !ex.done ? meta.get(ex.scaledExerciseId)?.easierVariantId : undefined;
 
   return (
@@ -878,20 +1110,26 @@ export default function ActiveWorkoutScreen() {
       <View style={[styles.container, { paddingHorizontal: gutter }]}>
         {isWide ? (
           <View style={styles.wide}>
-            <View style={[styles.flex, styles.wideStage]}>{stage}</View>
+            <View style={[styles.flex, styles.wideStage]}>
+              {stage}
+              {undoPill}
+            </View>
             <View style={styles.wideSide}>
               {strip}
               {clock}
               <UpNext state={state} meta={meta} scoring={scoring} count={height < 780 ? 2 : 4} />
               <View style={styles.flex} />
               {controls}
-              <Text style={styles.shortcuts}>Space next · ↑ ↓ reps · P pause</Text>
+              <Text style={styles.shortcuts}>Space next, ↑ ↓ reps, U undo, P pause</Text>
             </View>
           </View>
         ) : (
           <>
             {strip}
-            <View style={styles.flex}>{stage}</View>
+            <View style={styles.flex}>
+              {stage}
+              {undoPill}
+            </View>
             <View style={styles.bottom}>
               {clock}
               {controls}
@@ -903,31 +1141,47 @@ export default function ActiveWorkoutScreen() {
       <Animated.View pointerEvents="none" style={[styles.flash, { backgroundColor: flashTone }, flashStyle]} />
       {paused && (
         <Animated.View entering={fadeIn(0, 180)} style={styles.pauseOverlay} accessibilityViewIsModal>
-          <View style={styles.pauseCard}>
-            <View style={styles.centeredBox}>
-              <Bubble>{banter('paused', seed + doneSteps)}</Bubble>
-              <Monster workoutId={state.workoutId} color={color} size={132} mood={style === 'calm' ? 'sleep' : 'idle'} alive accessibilityLabel={workout?.name} />
-              <Text style={styles.clock} accessibilityLabel={`Elapsed time ${formatDuration(elapsed)}`}>
-                {formatDuration(elapsed)}
-              </Text>
+          <ScrollView contentContainerStyle={styles.pauseContent} showsVerticalScrollIndicator={false}>
+            <View style={styles.pauseCard}>
+              <View style={styles.centeredBox}>
+                <Bubble>{banter('paused', seed + doneSteps)}</Bubble>
+                <Monster workoutId={state.workoutId} color={color} size={Math.round(Math.min(132, height * 0.19))} mood={style === 'calm' ? 'sleep' : 'idle'} alive accessibilityLabel={workout?.name} />
+                <Text style={styles.clock} accessibilityLabel={`Elapsed time ${formatDuration(elapsed)}`}>
+                  {formatDuration(elapsed)}
+                </Text>
+              </View>
+              <Text style={styles.secondary}>The clock is stopped. Paused time never counts.</Text>
+              {dare ? <DareReminder text={dare} /> : null}
+              <View style={{ height: spacing.md }} />
+              <Button title="Resume" icon="play" size="lg" onPress={onResume} />
+              {easier && (
+                <Button
+                  title={`Make it easier: ${nameOf(easier)}`}
+                  variant="secondary"
+                  icon="swap"
+                  onPress={onEasier}
+                  accessibilityHint="Swaps this movement for the rest of the workout. The result is saved as scaled."
+                />
+              )}
+              <Button title="End workout" variant="ghost" icon="flag" onPress={onEnd} />
             </View>
-            <Text style={styles.secondary}>The clock is stopped. Paused time never counts.</Text>
-            <View style={{ height: spacing.md }} />
-            <Button title="Resume" icon="play" size="lg" onPress={onResume} />
-            {easier && (
-              <Button
-                title={`Make it easier: ${nameOf(easier)}`}
-                variant="secondary"
-                icon="swap"
-                onPress={onEasier}
-                accessibilityHint="Swaps this movement for the rest of the workout. The result is saved as scaled."
-              />
-            )}
-            <Button title="End workout" variant="ghost" icon="flag" onPress={onEnd} />
-          </View>
+          </ScrollView>
         </Animated.View>
       )}
     </SafeAreaView>
+  );
+}
+
+/** The day's dare, for whoever forgot it three rounds ago. */
+function DareReminder({ text }: { text: string }) {
+  const styles = useStyles();
+  return (
+    <View style={styles.dare} accessible accessibilityLabel={`Today's dare: ${text}`}>
+      <Icon name="dare" size={16} color={colors.accent} />
+      <Text style={styles.dareText} numberOfLines={3}>
+        {text}
+      </Text>
+    </View>
   );
 }
 
@@ -986,7 +1240,6 @@ const useStyles = makeStyles(() => ({
   // Whatever height is left goes to the demo, so nothing ever runs into anything else.
   room: { flex: 1, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   ringNumber: { ...typography.numeral, color: colors.text },
-  ringNumberSmall: { fontSize: 44, lineHeight: 48, letterSpacing: -1.4 },
   nextUp: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 5, paddingLeft: 5, paddingRight: 14, borderRadius: radius.md, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, maxWidth: '100%' },
   nextText: { ...typography.callout, color: colors.textSecondary, flexShrink: 1 },
   left: { textAlign: 'left' },
@@ -1009,7 +1262,19 @@ const useStyles = makeStyles(() => ({
   countdownWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.lg, padding: spacing.md },
   countdownTight: { gap: spacing.sm + 4 },
   countdown: { ...typography.numeral, fontSize: 76, lineHeight: 84, letterSpacing: -3, color: colors.accent },
-  kicker: { ...typography.overline, color: colors.textSecondary, letterSpacing: 2 },
+  restTitle: { ...typography.subheading, color: colors.rest, textAlign: 'center' },
+  tapStage: { flex: 1, alignSelf: 'stretch' },
+  halo: { position: 'absolute' },
+  scene: { ...typography.callout, fontFamily: fonts.semibold, color: colors.accent, marginBottom: 3 },
+  hint: { position: 'absolute', bottom: 0, flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 6, paddingHorizontal: 12, borderRadius: radius.full, backgroundColor: withAlpha(colors.background, 0.82) },
+  hintText: { ...typography.caption, color: colors.textSecondary },
+  lastUp: { paddingHorizontal: 18, paddingVertical: 11, borderColor: colors.accent },
+  lastText: { ...typography.callout, fontFamily: fonts.semibold, color: colors.accent },
+  undoSpot: { position: 'absolute', right: 0 },
+  undoWide: { right: spacing.md },
+  foot: { alignSelf: 'stretch', alignItems: 'center', gap: spacing.sm },
+  dare: { flexDirection: 'row', alignItems: 'center', gap: 8, maxWidth: 420, alignSelf: 'center', paddingHorizontal: spacing.sm },
+  dareText: { ...typography.callout, color: colors.textSecondary, flexShrink: 1 },
   upFirst: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, backgroundColor: colors.surface, borderRadius: radius.xl, borderWidth: 1, borderColor: colors.border, padding: 10, paddingRight: spacing.lg, maxWidth: 420 },
   upFirstName: { ...typography.subheading, color: colors.text, marginTop: 2 },
   label: { ...typography.overline, color: colors.textMuted },
@@ -1020,6 +1285,7 @@ const useStyles = makeStyles(() => ({
   wideSide: { width: 380, gap: spacing.lg },
   shortcuts: { ...typography.caption, color: colors.textMuted, textAlign: 'center' },
   flash: { ...StyleSheet.absoluteFill, opacity: 0 },
-  pauseOverlay: { ...StyleSheet.absoluteFill, backgroundColor: withAlpha(colors.background, 0.97), alignItems: 'center', justifyContent: 'center', padding: spacing.lg },
+  pauseOverlay: { ...StyleSheet.absoluteFill, backgroundColor: withAlpha(colors.background, 0.97) },
+  pauseContent: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.lg },
   pauseCard: { width: '100%', maxWidth: 400, gap: spacing.sm + 2, alignItems: 'stretch' },
 }));

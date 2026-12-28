@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { HatId } from '../content/hats';
 import type { Profile } from '../db/repository';
 import type { AccentId, Appearance } from '../theme/colors';
 
@@ -20,6 +21,8 @@ export interface Settings {
   /** Look and feel (device-only). */
   appearance: Appearance;
   accent: AccentId;
+  /** What the hero has on his head; earned with daily dares. */
+  hat: HatId | null;
   /** Who the main "Rematch" button races when both a best and a last attempt exist. */
   defaultOpponent: DefaultOpponent;
   /** Show the animated demo of the current movement during a workout. */
@@ -44,6 +47,7 @@ export const DEFAULT_SETTINGS: Settings = {
   reminderHour: 18,
   appearance: 'dark',
   accent: 'volt',
+  hat: null,
   defaultOpponent: 'best',
   liveDemos: true,
   restStepSec: 15,

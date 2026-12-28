@@ -38,7 +38,7 @@ function shrinkStep(step: WorkoutExerciseStep, k: number): WorkoutExerciseStep {
  * Formats run by the clock get less time; their rounds are templates that rotate, so dropping
  * one would drop movements. Ladders and countdowns lose their biggest rungs first, so a half is
  * really half the work and the shape survives. With three rounds or fewer there is nothing left
- * to drop, so the sets get smaller instead.
+ * to drop, so the sets get smaller instead. So do the sets of a boss: every phase has to happen.
  */
 export function scaleStructure(structure: WorkoutStructure, fraction: number): WorkoutStructure {
   if (fraction >= 1) return structure;
@@ -50,6 +50,11 @@ export function scaleStructure(structure: WorkoutStructure, fraction: number): W
   if (isTimeBoxed(structure.format)) return scaled;
 
   const { rounds } = structure;
+  if (structure.phases) {
+    // Less work needs less rest: a quarter of a boss is not mostly breaks.
+    const rest = Math.max(20, Math.round(((structure.restBetweenRoundsSec ?? 0) * fraction) / 5) * 5);
+    return { ...scaled, restBetweenRoundsSec: rest, rounds: rounds.map((r) => ({ ...r, steps: r.steps.map((st) => shrinkStep(st, fraction)) })) };
+  }
   const efforts = rounds.map(effort);
   const uneven = Math.max(...efforts) > Math.min(...efforts) * 1.25;
   if (uneven && rounds.length > 3) {

@@ -13,6 +13,8 @@ interface Props {
   exercises: Map<string, ExerciseRow>;
   swaps?: Record<string, string>;
   onExercisePress?: (exerciseId: string) => void;
+  /** Titles of a boss's phases, in order. */
+  phases?: readonly string[];
 }
 
 function stepText(step: WorkoutExerciseStep, structure: WorkoutStructure): string {
@@ -73,7 +75,7 @@ function StepRow({ step, structure, exercises, swaps, onPress, climb }: { step: 
 }
 
 /** Readable breakdown of a workout's structure. */
-export function StructurePreview({ structure, exercises, swaps, onExercisePress }: Props) {
+export function StructurePreview({ structure, exercises, swaps, onExercisePress, phases }: Props) {
   const styles = useStyles();
   const rounds = structure.rounds;
   const identical = rounds.length > 1 && rounds.every((r) => JSON.stringify(r.steps) === JSON.stringify(rounds[0].steps));
@@ -139,6 +141,7 @@ export function StructurePreview({ structure, exercises, swaps, onExercisePress 
           {roundNoun(structure)}
           {r.to > r.from ? 's' : ''} {r.from}
           {r.to > r.from ? `–${r.to}` : ''}
+          {phases?.[r.from - 1] && r.to === r.from ? <Text style={styles.phase}>  {phases[r.from - 1]}</Text> : null}
         </Text>
         {r.steps.map((s, i) => row(s, `${r.from}-${i}`))}
       </View>
@@ -160,6 +163,7 @@ const useStyles = makeStyles(() => ({
   summary: { ...typography.callout, color: colors.textSecondary },
   group: { marginBottom: 2 },
   groupTitle: { ...typography.overline, color: colors.textMuted, paddingHorizontal: spacing.md, paddingTop: spacing.sm + 4, paddingBottom: 6 },
+  phase: { ...typography.callout, fontFamily: fonts.semibold, letterSpacing: 0, textTransform: 'none', color: colors.text },
   step: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 6, paddingHorizontal: 10 },
   stepHover: { backgroundColor: colors.surfaceRaised },
   amount: { fontFamily: fonts.display, fontSize: 17, lineHeight: 22, letterSpacing: -0.3, color: colors.text, minWidth: 40, textAlign: 'right', fontVariant: ['tabular-nums'] },

@@ -1,12 +1,14 @@
 import type { Drawing, MonsterColors } from '../draw';
 import { ANIMALS } from './animals';
+import { GADGETS } from './gadgets';
 import { ROCKS } from './rocks';
 import { strayMonster } from './strays';
 import { THINGS } from './things';
 import { WEATHER } from './weather';
+import { ZOO } from './zoo';
 
 /** One monster per workout, by slug. */
-export const CAST: Record<string, Drawing> = { ...WEATHER, ...ROCKS, ...ANIMALS, ...THINGS };
+export const CAST: Record<string, Drawing> = { ...WEATHER, ...ROCKS, ...ANIMALS, ...THINGS, ...ZOO, ...GADGETS };
 
 /** Colours that differ from the workout's own, and second colours. */
 const COLORS: Record<string, Partial<MonsterColors>> = {
@@ -123,6 +125,27 @@ const COLORS: Record<string, Partial<MonsterColors>> = {
   spark: { body: '#FFA53D', extra: '#E9C79A' },
   dusk: { body: '#F3E3A3', extra: '#7C83FF' },
   spindrift: { body: '#EAF6FF', extra: '#FF9FBC' },
+  squirrel: { body: '#D9773F', extra: '#9A6A3C', belly: '#F8DDBB' },
+  meerkat: { body: '#D8A76A', extra: '#7A5236', belly: '#F6E3C2' },
+  cobra: { body: '#58B368', extra: '#D9A45B', belly: '#F3E7A4' },
+  raccoon: { body: '#A3ABBD', extra: '#3E4458', belly: '#F0F1F6' },
+  kangaroo: { body: '#D98E5F', extra: '#E5404A', belly: '#F6DCC0' },
+  cerberus: { body: '#C97B4A', extra: '#7A4329', belly: '#F6DEBF' },
+  inbox: { body: '#6FA8FF' },
+  piano: { body: '#5B4A94' },
+  parcel: { body: '#D79A5B', extra: '#F0CF9A' },
+  traffic: { body: '#4C5678', extra: '#4FD18B' },
+  umbrella: { body: '#4F93E6', extra: '#C98A4B' },
+  knight: { body: '#A9B4C8', extra: '#E5484D' },
+  burger: { body: '#E8A33D', extra: '#7A4329', belly: '#7CC86A' },
+  accordion: { body: '#E05D6F', extra: '#F3E3C8' },
+  shaker: { body: '#8FCB5E', extra: '#3A4060', belly: '#B9D86A' },
+  manager: { body: '#4A5578', extra: '#8A5A3C' },
+  wizard: { body: '#6A5AE0', extra: '#A97848', belly: '#F2C9A0' },
+  'lava-lamp': { body: '#FF6FAE', extra: '#B4BCD0' },
+  bonsai: { body: '#6FB85F', extra: '#8A5E3C', belly: '#5F86C9' },
+  pie: { body: '#E3A857', extra: '#E5705A' },
+  mirror: { body: '#A8D8EA', extra: '#D9A93F' },
 };
 
 const slugOf = (workoutId: string) => workoutId.replace(/^w-/, '');

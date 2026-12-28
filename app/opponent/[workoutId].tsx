@@ -84,7 +84,7 @@ export default function OpponentScreen() {
             accessibilityLabel={`Rematch attempt ${a.attemptNumber}, ${formatScore(a)}`}
           >
             <View style={[styles.face, a.isPb && { borderColor: colors.pb }]}>
-              <Face size={34} opacity={a.isPb ? 1 : 0.55} />
+              <Face size={34} opacity={a.isPb ? 1 : 0.55} past />
             </View>
             <View style={styles.flex}>
               <View style={styles.titleRow}>

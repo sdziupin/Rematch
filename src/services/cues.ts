@@ -1,6 +1,7 @@
 import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-audio';
 import * as Haptics from 'expo-haptics';
 import * as Speech from 'expo-speech';
+import { voiceOf } from '../content/monsters';
 import { useSettings } from '../store/settingsStore';
 
 /**
@@ -9,7 +10,7 @@ import { useSettings } from '../store/settingsStore';
  * an unsupported browser API must not interrupt a workout.
  */
 
-export type Sound = 'tick' | 'go' | 'done' | 'rest' | 'finish' | 'pb' | 'hit' | 'ko';
+export type Sound = 'tick' | 'go' | 'done' | 'rest' | 'finish' | 'pb' | 'hit' | 'crit' | 'ko' | 'medal' | 'pop';
 
 const SOURCES: Record<Sound, number> = {
   tick: require('../../assets/sounds/tick.wav'),
@@ -19,7 +20,10 @@ const SOURCES: Record<Sound, number> = {
   finish: require('../../assets/sounds/finish.wav'),
   pb: require('../../assets/sounds/pb.wav'),
   hit: require('../../assets/sounds/hit.wav'),
+  crit: require('../../assets/sounds/crit.wav'),
   ko: require('../../assets/sounds/ko.wav'),
+  medal: require('../../assets/sounds/medal.wav'),
+  pop: require('../../assets/sounds/pop.wav'),
 };
 
 let players: Partial<Record<Sound, AudioPlayer>> = {};
@@ -74,11 +78,25 @@ export function haptic(kind: HapticKind = 'light') {
   }
 }
 
+/** Everything it reads out is English, whatever language the phone is in. */
+const LANGUAGE = 'en-US';
+
 export function speak(text: string) {
   if (!useSettings.getState().voice) return;
   try {
     Speech.stop();
-    Speech.speak(text, { rate: 1.02 });
+    Speech.speak(text, { language: LANGUAGE, rate: 1.02 });
+  } catch {
+    // ignore
+  }
+}
+
+/** A monster talks: after the coach, never over them, and each in a voice of its own. */
+export function growl(workoutId: string, text: string) {
+  if (!useSettings.getState().voice) return;
+  const { pitch, rate } = voiceOf(workoutId);
+  try {
+    Speech.speak(text, { language: LANGUAGE, pitch, rate });
   } catch {
     // ignore
   }

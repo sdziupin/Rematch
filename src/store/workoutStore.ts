@@ -15,6 +15,8 @@ interface WorkoutStore {
   setState: (state: ActiveWorkoutState) => void;
   setTimer: (timer: TimerSnapshot) => void;
   addCheckpoints: (checkpoints: OpponentCheckpoint[]) => void;
+  /** Goes back to `state`, as if the checkpoints after the first `keep` never happened. */
+  rewind: (state: ActiveWorkoutState, keep: number) => void;
   clear: () => void;
 }
 
@@ -29,5 +31,6 @@ export const useWorkoutStore = create<WorkoutStore>((set) => ({
   setState: (state) => set({ state }),
   setTimer: (timer) => set({ timer }),
   addCheckpoints: (checkpoints) => set((s) => ({ yourCheckpoints: [...s.yourCheckpoints, ...checkpoints] })),
+  rewind: (state, keep) => set((s) => ({ state, yourCheckpoints: s.yourCheckpoints.slice(0, keep) })),
   clear: () => set({ sessionId: null, state: null, timer: createTimerSnapshot(), opponentSessionId: null, yourCheckpoints: [] }),
 }));

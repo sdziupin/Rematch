@@ -196,6 +196,53 @@ const bandTwist = animate('front', 2800, [key(0, twistTo(-1)), key(0.36, twistTo
   grit: [0.08, 0.44],
 });
 
+// --- Things that are not there: a rope, a box, a sword ---------------------------------------
+
+/** Low and leaning back, one hand long on the rope, the other elbow already past the ribs. */
+const tug = (long: 'L' | 'R', give = 0): Body => {
+  const x = 43 - give;
+  const y = STAND_Y + 11.5;
+  const torso = 189;
+  const n = neckAt(x, y, torso);
+  const reaching: Target = { x: n.x + 23.5, y: n.y + 7 };
+  const pulled: Target = { x: n.x + 5.5, y: n.y + 16 };
+  return {
+    x, y, torso, head: 180,
+    twist: long === 'L' ? -34 : 30,
+    hipTwist: long === 'L' ? -10 : 8,
+    armL: long === 'L' ? reaching : pulled,
+    armR: long === 'L' ? pulled : reaching,
+    legL: ankle(59),
+    legR: ankle(36),
+  };
+};
+const ropePull = animate('side', 1700, [key(0, tug('L')), key(0.12, tug('L')), key(0.42, tug('R', 1.2)), key(0.62, tug('R')), key(0.92, tug('L', 1.2))], {
+  thumbT: 0.05,
+  mood: 'focus',
+  grit: [0.14, 0.44],
+  hands: { L: 'fist', R: 'fist' },
+});
+
+const shelfFloor: Body = { x: 40.5, y: 72.5, torso: 143, head: 156, armL: { x: 58.5, y: 83 }, armR: { x: 57, y: 83.5 }, legL: ankle(51.5), legR: ankle(50) };
+const shelfChest = standSide(50, { armL: [38, 118], armR: [34, 114] });
+const shelfTop: Body = { x: 50, y: STAND_Y - 3.4, torso: 181, head: 188, twist: -38, hipTwist: -10, armL: [158, 170], armR: [170, 178], legL: toe(56.5, 46), legR: toe(55, 46) };
+const topShelf = animate(
+  'side',
+  3400,
+  [key(0, standSide(50)), key(0.22, shelfFloor), key(0.3, shelfFloor), key(0.48, shelfChest), key(0.62, shelfTop, 'out'), key(0.76, shelfTop), key(0.88, shelfChest)],
+  { thumbT: 0.7, mood: 'focus', grit: [0.3, 0.5] },
+);
+
+const enGarde: Body = { x: 45, y: STAND_Y + 5, torso: 178, head: 180, twist: -44, hipTwist: -24, armL: [56, 100], armR: [-112, -168], legL: toe(60), legR: toe(41, 70) };
+const fenceHit: Body = { x: 52, y: 70, torso: 170, head: 176, twist: -58, hipTwist: -30, armL: [92, 92], armR: [-78, -86], legL: toe(83), legR: toe(28, 62) };
+const fencingLunge = animate('side', 2400, [key(0, enGarde), key(0.1, { ...enGarde, y: STAND_Y + 6.4, x: 44 }), key(0.32, fenceHit, 'in'), key(0.5, fenceHit), key(0.82, enGarde)], {
+  thumbT: 0.42,
+  mood: 'focus',
+  grit: [0.12, 0.5],
+  hands: { L: 'fist' },
+  fx: [{ kind: 'trail', on: 'wristL', from: 0.14, to: 0.34, width: 3 }],
+});
+
 export const DAILY_MOTIONS: Record<string, Motion> = {
   march,
   'step-jack': stepJack,
@@ -212,4 +259,7 @@ export const DAILY_MOTIONS: Record<string, Motion> = {
   'band-curl': bandCurl,
   'band-deadlift': bandDeadlift,
   'band-twist': bandTwist,
+  'rope-pull': ropePull,
+  'top-shelf': topShelf,
+  'fencing-lunge': fencingLunge,
 };

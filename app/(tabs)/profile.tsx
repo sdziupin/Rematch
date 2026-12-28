@@ -178,7 +178,7 @@ export default function ProfileScreen() {
         />
         <Setting
           label="Voice coach"
-          hint="Announces each movement and rest."
+          hint="Announces each movement and rest. Monsters talk back between rounds."
           value={profile.voiceEnabled}
           onChange={(v) => {
             void save({ voiceEnabled: v }).then(() => v && speak('Voice coach on. Ten burpees.'));
@@ -416,6 +416,8 @@ function Setting({ label, hint, value, onChange }: { label: string; hint?: strin
         trackColor={{ true: colors.accent, false: colors.surfaceHover }}
         ios_backgroundColor={colors.surfaceHover}
         thumbColor={value ? colors.onAccent : colors.scheme === 'light' ? '#FFFFFF' : colors.textSecondary}
+        // The browser has a colour of its own for the switch that is on.
+        {...(Platform.OS === 'web' ? { activeThumbColor: colors.onAccent } : null)}
         accessibilityLabel={label}
       />
     </View>

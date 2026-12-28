@@ -1,6 +1,8 @@
 import type { AccentId, Palette } from '../theme/colors';
 import { mixHex } from '../theme/colors';
+import type { HatId } from '../content/hats';
 import type { Tone } from './figure';
+import { HAT_LOOKS } from './hats';
 
 /**
  * The hero wears the athlete's accent colour. Each look is picked by hand so suit, gloves and
@@ -36,13 +38,14 @@ const GEAR = {
   sweat: '#9FDCFF',
 };
 
-export function costumeTones(accent: AccentId, p: Palette): Record<Tone, string> {
+export function costumeTones(accent: AccentId, p: Palette, hat: HatId | null = null): Record<Tone, string> {
   const look = LOOKS[accent] ?? LOOKS.volt;
   const light = p.scheme === 'light';
   return {
     ...SKIN,
     ...GEAR,
     ...look,
+    ...HAT_LOOKS[hat ?? 'headband'],
     suitLine: mixHex(look.suitShade, '#1A1A22', 0.18),
     sole: mixHex(look.trimShade, '#1A1A22', 0.62),
     ink: '#141218',

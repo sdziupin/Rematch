@@ -42,6 +42,8 @@ test('reminders skip today once trained and stop when the goal is met', () => {
   assert.equal(plan.length, 3);
   assert.equal(plan[0].title, 'Fight Thursday: one to go this week');
   assert.equal(plan[0].body, 'GOOSE says: "HONK."');
+  const dared = planReminders({ ...input([]), hour: 18, waiting: (d) => ({ ...waiting(d), dare: 'Roar once.' }) }, NOW);
+  assert.equal(dared[0].body, 'GOOSE says: "HONK." The dare: Roar once.');
 
   const met = planReminders({ ...input([at(13), at(14), at(15)]), hour: 18 }, NOW);
   // Goal met: nothing until Monday's new week.

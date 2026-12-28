@@ -95,10 +95,12 @@ export async function saveSessionState(
     .where(and(eq(schema.workoutSessions.id, sessionId), inArray(schema.workoutSessions.status, LIVE_STATUSES)));
 }
 
-export async function appendEvent(sessionId: string, type: string, payload: Record<string, unknown>, elapsedActiveMs: number) {
+export async function appendEvent(sessionId: string, type: string, payload: Record<string, unknown>, elapsedActiveMs: number): Promise<string> {
+  const id = createId();
   await getDb()
     .insert(schema.workoutSessionEvents)
-    .values({ id: createId(), sessionId, type, payloadJson: JSON.stringify(payload), elapsedActiveMs: Math.round(elapsedActiveMs), createdAt: now() });
+    .values({ id, sessionId, type, payloadJson: JSON.stringify(payload), elapsedActiveMs: Math.round(elapsedActiveMs), createdAt: now() });
+  return id;
 }
 
 export async function addCheckpoint(sessionId: string, checkpointKey: string, label: string, elapsedActiveMs: number, reps: number | null = null) {
@@ -115,18 +117,30 @@ const EVENT_NAMES: Partial<Record<EngineEvent['type'], string>> = {
   WorkoutCompleted: 'WorkoutCompleted',
 };
 
+/** The rows one write made, so that it can be taken back. */
+export interface Written {
+  events: string[];
+  checkpoints: string[];
+}
+
 /** Persists engine output: checkpoints become telemetry, the rest goes to the event log. */
-export async function recordEngineEvents(sessionId: string, events: EngineEvent[]) {
-  if (events.length === 0) return;
+export async function recordEngineEvents(sessionId: string, events: EngineEvent[]): Promise<Written> {
+  const written: Written = { events: [], checkpoints: [] };
+  const mark = (list: string[]) => {
+    const id = createId();
+    list.push(id);
+    return id;
+  };
+  if (events.length === 0) return written;
   await withTransaction(async (tx) => {
     const ts = now();
     for (const e of events) {
       if (e.type === 'Checkpoint') {
         if (e.kind !== 'cap') {
-          await tx.insert(schema.workoutCheckpoints).values({ id: createId(), sessionId, checkpointKey: e.key, label: e.label, elapsedActiveMs: Math.round(e.atMs), reps: e.reps, createdAt: ts });
+          await tx.insert(schema.workoutCheckpoints).values({ id: mark(written.checkpoints), sessionId, checkpointKey: e.key, label: e.label, elapsedActiveMs: Math.round(e.atMs), reps: e.reps, createdAt: ts });
         }
         await tx.insert(schema.workoutSessionEvents).values({
-          id: createId(),
+          id: mark(written.events),
           sessionId,
           type: e.kind === 'round' ? 'RoundCompleted' : e.kind === 'step' ? 'ExerciseCompleted' : 'TimeCapReached',
           payloadJson: JSON.stringify({ key: e.key, label: e.label, reps: e.reps, exerciseId: e.exerciseId }),
@@ -139,8 +153,17 @@ export async function recordEngineEvents(sessionId: string, events: EngineEvent[
       const name = EVENT_NAMES[e.type];
       if (!name) continue;
       const { type: _type, atMs, ...payload } = e;
-      await tx.insert(schema.workoutSessionEvents).values({ id: createId(), sessionId, type: name, payloadJson: JSON.stringify(payload), elapsedActiveMs: Math.round(atMs), createdAt: ts });
+      await tx.insert(schema.workoutSessionEvents).values({ id: mark(written.events), sessionId, type: name, payloadJson: JSON.stringify(payload), elapsedActiveMs: Math.round(atMs), createdAt: ts });
     }
+  });
+  return written;
+}
+
+/** A set was ticked off by mistake: its telemetry never happened. */
+export async function forgetWritten(written: Written) {
+  await withTransaction(async (tx) => {
+    if (written.checkpoints.length) await tx.delete(schema.workoutCheckpoints).where(inArray(schema.workoutCheckpoints.id, written.checkpoints));
+    if (written.events.length) await tx.delete(schema.workoutSessionEvents).where(inArray(schema.workoutSessionEvents.id, written.events));
   });
 }
 

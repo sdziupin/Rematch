@@ -1,10 +1,9 @@
-import { loadWorkoutPlan } from '../db/repository';
-import type { PartialKey, ScalingCategory } from '../domain/types';
+import { getWorkoutById, loadWorkoutPlan } from '../db/repository';
+import type { ActiveWorkoutState, PartialKey, ScalingCategory } from '../domain/types';
 import { useSettings } from '../store/settingsStore';
 import { useWorkoutStore } from '../store/workoutStore';
+import { takeDare } from './rewardService';
 import { abandonSession, createSession, getActiveSession } from './sessionService';
-import { getWorkoutById } from '../db/repository';
-import type { ActiveWorkoutState } from '../domain/types';
 
 export interface StartOptions {
   workoutId: string;
@@ -33,6 +32,9 @@ export async function beginWorkout(options: StartOptions): Promise<string> {
     programEnrollmentId: options.programEnrollmentId ?? null,
     programSessionKey: options.programSessionKey ?? null,
   });
+  // The dare is written for the whole workout, so a smaller size keeps the same one.
+  const full = options.partialKey === 'full' ? plan.structure : ((await loadWorkoutPlan(options.workoutId, 'full'))?.structure ?? plan.structure);
+  await takeDare(sessionId, { id: plan.workout.id, kind: plan.workout.kind, structure: full }).catch((error) => console.warn('[rematch] No dare today', error));
   useWorkoutStore.getState().setSession(sessionId, state, options.opponentSessionId ?? null);
   return sessionId;
 }

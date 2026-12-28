@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Text, TextInput, View } from 'react-native';
+import { Platform, Share, Text, TextInput, View } from 'react-native';
 import Animated, { Keyframe, ReduceMotion } from 'react-native-reanimated';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button } from '../../src/components/Button';
 import { CheckpointBreakdown } from '../../src/components/RaceRails';
 import { confirmAction, showToast } from '../../src/components/Dialogs';
@@ -11,11 +12,16 @@ import { arenaTint, FocusLines } from '../../src/components/Arena';
 import { STAGE_LABEL, TomorrowCard } from '../../src/components/DailyCard';
 import { EndScene, type Outcome } from '../../src/components/FightScene';
 import { MonsterTile } from '../../src/components/Monster';
+import { DareResult, medalGap, medalGoal, MedalRow, NewHat, StickerHaul } from '../../src/components/Rewards';
+import { MEDAL_NAME } from '../../src/components/Medal';
 import type { DailyPlan } from '../../src/content/daily';
 import { banter, monsterCard } from '../../src/content/monsters';
+import { bragFor } from '../../src/content/share';
+import { storyOf } from '../../src/content/stories';
 import { getWorkoutById, listWorkouts } from '../../src/db/repository';
 import type { WorkoutRow } from '../../src/db/schema';
 import { battleStyle } from '../../src/domain/battle';
+import { MEDAL_RANK, missingFor, nextMedal } from '../../src/domain/medals';
 import { monstersBeaten, rankFor, type RankProgress } from '../../src/domain/ranks';
 import { compareScores } from '../../src/domain/rematch';
 import { SCALING_LABELS } from '../../src/domain/scaling';
@@ -23,8 +29,10 @@ import type { PartialKey, ScalingCategory } from '../../src/domain/types';
 import { formatDelta, formatDuration, formatRepDelta, formatScore, relativeDay } from '../../src/domain/utils';
 import { useLayout } from '../../src/hooks/useLayout';
 import { getDaily, getTomorrow } from '../../src/services/dailyService';
+import { playSound } from '../../src/services/cues';
 import { getActiveProgram } from '../../src/services/programService';
 import { quickStart } from '../../src/services/quickStart';
+import { confirmDare, getRewards, type Rewards } from '../../src/services/rewardService';
 import { deleteSession, getBeaten, getResultSummary, saveFeedback, toScore, type ResultSummary } from '../../src/services/sessionService';
 import { HEALTH_PROVIDER, getSessionHeartRate, removeSessionFromHealth, type HeartRateSummary } from '../../src/services/healthService';
 import { Icon } from '../../src/components/Icon';
@@ -50,8 +58,14 @@ const INTENSITY = [
   { key: 'too_hard', label: 'Too hard', then: "Noted. Tomorrow's monster comes in a smaller size." },
 ] as const;
 
+const CAN_SHARE = Platform.OS !== 'web' || (typeof navigator !== 'undefined' && 'share' in navigator);
+
+/** After the last punch: the score settles, then the medals drop, then what else there is. */
+const MEDALS_MS = 620;
+const STICKERS_MS = 1500;
+
 /** What a finished workout did for the collection. */
-interface Reward {
+interface Standing {
   /** First time this monster went down. */
   isNew: boolean;
   wins: number;
@@ -75,6 +89,7 @@ export default function ResultScreen() {
   const { sessionId, fresh } = useLocalSearchParams<{ sessionId: string; fresh?: string }>();
   const router = useRouter();
   const { isWide, contentWidth, gutter } = useLayout();
+  const insets = useSafeAreaInsets();
   const [summary, setSummary] = useState<ResultSummary | null>(null);
   const [missing, setMissing] = useState(false);
   const [intensity, setIntensity] = useState<string | null>(null);
@@ -85,7 +100,9 @@ export default function ResultScreen() {
   /** The next part of the workout of the day, offered right after finishing one. */
   const [upNext, setUpNext] = useState<{ workout: WorkoutRow; label: string; partialKey: PartialKey } | null>(null);
   const [tomorrow, setTomorrow] = useState<Tomorrow | null>(null);
-  const [reward, setReward] = useState<Reward | null>(null);
+  const [standing, setStanding] = useState<Standing | null>(null);
+  const [rewards, setRewards] = useState<Rewards | null>(null);
+  const [swearing, setSwearing] = useState(false);
   /** The last punch has landed; the celebration can start. */
   const [landed, setLanded] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -102,6 +119,7 @@ export default function ResultScreen() {
     setIntensity(s.feedback?.intensity ?? null);
     setPain(s.feedback?.painReported ?? false);
     setNote(s.feedback?.note ?? '');
+    if (s.result.isComplete) await getRewards(sessionId).then(setRewards).catch((error) => console.error('[rematch] rewards failed', error));
     if (isFresh && s.session.programEnrollmentId) {
       const active = await getActiveProgram();
       if (active?.progress.complete) setProgramNote(`Program complete: ${active.program.name}. Every session done.`);
@@ -123,7 +141,7 @@ export default function ResultScreen() {
       if (!['warmup', 'cooldown'].includes(kindOf(workoutId) ?? 'benchmark')) {
         const count = monstersBeaten(beaten.keys(), kindOf);
         const rank = rankFor(count);
-        setReward({ isNew: wins === 1, wins, rank, promoted: wins === 1 && rankFor(count - 1).rank !== rank.rank });
+        setStanding({ isNew: wins === 1, wins, rank, promoted: wins === 1 && rankFor(count - 1).rank !== rank.rank });
       }
     }
     useSettings.getState().touch();
@@ -259,6 +277,51 @@ export default function ResultScreen() {
     router.replace({ pathname: '/workout/[id]', params: { id: workout.id, variant: summary.session.workoutVariantId.split('-').pop() } });
   };
 
+  // ---------------------------------------------------------------- what it earned
+  const targets = abandoned ? null : rewards?.targets ?? null;
+  const medal = rewards?.medal ?? null;
+  const handedOver = !isFresh || landed;
+  let medalLine = '';
+  if (targets && rewards) {
+    const next = nextMedal(medal);
+    const had = rewards.before && medal && MEDAL_RANK[rewards.before] > MEDAL_RANK[medal] ? rewards.before : null;
+    if (!medal) medalLine = capped || uncounted ? `Bronze asks for ${medalGoal(targets, 'bronze')}.` : `Bronze is ${medalGap(targets, missingFor(toScore(result), targets, 'bronze'))} away.`;
+    else if (!next) medalLine = rewards.before === 'gold' ? 'Gold again. It was no accident.' : 'Gold. There is nothing above it.';
+    else if (had) medalLine = `${MEDAL_NAME[medal]} this time. ${MEDAL_NAME[had]} is already yours.`;
+    else medalLine = `${MEDAL_NAME[medal]}. ${MEDAL_NAME[next]} is ${medalGap(targets, missingFor(toScore(result), targets, next))} away.`;
+  }
+  const crits = rewards?.crits ?? 0;
+  const ending = outcome === 'won' ? storyOf(result.workoutId)?.end : undefined;
+
+  const onSwear = async () => {
+    if (swearing) return;
+    setSwearing(true);
+    try {
+      await confirmDare(result.sessionId);
+      playSound('medal');
+      setRewards(await getRewards(result.sessionId));
+      useSettings.getState().touch();
+    } catch {
+      showToast('That did not stick. Try again.', { tone: 'error' });
+    } finally {
+      setSwearing(false);
+    }
+  };
+
+  const onShare = async () => {
+    const message = bragFor({
+      name: workout?.name ?? 'a monster',
+      score: byReps ? `${result.scoreReps ?? 0} reps` : formatDuration(result.completionMs),
+      outcome,
+      style: battle,
+      medal,
+      crits,
+      dare: rewards?.dare?.state === 'done' ? rewards.dare.dare.text : null,
+    });
+    // Closing the sheet without sending is an answer too.
+    await Share.share({ message }).catch(() => undefined);
+  };
+
   const sceneWidth = Math.min(isWide ? 440 : contentWidth - gutter * 2, 440);
   const lastWords = banter(outcome === 'left' ? 'unfinished' : outcome === 'capped' ? 'capped' : battle === 'wake' ? 'awake' : battle === 'calm' ? 'asleep' : 'ko', result.sessionId);
 
@@ -290,41 +353,58 @@ export default function ResultScreen() {
         {versus && <Text style={styles.versus}>{versus}</Text>}
       </View>
       <View style={styles.pills}>
-        <Pill label={SCALING_LABELS[result.scalingCategory as ScalingCategory] ?? result.scalingCategory} />
+        {raced ? <Pill label={SCALING_LABELS[result.scalingCategory as ScalingCategory] ?? result.scalingCategory} /> : null}
         {isPb && <Pill label="PB" color={colors.pb} />}
         {vsBest && <Pill label={`${vsBest} vs best`} color={improved ? colors.ahead : colors.behind} />}
+        {crits > 0 && <Pill label={crits === 1 ? '1 critical hit' : `${crits} critical hits`} color={colors.accent} />}
       </View>
-      {isPb && !abandoned && !uncounted && <Text style={styles.note}>{previousBest ? 'Next time, this is the time to beat.' : 'Next time, you race this.'}</Text>}
+      {ending && <Text style={styles.ending}>{ending}</Text>}
+      {targets ? (
+        <View style={styles.medals}>
+          <MedalRow targets={targets} won={handedOver ? medal : null} after={isFresh ? MEDALS_MS : null} />
+          <Text style={styles.medalLine}>{medalLine}</Text>
+        </View>
+      ) : null}
+      {!targets && isPb && !abandoned && !uncounted && <Text style={styles.note}>{previousBest ? 'Next time, this is the time to beat.' : 'Next time, you race this.'}</Text>}
       {uncounted && !abandoned && <Text style={styles.note}>No reps counted this time. Tap + during the fight and they become the score to beat.</Text>}
       {abandoned && workout?.format === 'death_by' && !result.roundsCompleted && <Text style={styles.note}>Minute one got away. Tap Done before each minute runs out: that is how it knows you made it.</Text>}
       {programNote && <Text style={styles.note}>{programNote}</Text>}
     </Animated.View>
   );
 
-  const rewardCard = reward && workout && (
+  const laterOn = isFresh ? STICKERS_MS : null;
+  const dareCard = rewards?.dare && <DareResult outcome={rewards.dare} hats={rewards.hats} busy={swearing} onConfirm={onSwear} />;
+  const hatCard = rewards?.newHat && <NewHat hat={rewards.newHat} after={laterOn} />;
+  const stickerCard = !!rewards?.stickers.length && <StickerHaul stickers={rewards.stickers} after={laterOn} onOpen={() => router.push({ pathname: '/progress', params: { tab: 'rewards' } })} />;
+
+  const standingCard = standing && workout && (
     <Card
       onPress={() => router.push({ pathname: '/progress', params: { tab: 'monsters' } })}
-      accent={reward.promoted ? colors.pb : undefined}
+      accent={standing.promoted ? colors.pb : undefined}
       style={styles.reward}
-      accessibilityLabel={`${reward.isNew ? `${workout.name} joins your collection. ` : ''}Your rank: ${reward.rank.rank.title}.${reward.rank.next ? ` ${reward.rank.toNext} to go for ${reward.rank.next.title}.` : ''}`}
+      accessibilityLabel={`${standing.isNew ? `${workout.name} joins your collection. ` : ''}Your rank: ${standing.rank.rank.title}.${standing.rank.next ? ` ${standing.rank.toNext} to go for ${standing.rank.next.title}.` : ''}`}
     >
       <View style={styles.rewardRow}>
         <MonsterTile workoutId={workout.id} color={workout.identityColor} size={52} mood={battle === 'calm' ? 'sleep' : 'ko'} />
         <View style={styles.rewardText}>
-          <Text style={styles.rewardTitle}>{reward.isNew ? `${workout.name} joins your collection` : `Beaten ${reward.wins} times`}</Text>
+          <Text style={styles.rewardTitle}>{standing.isNew ? `${workout.name} joins your collection` : `Beaten ${standing.wins} times`}</Text>
           <Text style={styles.rewardMore}>{monsterCard(workout.id).species}</Text>
         </View>
       </View>
       <View style={styles.rankRow}>
         <Icon name="trophy" size={15} color={colors.pb} strokeWidth={2.2} />
-        <Text style={[styles.rankTitle, reward.promoted && { color: colors.pb }]}>{reward.promoted ? `New rank: ${reward.rank.rank.title}` : reward.rank.rank.title}</Text>
-        {reward.rank.next ? <Text style={styles.rewardMore}>{reward.rank.toNext} to go</Text> : null}
+        <Text style={[styles.rankTitle, standing.promoted && { color: colors.pb }]}>{standing.promoted ? `New rank: ${standing.rank.rank.title}` : standing.rank.rank.title}</Text>
+        {standing.rank.next ? <Text style={styles.rewardMore}>{standing.rank.toNext} to go</Text> : null}
       </View>
-      {reward.rank.next ? <ProgressBar progress={reward.rank.progress} color={colors.pb} /> : null}
-      <Text style={styles.rankLine}>{reward.promoted || !reward.rank.next ? reward.rank.rank.line : `Next up: ${reward.rank.next.title}`}</Text>
+      {standing.rank.next ? <ProgressBar progress={standing.rank.progress} color={colors.pb} /> : null}
+      <Text style={styles.rankLine}>{standing.promoted || !standing.rank.next ? standing.rank.rank.line : `Next up: ${standing.rank.next.title}`}</Text>
     </Card>
   );
 
+  const rounds = summary.checkpoints.filter((c) => c.checkpointKey.startsWith('round-'));
+  const onTheClock = rounds.map((c, i) => c.elapsedActiveMs - (i > 0 ? rounds[i - 1].elapsedActiveMs : 0));
+  // A round is judged on its work. The rest in front of it would make every round look slower than the first.
+  const worked = rewards?.rounds.length === rounds.length ? rewards.rounds : onTheClock;
   const splits =
     !raced ? null : comparison && comparison.checkpoints.length > 0 ? (
       <Card>
@@ -334,20 +414,19 @@ export default function ResultScreen() {
           items={comparison.checkpoints.map((c) => ({ label: c.label, deltaMs: c.deltaMs, repDelta: (c.youReps ?? 0) - (c.opponentReps ?? 0) }))}
         />
       </Card>
-    ) : summary.checkpoints.filter((c) => c.checkpointKey.startsWith('round-')).length > 0 ? (
+    ) : rounds.length > 0 ? (
       <Card>
         <Text style={styles.cardTitle}>Your splits</Text>
-        {summary.checkpoints
-          .filter((c) => c.checkpointKey.startsWith('round-'))
-          .map((c, i, all) => (
-            <View key={c.checkpointKey} style={styles.splitRow}>
-              <Text style={styles.splitLabel}>{c.label}</Text>
-              <Text style={styles.splitValue}>
-                {formatDuration(c.elapsedActiveMs - (i > 0 ? all[i - 1].elapsedActiveMs : 0))}
-                <Text style={styles.splitTotal}>  {formatDuration(c.elapsedActiveMs)}</Text>
-              </Text>
-            </View>
-          ))}
+        {rounds.map((c, i) => (
+          <View key={c.checkpointKey} style={styles.splitRow}>
+            <Text style={styles.splitLabel}>{c.label}</Text>
+            <Text style={styles.splitValue}>
+              {formatDuration(worked[i])}
+              <Text style={styles.splitTotal}>  {formatDuration(c.elapsedActiveMs)}</Text>
+            </Text>
+          </View>
+        ))}
+        {worked.some((ms, i) => onTheClock[i] - ms >= 1000) ? <Text style={styles.splitNote}>Work only. The clock on the right includes your rests.</Text> : null}
       </Card>
     ) : null;
 
@@ -415,11 +494,7 @@ export default function ResultScreen() {
     </Card>
   );
 
-  const nextCard = upNext ? (
-    <Button title={`${upNext.label}: ${upNext.workout.name}`} icon="play" size="lg" loading={starting} onPress={startNext} accessibilityHint="Starts the next part of today's session" />
-  ) : tomorrow ? (
-    <TomorrowCard plan={tomorrow.plan} workout={tomorrow.workout} onOpen={() => router.push(`/workout/${tomorrow.workout.id}`)} />
-  ) : null;
+  const tomorrowCard = !upNext && tomorrow && <TomorrowCard plan={tomorrow.plan} workout={tomorrow.workout} onOpen={() => router.push(`/workout/${tomorrow.workout.id}`)} />;
 
   /** Blocks come in under a fresh score one after another; an old result is simply there. */
   const stagger = (blocks: React.ReactNode[], from: number) =>
@@ -429,36 +504,56 @@ export default function ResultScreen() {
       </Rise>
     ));
 
-  const actions = (
-    <View style={styles.actions}>
-      {isFresh ? (
+  /** What to do now: always in reach of a tired thumb. */
+  const onward = isFresh && (
+    <View style={styles.onward}>
+      {upNext ? (
         <>
-          {!upNext && <Button title="Done" icon="check" size="lg" onPress={() => router.replace('/today')} />}
-          {upNext && <Button title="Finish for now" icon="check" variant="secondary" onPress={() => router.replace('/today')} />}
-          {workout && !upNext && <Button title="Rematch again" icon="bolt" variant="secondary" onPress={rematchNow} />}
+          <Button title="Not now" variant="secondary" size="lg" onPress={() => router.replace('/today')} accessibilityHint="The rest of today's session waits on Today" />
+          <Button title={`${upNext.label}: ${upNext.workout.name}`} icon="play" size="lg" loading={starting} onPress={startNext} style={styles.grow} accessibilityHint="Starts the next part of today's session" />
         </>
       ) : (
-        workout && <Button title="Open workout" icon="forward" variant="secondary" onPress={() => router.push(`/workout/${workout.id}`)} />
+        <>
+          {workout ? <Button title="Rematch" icon="bolt" variant="secondary" size="lg" onPress={rematchNow} /> : null}
+          <Button title="Done" icon="check" size="lg" onPress={() => router.replace('/today')} style={styles.grow} />
+        </>
       )}
+    </View>
+  );
+
+  const actions = (
+    <View style={styles.actions}>
+      {!isFresh && workout ? <Button title="Open workout" icon="forward" variant="secondary" onPress={() => router.push(`/workout/${workout.id}`)} /> : null}
+      {CAN_SHARE && workout ? <Button title="Tell somebody" icon="share" variant="secondary" onPress={() => void onShare()} accessibilityHint="Opens the share sheet with your result as text" /> : null}
       <Button title="Delete result" variant="ghost" size="sm" onPress={onDelete} />
     </View>
   );
 
   return (
-    <Screen narrow={!isWide}>
+    <Screen
+      narrow={!isWide}
+      footer={
+        onward && !isWide ? (
+          <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, spacing.md) }]}>
+            <View style={styles.footerInner}>{onward}</View>
+          </View>
+        ) : undefined
+      }
+    >
       {!isFresh && <ScreenHeader title="" onBack={() => (router.canGoBack() ? router.back() : router.replace('/progress'))} />}
       {isWide ? (
         <View style={styles.columns}>
           <View style={styles.flex}>
             {score}
-            {stagger([nextCard, splits], 3)}
+            {onward}
+            {stagger([splits, tomorrowCard], 3)}
           </View>
-          <View style={styles.side}>{stagger([rewardCard, heartCard, stats, feedback, actions], 3)}</View>
+          <View style={styles.side}>{stagger([dareCard, hatCard, stickerCard, standingCard, feedback, heartCard, stats, actions], 3)}</View>
         </View>
       ) : (
         <View style={styles.stack}>
           {score}
-          {stagger([nextCard, rewardCard, feedback, splits, heartCard, stats, actions], 3)}
+          {stagger([dareCard, hatCard, stickerCard, standingCard, feedback, tomorrowCard, splits, heartCard, stats, actions], 3)}
         </View>
       )}
     </Screen>
@@ -483,6 +578,9 @@ const useStyles = makeStyles(() => ({
   versus: { ...typography.figure, fontSize: 16, color: colors.textSecondary },
   pills: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, justifyContent: 'center', marginTop: spacing.xs },
   note: { ...typography.callout, color: colors.textSecondary, textAlign: 'center', marginTop: spacing.xs, paddingHorizontal: spacing.lg },
+  ending: { ...typography.callout, color: colors.text, textAlign: 'center', marginTop: spacing.xs, paddingHorizontal: spacing.lg },
+  medals: { alignItems: 'center', gap: spacing.sm, marginTop: spacing.sm + 2 },
+  medalLine: { ...typography.callout, color: colors.textSecondary, textAlign: 'center' },
   reward: { gap: spacing.sm },
   rewardRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   rewardText: { flex: 1 },
@@ -497,10 +595,15 @@ const useStyles = makeStyles(() => ({
   splitLabel: { ...typography.callout, color: colors.text },
   splitValue: { ...typography.figure, color: colors.text },
   splitTotal: { ...typography.caption, color: colors.textMuted },
+  splitNote: { ...typography.caption, color: colors.textSecondary, marginTop: spacing.sm + 2 },
   statsRow: { flexDirection: 'row', justifyContent: 'space-between' },
   heartCard: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, flexWrap: 'wrap' },
   heartIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: withAlpha(colors.behind, 0.12) },
   flexRow: { flex: 1, flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md, minWidth: 200 },
   heartSource: { ...typography.caption, color: colors.textMuted, width: '100%', marginTop: -spacing.xs },
   actions: { gap: spacing.sm + 2 },
+  grow: { flex: 1 },
+  onward: { flexDirection: 'row', gap: spacing.sm + 2 },
+  footer: { borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.background, paddingHorizontal: spacing.md + 4, paddingTop: spacing.sm + 4 },
+  footerInner: { width: '100%', maxWidth: 720, alignSelf: 'center' },
 }));
