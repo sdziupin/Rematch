@@ -4,7 +4,9 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { arenaTint, FocusLines } from '../../src/components/Arena';
 import { Button } from '../../src/components/Button';
 import { BodyMap, Heatmap, WeeklyBars } from '../../src/components/charts';
+import { showToast } from '../../src/components/Dialogs';
 import { HeroFigure } from '../../src/components/ExerciseAnimation';
+import { HealthCard } from '../../src/components/HealthCard';
 import { Icon } from '../../src/components/Icon';
 import { MedalMark } from '../../src/components/Medal';
 import { MonsterTile } from '../../src/components/Monster';
@@ -23,6 +25,16 @@ import type { PartialKey, ScalingCategory } from '../../src/domain/types';
 import { compareScores } from '../../src/domain/rematch';
 import { formatDelta, formatMinutes, formatRepDelta, formatScore, relativeDay } from '../../src/domain/utils';
 import { useLayout } from '../../src/hooks/useLayout';
+import {
+  allowHealthReads,
+  getCachedHealthSnapshot,
+  HEALTH_PROVIDER,
+  healthReadState,
+  openHealthApp,
+  refreshHealthSnapshot,
+  type HealthReadState,
+  type HealthSnapshot,
+} from '../../src/services/healthService';
 import { daresDone, getMedals, getStickers, settleRewards, type EarnedSticker, type MedalCase } from '../../src/services/rewardService';
 import { getBeaten, listHistory, toScore, type Beaten, type HistoryItem } from '../../src/services/sessionService';
 import { getBenchmarkProgress, getTrainingStats, type BenchmarkProgress, type TrainingStats } from '../../src/services/statsService';
@@ -68,6 +80,47 @@ export default function ProgressScreen() {
       })().catch((error) => console.error('[rematch] progress failed to load', error));
     }, [revision, weeklyGoal, weekStartsOn]),
   );
+  const [health, setHealth] = useState<HealthView | null>(null);
+  const [healthBusy, setHealthBusy] = useState(false);
+
+  /** What is known at once, then what the health store says now. */
+  const loadHealth = useCallback(async (alive: () => boolean = () => true) => {
+    const state = await healthReadState();
+    const cached = state === 'ready' ? await getCachedHealthSnapshot() : null;
+    if (!alive()) return;
+    setHealth({ state, snapshot: cached, now: Date.now() });
+    if (state !== 'ready') return;
+    setHealthBusy(true);
+    try {
+      const snapshot = await refreshHealthSnapshot();
+      if (alive()) setHealth({ state, snapshot: snapshot ?? cached, now: Date.now() });
+    } finally {
+      setHealthBusy(false);
+    }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      let focused = true;
+      loadHealth(() => focused).catch((error) => console.warn('[rematch] Health failed to load', error));
+      return () => {
+        focused = false;
+      };
+    }, [loadHealth]),
+  );
+
+  const onAllowHealth = async () => {
+    setHealthBusy(true);
+    try {
+      if (!(await allowHealthReads())) showToast(`${HEALTH_PROVIDER ?? 'Health'} is not available right now.`, { tone: 'error' });
+      await loadHealth();
+    } catch (error) {
+      console.warn('[rematch] Health failed to load', error);
+    } finally {
+      setHealthBusy(false);
+    }
+  };
+
   useEffect(() => {
     if (isView(params.tab)) setView(params.tab);
   }, [params.tab]);
@@ -103,6 +156,20 @@ export default function ProgressScreen() {
 
   const empty = stats.totalSessions === 0;
 
+  const healthCard = health && health.state !== 'unsupported' && (
+    <HealthCard
+      state={health.state}
+      snapshot={health.snapshot}
+      provider={HEALTH_PROVIDER ?? 'Health'}
+      weekStartsOn={weekStartsOn}
+      now={health.now}
+      busy={healthBusy}
+      onTurnOn={() => router.navigate('/profile')}
+      onAllow={() => void onAllowHealth()}
+      onOpenHealth={() => void openHealthApp()}
+    />
+  );
+
   const overview = (
     <View style={styles.stack}>
       <Card style={[styles.totals, !isWide && styles.totalsWrap]}>
@@ -121,6 +188,7 @@ export default function ProgressScreen() {
           <Heatmap columns={stats.heatmap} />
         </Card>
       </Grid>
+      {healthCard}
       <Card style={styles.chartCard}>
         <ChartHeader title="Muscles worked" note="Last 30 days" />
         <View style={styles.bodyRow}>
@@ -262,12 +330,15 @@ export default function ProgressScreen() {
       {header}
       <View style={{ marginTop: spacing.lg }}>
         {empty ? (
-          <EmptyState
-            icon="progress"
-            title="Your progress lives here"
-            body="Streaks, weekly goals, a training calendar, the muscles you've worked and how every workout is trending."
-            action={<Button title="Start a workout" icon="play" onPress={() => router.push('/today')} />}
-          />
+          <View style={styles.stack}>
+            <EmptyState
+              icon="progress"
+              title="Your progress lives here"
+              body="Streaks, weekly goals, a training calendar, the muscles you've worked and how every workout is trending."
+              action={<Button title="Start a workout" icon="play" onPress={() => router.push('/today')} />}
+            />
+            {view === 'overview' && healthCard}
+          </View>
         ) : view === 'overview' ? (
           overview
         ) : view === 'benchmarks' ? (
@@ -278,6 +349,12 @@ export default function ProgressScreen() {
       </View>
     </Screen>
   );
+}
+
+interface HealthView {
+  state: HealthReadState;
+  snapshot: HealthSnapshot | null;
+  now: number;
 }
 
 interface Loot {

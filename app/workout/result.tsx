@@ -22,6 +22,7 @@ import { getWorkoutById, listWorkouts } from '../../src/db/repository';
 import type { WorkoutRow } from '../../src/db/schema';
 import { battleStyle } from '../../src/domain/battle';
 import { MEDAL_RANK, missingFor, nextMedal } from '../../src/domain/medals';
+import { formatCount } from '../../src/domain/healthView';
 import { monstersBeaten, rankFor, type RankProgress } from '../../src/domain/ranks';
 import { compareScores } from '../../src/domain/rematch';
 import { SCALING_LABELS } from '../../src/domain/scaling';
@@ -34,7 +35,7 @@ import { getActiveProgram } from '../../src/services/programService';
 import { quickStart } from '../../src/services/quickStart';
 import { confirmDare, getRewards, type Rewards } from '../../src/services/rewardService';
 import { deleteSession, getBeaten, getResultSummary, saveFeedback, toScore, type ResultSummary } from '../../src/services/sessionService';
-import { HEALTH_PROVIDER, getSessionHeartRate, removeSessionFromHealth, type HeartRateSummary } from '../../src/services/healthService';
+import { HEALTH_PROVIDER, getSessionEnergy, getSessionHeartRate, removeSessionFromHealth, type HeartRateSummary } from '../../src/services/healthService';
 import { Icon } from '../../src/components/Icon';
 import { useSettings } from '../../src/store/settingsStore';
 import { colors, elevation, fonts, radius, readable, spacing, typography, withAlpha, makeStyles } from '../../src/theme';
@@ -96,6 +97,7 @@ export default function ResultScreen() {
   const [note, setNote] = useState('');
   const [programNote, setProgramNote] = useState<string | null>(null);
   const [heart, setHeart] = useState<HeartRateSummary | null>(null);
+  const [energy, setEnergy] = useState<number | null>(null);
   /** The next part of the workout of the day, offered right after finishing one. */
   const [upNext, setUpNext] = useState<{ workout: WorkoutRow; label: string; partialKey: PartialKey } | null>(null);
   const [tomorrow, setTomorrow] = useState<Tomorrow | null>(null);
@@ -163,6 +165,15 @@ export default function ResultScreen() {
       if (retry) clearTimeout(retry);
     };
   }, [sessionId, isFresh]);
+
+  useEffect(() => {
+    if (!sessionId) return;
+    let alive = true;
+    getSessionEnergy(sessionId).then((kcal) => alive && setEnergy(kcal)).catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [sessionId]);
 
   // Reps are the score only when somebody counted them: a warm-up shows its time.
   const byReps = !!summary && summary.result.scoreType === 'reps' && (summary.result.scoreReps ?? 0) > 0 && (summary.workout?.kind ?? 'benchmark') === 'benchmark';
@@ -469,26 +480,34 @@ export default function ResultScreen() {
     </Card>
   );
 
+  // A fourth number would crowd a phone: with energy the row becomes two by two.
+  const energyLabel = energy ? `~${formatCount(energy)} kcal` : null;
+  const half = energyLabel ? styles.half : undefined;
+
   const heartCard = heart && (
     <Card style={styles.heartCard}>
       <View style={styles.heartIcon}>
         <Icon name="heart" size={18} color={colors.behind} strokeWidth={2} />
       </View>
-      <View style={styles.flexRow}>
-        <Stat label="Avg heart rate" value={`${heart.avgBpm}`} small />
-        <Stat label="Peak" value={`${heart.maxBpm}`} small color={colors.behind} />
-        <Stat label="Low" value={`${heart.minBpm}`} small />
+      <View style={[styles.flexRow, energyLabel && styles.twoByTwo]}>
+        <Stat label="Avg heart rate" value={`${heart.avgBpm}`} small style={half} />
+        <Stat label="Peak" value={`${heart.maxBpm}`} small color={colors.behind} style={half} />
+        <Stat label="Low" value={`${heart.minBpm}`} small style={half} />
+        {energyLabel ? <Stat label="Energy" value={energyLabel} small style={half} /> : null}
       </View>
       <Text style={styles.heartSource}>bpm · {HEALTH_PROVIDER}</Text>
     </Card>
   );
 
+  const pbStat = raced && summary.pb ? summary.pb : null;
+  const four = !heart && !!energyLabel && !!pbStat;
   const stats = (
     <Card>
-      <View style={styles.statsRow}>
-        <Stat label="Attempts" value={String(summary.attempts)} small />
-        {raced && summary.pb ? <Stat label="PB" value={formatScore(summary.pb)} color={colors.pb} small /> : null}
-        <Stat label="When" value={relativeDay(result.createdAt)} small />
+      <View style={[styles.statsRow, four && styles.twoByTwo]}>
+        <Stat label="Attempts" value={String(summary.attempts)} small style={four && styles.half} />
+        {pbStat ? <Stat label="PB" value={formatScore(pbStat)} color={colors.pb} small style={four && styles.half} /> : null}
+        <Stat label="When" value={relativeDay(result.createdAt)} small style={four && styles.half} />
+        {!heart && energyLabel ? <Stat label="Energy" value={energyLabel} small style={four && styles.half} /> : null}
       </View>
     </Card>
   );
@@ -596,6 +615,8 @@ const useStyles = makeStyles(() => ({
   splitTotal: { ...typography.caption, color: colors.textMuted },
   splitNote: { ...typography.caption, color: colors.textSecondary, marginTop: spacing.sm + 2 },
   statsRow: { flexDirection: 'row', justifyContent: 'space-between' },
+  twoByTwo: { flexWrap: 'wrap', columnGap: 0, rowGap: spacing.md },
+  half: { width: '50%' },
   heartCard: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, flexWrap: 'wrap' },
   heartIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: withAlpha(colors.behind, 0.12) },
   flexRow: { flex: 1, flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md, minWidth: 200 },

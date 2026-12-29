@@ -18,7 +18,7 @@ import { answersFrom, startOver } from '../../src/services/athleteService';
 import { BackupError, backupFileName, createBackup, parseBackup, restoreBackup, serializeBackup } from '../../src/services/backupService';
 import { haptic, playSound, prepareAudio, speak } from '../../src/services/cues';
 import { saveDeviceSettings } from '../../src/services/deviceSettings';
-import { HEALTH_PROVIDER, connectHealth, disconnectHealth, getHealthAvailability, isHealthSupported, openHealthApp, syncRecentSessionsToHealth } from '../../src/services/healthService';
+import { HEALTH_PROVIDER, connectHealth, disconnectHealth, getHealthAvailability, isHealthSupported, openHealthApp, refreshHealthSnapshot, syncRecentSessionsToHealth } from '../../src/services/healthService';
 import { askForNotifications } from '../../src/services/notificationAccess';
 import { notificationsSupported } from '../../src/services/notificationService';
 import { pickTextFile, saveTextFile } from '../../src/services/fileTransfer';
@@ -213,6 +213,7 @@ export default function ProfileScreen() {
     try {
       const status = await connectHealth();
       if (status === 'authorized') {
+        void refreshHealthSnapshot();
         haptic('success');
         showToast(`Workouts will be saved to ${provider}`, { tone: 'success' });
       } else if (status === 'denied') showToast(deniedHint, { tone: 'error', actionLabel: 'Open', onAction: () => void openHealthApp() });
@@ -253,10 +254,10 @@ export default function ProfileScreen() {
               label={`Sync with ${provider}`}
               hint={
                 Platform.OS === 'ios'
-                  ? 'Finished workouts appear in Health and Fitness with the right workout type and their active time. Calories are estimated from your weight in Health, and heart rate from your Apple Watch shows on each result.'
+                  ? 'Finished workouts appear in Health and Fitness with the right workout type and their active time. Calories are estimated from your weight in Health, and heart rate from your Apple Watch shows on each result. Steps, energy, sleep and other training show on Progress.'
                   : healthAvailability === 'available'
-                    ? 'Finished workouts are written to Health Connect, so Google Fit, Fitbit and other apps see them. Calories are estimated from your weight there, and heart rate from your watch shows on each result.'
-                    : 'Needs the Health Connect app from Google Play. Workouts then reach Google Fit, Fitbit and other apps.'
+                    ? 'Finished workouts are written to Health Connect, so Google Fit, Fitbit and other apps see them. Calories are estimated from your weight there, and heart rate from your watch shows on each result. Steps, energy, sleep and other training show on Progress.'
+                    : 'Needs the Health Connect app from Google Play. Workouts then reach Google Fit, Fitbit and other apps, and steps, energy, sleep and other training show on Progress.'
               }
               value={healthSync}
               onChange={(v) => void toggleHealth(v)}
