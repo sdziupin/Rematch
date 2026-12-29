@@ -61,10 +61,25 @@ export interface HealthWeek {
   kcal: number;
 }
 
+/** More than half of the shorter one happened during the other: one workout, recorded twice. */
+function isSameWorkout(a: HealthWorkoutSample, b: HealthWorkoutSample): boolean {
+  const shared = Math.min(a.end, b.end) - Math.max(a.start, b.start);
+  return shared > Math.min(a.end - a.start, b.end - b.start) / 2;
+}
+
+/** Each workout once, though a watch or another app may have recorded it too. REMATCH's own record wins. */
+function withoutDoubles(workouts: readonly HealthWorkoutSample[]): HealthWorkoutSample[] {
+  const kept = workouts.filter((w) => w.own);
+  for (const w of workouts) {
+    if (!w.own && !kept.some((k) => isSameWorkout(k, w))) kept.push(w);
+  }
+  return kept;
+}
+
 /** This week's training, whoever recorded it. */
 export function weekTotals(workouts: readonly HealthWorkoutSample[], now: number, weekStartsOn = 1): HealthWeek {
   const from = startOfWeek(now, weekStartsOn);
-  const week = workouts.filter((w) => w.start >= from && w.start <= now);
+  const week = withoutDoubles(workouts).filter((w) => w.start >= from && w.start <= now);
   return {
     count: week.length,
     activeMs: week.reduce((sum, w) => sum + w.activeMs, 0),

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { AppState, Pressable, Text, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { arenaTint, FocusLines } from '../../src/components/Arena';
 import { Button } from '../../src/components/Button';
@@ -102,11 +102,18 @@ export default function ProgressScreen() {
   useFocusEffect(
     useCallback(() => {
       let focused = true;
-      loadHealth(() => focused).catch((error) => console.warn('[rematch] Health failed to load', error));
+      const load = () => void loadHealth(() => focused).catch((error) => console.warn('[rematch] Health failed to load', error));
+      load();
+      // Access is often given in the health app, with this screen still open behind it.
+      const sub = AppState.addEventListener('change', (next) => {
+        if (next === 'active') load();
+      });
       return () => {
         focused = false;
+        sub.remove();
       };
-    }, [loadHealth]),
+      // A new day bumps the revision, and today's numbers start over.
+    }, [loadHealth, revision]),
   );
 
   const onAllowHealth = async () => {

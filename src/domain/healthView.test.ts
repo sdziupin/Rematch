@@ -40,6 +40,31 @@ test('the week adds up every source and follows the first day of the week', () =
   assert.deepEqual(weekTotals([], NOW), { count: 0, activeMs: 0, kcal: 0 });
 });
 
+test('a workout recorded twice counts once, as REMATCH saved it', () => {
+  const own = workout(at(6, 9), { own: true, energyKcal: 200 });
+  const watch = workout(at(6, 9) - 2 * MIN, { end: at(6, 9) + 33 * MIN, activeMs: 35 * MIN, energyKcal: 320 });
+  const once = { count: 1, activeMs: 30 * MIN, kcal: 200 };
+  assert.deepEqual(weekTotals([own, watch], NOW), once);
+  assert.deepEqual(weekTotals([watch, own], NOW), once, 'whichever comes first');
+  assert.deepEqual(weekTotals([watch, { ...watch, id: 'copy', source: 'Strava' }], NOW), { count: 1, activeMs: 35 * MIN, kcal: 320 }, 'two other apps');
+});
+
+test('different workouts on one day all count', () => {
+  const morning = workout(at(6, 9), { own: true });
+  const twice = { count: 2, activeMs: 60 * MIN, kcal: 600 };
+  assert.deepEqual(weekTotals([workout(at(6, 12)), morning], NOW), twice);
+  assert.deepEqual(weekTotals([workout(morning.end), morning], NOW), twice, 'back to back');
+  assert.deepEqual(weekTotals([workout(morning.start + 15 * MIN), morning], NOW), twice, 'half is not most of it');
+  assert.equal(weekTotals([workout(morning.start + 14 * MIN), morning], NOW).count, 1);
+});
+
+test('a warm-up and a workout inside one watch recording stay two', () => {
+  const warmup = workout(at(6, 9), { own: true, end: at(6, 9) + 5 * MIN, activeMs: 5 * MIN, energyKcal: 20 });
+  const main = workout(at(6, 9) + 6 * MIN, { own: true });
+  const watch = workout(at(6, 9), { end: at(6, 9) + 40 * MIN, activeMs: 40 * MIN });
+  assert.deepEqual(weekTotals([main, warmup, watch], NOW), { count: 2, activeMs: 35 * MIN, kcal: 320 });
+});
+
 test('workouts from other apps come newest first and leave the input alone', () => {
   const list = [workout(1), workout(3, { own: true }), workout(2)];
   assert.deepEqual(otherWorkouts(list).map((w) => w.start), [2, 1]);

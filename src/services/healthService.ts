@@ -13,6 +13,7 @@ import { getDb } from '../db/client';
 import { getMetaValue, setMetaValue } from '../db/repository';
 import * as schema from '../db/schema';
 import { buildHealthWorkout, selectBackfill, sessionWindow, workoutNotes, type HealthWorkoutDraft } from '../domain/health';
+import { hasHealthData } from '../domain/healthView';
 import { SCALING_LABELS } from '../domain/scaling';
 import { startOfDay } from '../domain/stats';
 import type { ActiveWorkoutState, ScalingCategory } from '../domain/types';
@@ -150,10 +151,13 @@ export async function getCachedHealthSnapshot(): Promise<HealthSnapshot | null> 
   }
 }
 
-/** Young enough to show as it is. Yesterday's never is: it has no today in it. */
+/**
+ * Young enough to show as it is. Yesterday's never is: it has no today in it. Nor is an empty
+ * one: access may have been given a moment ago.
+ */
 function isCurrent(snapshot: HealthSnapshot, now: number, maxAgeMs: number): boolean {
   const age = now - snapshot.fetchedAt;
-  return age >= 0 && age < maxAgeMs && startOfDay(snapshot.fetchedAt) === startOfDay(now);
+  return hasHealthData(snapshot) && age >= 0 && age < maxAgeMs && startOfDay(snapshot.fetchedAt) === startOfDay(now);
 }
 
 /**
@@ -198,6 +202,27 @@ export async function refreshHealthSnapshot(options: { maxAgeMs?: number } = {})
 
 const SAVED_PREFIX = 'health.saved.';
 const savedKey = (sessionId: string) => `${SAVED_PREFIX}${sessionId}`;
+
+interface SavedRecord {
+  /** The platform's record id; '' when it gave none. */
+  id: string;
+  /** The energy handed over with the workout; null when there was none, or for records from before it was kept. */
+  kcal: number | null;
+}
+
+/** Null when the session was never written. Records used to be the bare platform id, or 'saved' without one. */
+async function readSaved(sessionId: string): Promise<SavedRecord | null> {
+  const raw = await getMetaValue(savedKey(sessionId));
+  if (!raw) return null;
+  if (!raw.startsWith('{')) return { id: raw === 'saved' ? '' : raw, kcal: null };
+  try {
+    const { id, kcal } = JSON.parse(raw) as Partial<SavedRecord>;
+    return { id: typeof id === 'string' ? id : '', kcal: typeof kcal === 'number' ? kcal : null };
+  } catch {
+    return { id: '', kcal: null };
+  }
+}
+
 const heartKey = (sessionId: string) => `health.hr.${sessionId}`;
 const inFlight = new Set<string>();
 
@@ -252,7 +277,8 @@ async function exportOne(sessionId: string, bodyMassKg: number | null): Promise<
     const draft = await draftFor(sessionId, bodyMassKg);
     if (!draft) return 'skipped';
     const id = await RematchHealth.saveWorkout(draft);
-    await setMetaValue(savedKey(sessionId), id || 'saved');
+    const record: SavedRecord = { id, kcal: draft.energyKcal };
+    await setMetaValue(savedKey(sessionId), JSON.stringify(record));
     return 'saved';
   } finally {
     inFlight.delete(sessionId);
@@ -311,13 +337,13 @@ export async function syncRecentSessionsToHealth(options: { days?: number; limit
 
 /** Takes a deleted result back out of the health store, if REMATCH put it there. */
 export async function removeSessionFromHealth(sessionId: string): Promise<boolean> {
-  const id = await getMetaValue(savedKey(sessionId));
+  const saved = await readSaved(sessionId);
   await setMetaValue(heartKey(sessionId), null).catch(() => undefined);
-  if (!id) return false;
+  if (!saved) return false;
   await setMetaValue(savedKey(sessionId), null);
   if (!RematchHealth || getHealthAvailability() !== 'available') return false;
   try {
-    return await RematchHealth.deleteWorkout(id === 'saved' ? '' : id, sessionId);
+    return await RematchHealth.deleteWorkout(saved.id, sessionId);
   } catch (error) {
     console.warn('[rematch] Health delete failed', error);
     return false;
@@ -352,10 +378,15 @@ export async function getSessionHeartRate(sessionId: string): Promise<HeartRateS
   return null;
 }
 
-/** The active energy REMATCH estimates for a session, in kcal. Null while syncing is off or without a plausible weight. */
+/**
+ * The active energy of a session, in kcal: what was handed to the health store, or an estimate
+ * where that isn't known. Null while syncing is off or without a plausible weight.
+ */
 export async function getSessionEnergy(sessionId: string): Promise<number | null> {
   if (!RematchHealth || !useSettings.getState().healthSync) return null;
-  // The weight the export reads comes first, so the number on screen is the one written to the health store.
+  const saved = await readSaved(sessionId);
+  if (saved && saved.kcal !== null) return saved.kcal;
+  // The weight the export reads comes first, so an export still under way ends up with the same number.
   const fresh = await RematchHealth.getBodyMassKg().catch(() => null);
   const bodyMassKg = fresh ?? (await getCachedHealthSnapshot())?.vitals?.bodyMassKg ?? null;
   return (await draftFor(sessionId, bodyMassKg))?.energyKcal ?? null;
