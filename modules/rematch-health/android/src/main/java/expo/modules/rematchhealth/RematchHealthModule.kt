@@ -7,14 +7,22 @@ import android.net.Uri
 import android.os.Build
 import android.util.Log
 import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.aggregate.AggregateMetric
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
+import androidx.health.connect.client.records.DistanceRecord
 import androidx.health.connect.client.records.ExerciseSegment
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HeartRateRecord
+import androidx.health.connect.client.records.Record
+import androidx.health.connect.client.records.RestingHeartRateRecord
+import androidx.health.connect.client.records.SleepSessionRecord
+import androidx.health.connect.client.records.StepsRecord
+import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
 import androidx.health.connect.client.records.WeightRecord
 import androidx.health.connect.client.records.metadata.Device
 import androidx.health.connect.client.records.metadata.Metadata
+import androidx.health.connect.client.request.AggregateGroupByPeriodRequest
 import androidx.health.connect.client.request.AggregateRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
@@ -27,10 +35,15 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.interfaces.permissions.PermissionsResponseListener
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.Period
 import java.time.ZoneId
 import java.time.ZoneOffset
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.resume
+import kotlin.math.roundToInt
+import kotlin.reflect.KClass
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -72,6 +85,18 @@ class RematchHealthModule : Module() {
 
     AsyncFunction("getHeartRate") Coroutine { start: Double, end: Double ->
       heartRate(start, end)
+    }
+
+    AsyncFunction("getDailyActivity") Coroutine { days: Int ->
+      dailyActivity(days)
+    }
+
+    AsyncFunction("getVitals") Coroutine { ->
+      vitals()
+    }
+
+    AsyncFunction("getWorkouts") Coroutine { start: Double, end: Double ->
+      workouts(start, end)
     }
 
     AsyncFunction("saveWorkout") Coroutine { workout: WorkoutRecord ->
@@ -201,7 +226,7 @@ class RematchHealthModule : Module() {
       val response = client.readRecords(
         ReadRecordsRequest(
           recordType = WeightRecord::class,
-          timeRangeFilter = TimeRangeFilter.between(now.minus(WEIGHT_LOOKBACK), now),
+          timeRangeFilter = TimeRangeFilter.between(now.minus(VITALS_LOOKBACK), now),
           dataOriginFilter = emptySet(),
           ascendingOrder = false,
           pageSize = 1,
@@ -242,6 +267,329 @@ class RematchHealthModule : Module() {
       null
     }
   }
+
+  /** The granted permissions, or none when Health Connect can't be used: for reads that show what they can get. */
+  private suspend fun readableTypes(): Set<String> {
+    if (availability() != AVAILABLE) return emptySet()
+    return orNull("the granted permissions") { grantedPermissions() } ?: emptySet()
+  }
+
+  /** Runs one part of a read; a failure (a permission withdrawn meanwhile, a provider error) leaves that part null. */
+  private suspend fun <T : Any> orNull(what: String, read: suspend () -> T?): T? =
+    try {
+      read()
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Log.w(TAG, "Could not read $what", e)
+      null
+    }
+
+  /** Steps, active energy and exercise minutes of the last [days] calendar days, oldest first, today last. */
+  private suspend fun dailyActivity(days: Int): List<Map<String, Any?>> {
+    val zone = ZoneId.systemDefault()
+    val now = LocalDateTime.now(zone)
+    val today = now.toLocalDate()
+    val first = today.minusDays(days.coerceIn(1, MAX_DAYS).toLong() - 1)
+    val granted = readableTypes()
+
+    val steps = dailyTotals(granted, READ_STEPS, StepsRecord.COUNT_TOTAL, first, now) { it.toInt() }
+    // Never total calories here: they include the energy the body burns at rest.
+    val energy = dailyTotals(granted, READ_ACTIVE_CALORIES, ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL, first, now) {
+      it.inKilocalories.roundToInt()
+    }
+    val exercise = dailyTotals(granted, READ_EXERCISE, ExerciseSessionRecord.EXERCISE_DURATION_TOTAL, first, now) {
+      wholeMinutes(it)
+    }
+
+    return generateSequence(first) { it.plusDays(1) }.takeWhile { !it.isAfter(today) }.map { day ->
+      mapOf<String, Any?>(
+        "start" to epochMs(day.atStartOfDay(zone).toInstant()),
+        "steps" to steps[day],
+        "activeKcal" to energy[day],
+        "exerciseMin" to exercise[day],
+      )
+    }.toList()
+  }
+
+  /** One metric per calendar day. Days without data are missing; without the permission every day is. */
+  private suspend fun <T : Any> dailyTotals(
+    granted: Set<String>,
+    permission: String,
+    metric: AggregateMetric<T>,
+    first: LocalDate,
+    now: LocalDateTime,
+    convert: (T) -> Int,
+  ): Map<LocalDate, Int> {
+    if (!granted.contains(permission)) return emptyMap()
+    return orNull("a daily total") {
+      val buckets = healthClient().aggregateGroupByPeriod(
+        AggregateGroupByPeriodRequest(
+          metrics = setOf(metric),
+          timeRangeFilter = TimeRangeFilter.between(first.atStartOfDay(), now),
+          timeRangeSlicer = Period.ofDays(1),
+        )
+      )
+      val totals = mutableMapOf<LocalDate, Int>()
+      for (bucket in buckets) {
+        val total = bucket.result[metric] ?: continue
+        totals[bucket.startTime.toLocalDate()] = convert(total)
+      }
+      totals
+    } ?: emptyMap()
+  }
+
+  /** Latest weight, resting heart rate and night of sleep; each is null when there is none or reading it isn't allowed. */
+  private suspend fun vitals(): Map<String, Any?> {
+    val granted = readableTypes()
+    val weight = if (granted.contains(READ_WEIGHT)) orNull("the latest weight") { latest(WeightRecord::class) } else null
+    val resting = if (granted.contains(READ_RESTING_HEART_RATE)) {
+      orNull("the latest resting heart rate") { latest(RestingHeartRateRecord::class) }
+    } else {
+      null
+    }
+    val sleep = if (granted.contains(READ_SLEEP)) orNull("the last night") { lastNight() } else null
+
+    return mapOf<String, Any?>(
+      "bodyMassKg" to weight?.let { (it.weight.inKilograms * 10).roundToInt() / 10.0 },
+      "bodyMassAt" to weight?.let { epochMs(it.time) },
+      "restingBpm" to resting?.beatsPerMinute?.toInt(),
+      "restingBpmAt" to resting?.let { epochMs(it.time) },
+      "sleepMin" to sleep?.let { wholeMinutes(totalOf(it)) },
+      "sleepEndedAt" to sleep?.lastOrNull()?.let { epochMs(it.second) },
+    )
+  }
+
+  private suspend fun <T : Record> latest(recordType: KClass<T>): T? {
+    val now = Instant.now()
+    return healthClient().readRecords(
+      ReadRecordsRequest(
+        recordType = recordType,
+        timeRangeFilter = TimeRangeFilter.between(now.minus(VITALS_LOOKBACK), now),
+        dataOriginFilter = emptySet(),
+        ascendingOrder = false,
+        pageSize = 1,
+        pageToken = null,
+      )
+    ).records.firstOrNull()
+  }
+
+  /** The merged intervals asleep between 18:00 yesterday and now, or null when no sleep was recorded. */
+  private suspend fun lastNight(): List<Pair<Instant, Instant>>? {
+    val zone = ZoneId.systemDefault()
+    val now = Instant.now()
+    val from = LocalDate.now(zone).minusDays(1).atTime(SLEEP_WINDOW_HOUR, 0).atZone(zone).toInstant()
+    val sessions = healthClient().readRecords(
+      ReadRecordsRequest(
+        recordType = SleepSessionRecord::class,
+        // From a day earlier, so a session that began before the window and reaches into it is found too.
+        timeRangeFilter = TimeRangeFilter.between(from.minus(Duration.ofDays(1)), now),
+        dataOriginFilter = emptySet(),
+        ascendingOrder = false,
+        pageSize = 1000,
+        pageToken = null,
+      )
+    ).records
+
+    val asleep = sessions.flatMap { session ->
+      if (session.stages.isEmpty()) {
+        listOf(session.startTime to session.endTime)
+      } else {
+        session.stages.filter { it.stage in ASLEEP_STAGES }.map { it.startTime to it.endTime }
+      }
+    }.mapNotNull { (start, end) ->
+      val clippedStart = maxOf(start, from)
+      val clippedEnd = minOf(end, now)
+      if (clippedEnd.isAfter(clippedStart)) clippedStart to clippedEnd else null
+    }
+    return merge(asleep).takeIf { it.isNotEmpty() }
+  }
+
+  /** Workouts of every app that started in [startMs, endMs), newest first. */
+  private suspend fun workouts(startMs: Double, endMs: Double): List<Map<String, Any?>> {
+    val start = Instant.ofEpochMilli(startMs.toLong())
+    val end = Instant.ofEpochMilli(endMs.toLong())
+    if (!end.isAfter(start)) return emptyList()
+    val granted = readableTypes()
+    if (!granted.contains(READ_EXERCISE)) return emptyList()
+
+    val sessions = orNull("the workouts") {
+      healthClient().readRecords(
+        ReadRecordsRequest(
+          recordType = ExerciseSessionRecord::class,
+          timeRangeFilter = TimeRangeFilter.between(start, end),
+          dataOriginFilter = emptySet(),
+          ascendingOrder = false,
+          pageSize = MAX_WORKOUTS,
+          pageToken = null,
+        )
+      ).records
+    } ?: return emptyList()
+
+    // An aggregate fails as a whole when one of its metrics isn't allowed, so only ask for those that are.
+    val metrics = mutableSetOf<AggregateMetric<*>>()
+    if (granted.contains(READ_ACTIVE_CALORIES)) metrics.add(ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL)
+    if (granted.contains(READ_TOTAL_CALORIES)) metrics.add(TotalCaloriesBurnedRecord.ENERGY_TOTAL)
+    if (granted.contains(READ_DISTANCE)) metrics.add(DistanceRecord.DISTANCE_TOTAL)
+
+    val ownPackage = appContext.reactContext?.packageName
+    val labels = mutableMapOf<String, String>()
+    return sessions
+      .filter { !it.startTime.isBefore(start) && it.startTime.isBefore(end) }
+      .sortedByDescending { it.startTime }
+      .take(MAX_WORKOUTS)
+      .mapIndexed { index, session ->
+        val origin = session.metadata.dataOrigin
+        // Every aggregate is a call of its own and Health Connect limits their rate: only the newest get totals.
+        val totals = if (index < MAX_WORKOUTS_WITH_TOTALS && metrics.isNotEmpty()) {
+          orNull("the totals of a workout") {
+            healthClient().aggregate(
+              AggregateRequest(
+                metrics = metrics,
+                timeRangeFilter = TimeRangeFilter.between(session.startTime, session.endTime),
+                dataOriginFilter = setOf(origin),
+              )
+            )
+          }
+        } else {
+          null
+        }
+        val energy = totals?.get(ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL)
+          ?: totals?.get(TotalCaloriesBurnedRecord.ENERGY_TOTAL)
+        mapOf<String, Any?>(
+          "id" to session.metadata.id,
+          "start" to epochMs(session.startTime),
+          "end" to epochMs(session.endTime),
+          "activeMs" to activeTime(session).toMillis().toDouble(),
+          "kind" to workoutKind(session.exerciseType),
+          "energyKcal" to energy?.inKilocalories,
+          "distanceM" to totals?.get(DistanceRecord.DISTANCE_TOTAL)?.inMeters,
+          "source" to labels.getOrPut(origin.packageName) { appLabel(origin.packageName) },
+          "own" to (origin.packageName == ownPackage),
+        )
+      }
+  }
+
+  private fun activeTime(session: ExerciseSessionRecord): Duration {
+    val pauses = session.segments
+      .filter { it.segmentType == ExerciseSegment.EXERCISE_SEGMENT_TYPE_PAUSE }
+      .map { it.startTime to it.endTime }
+    return Duration.between(session.startTime, session.endTime).minus(totalOf(merge(pauses)))
+  }
+
+  /** The app's name, or its package name when it isn't installed here or Android hides it from REMATCH. */
+  @Suppress("DEPRECATION") // getApplicationInfo(String, Int) is deprecated from Android 13, still fine for a lookup.
+  private fun appLabel(packageName: String): String {
+    val packages = appContext.reactContext?.packageManager ?: return packageName
+    return try {
+      packages.getApplicationLabel(packages.getApplicationInfo(packageName, 0)).toString()
+    } catch (e: PackageManager.NameNotFoundException) {
+      packageName
+    }
+  }
+
+  /** Sorts the intervals and joins those that touch or overlap. */
+  private fun merge(intervals: List<Pair<Instant, Instant>>): List<Pair<Instant, Instant>> {
+    val merged = mutableListOf<Pair<Instant, Instant>>()
+    for ((start, end) in intervals.sortedBy { it.first }) {
+      val last = merged.lastOrNull()
+      if (last != null && !start.isAfter(last.second)) {
+        merged[merged.lastIndex] = last.first to maxOf(last.second, end)
+      } else {
+        merged.add(start to end)
+      }
+    }
+    return merged
+  }
+
+  private fun totalOf(intervals: List<Pair<Instant, Instant>>): Duration =
+    intervals.fold(Duration.ZERO) { sum, (start, end) -> sum.plus(Duration.between(start, end)) }
+
+  private fun wholeMinutes(duration: Duration): Int = (duration.toMillis() / 60_000.0).roundToInt()
+
+  private fun epochMs(instant: Instant): Double = instant.toEpochMilli().toDouble()
+
+  /**
+   * Health Connect exercise type → HealthWorkoutKind. Keep in step with kind(of:) in RematchHealthModule.swift.
+   *
+   * | kind     | Health Connect types                                                                         |
+   * |----------|----------------------------------------------------------------------------------------------|
+   * | strength | strength training, weightlifting, calisthenics                                               |
+   * | hiit     | high intensity interval training, boot camp                                                  |
+   * | run      | running, treadmill running                                                                   |
+   * | walk     | walking, hiking, wheelchair                                                                  |
+   * | ride     | biking, stationary biking                                                                    |
+   * | swim     | pool and open water swimming                                                                 |
+   * | combat   | boxing, martial arts, fencing                                                                |
+   * | mobility | yoga, pilates, stretching, guided breathing                                                  |
+   * | cardio   | elliptical, rowing (HealthKit has one type for boat and machine), stairs, dancing, class     |
+   * | sport    | team, racket, ball, winter, water and outdoor sports, gymnastics                             |
+   * | other    | other workout, anything newer                                                                |
+   */
+  private fun workoutKind(exerciseType: Int): String =
+    when (exerciseType) {
+      ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING,
+      ExerciseSessionRecord.EXERCISE_TYPE_WEIGHTLIFTING,
+      ExerciseSessionRecord.EXERCISE_TYPE_CALISTHENICS -> "strength"
+      ExerciseSessionRecord.EXERCISE_TYPE_HIGH_INTENSITY_INTERVAL_TRAINING,
+      ExerciseSessionRecord.EXERCISE_TYPE_BOOT_CAMP -> "hiit"
+      ExerciseSessionRecord.EXERCISE_TYPE_RUNNING,
+      ExerciseSessionRecord.EXERCISE_TYPE_RUNNING_TREADMILL -> "run"
+      ExerciseSessionRecord.EXERCISE_TYPE_WALKING,
+      ExerciseSessionRecord.EXERCISE_TYPE_HIKING,
+      ExerciseSessionRecord.EXERCISE_TYPE_WHEELCHAIR -> "walk"
+      ExerciseSessionRecord.EXERCISE_TYPE_BIKING,
+      ExerciseSessionRecord.EXERCISE_TYPE_BIKING_STATIONARY -> "ride"
+      ExerciseSessionRecord.EXERCISE_TYPE_SWIMMING_POOL,
+      ExerciseSessionRecord.EXERCISE_TYPE_SWIMMING_OPEN_WATER -> "swim"
+      ExerciseSessionRecord.EXERCISE_TYPE_BOXING,
+      ExerciseSessionRecord.EXERCISE_TYPE_MARTIAL_ARTS,
+      ExerciseSessionRecord.EXERCISE_TYPE_FENCING -> "combat"
+      ExerciseSessionRecord.EXERCISE_TYPE_YOGA,
+      ExerciseSessionRecord.EXERCISE_TYPE_PILATES,
+      ExerciseSessionRecord.EXERCISE_TYPE_STRETCHING,
+      ExerciseSessionRecord.EXERCISE_TYPE_GUIDED_BREATHING -> "mobility"
+      ExerciseSessionRecord.EXERCISE_TYPE_ELLIPTICAL,
+      ExerciseSessionRecord.EXERCISE_TYPE_ROWING,
+      ExerciseSessionRecord.EXERCISE_TYPE_ROWING_MACHINE,
+      ExerciseSessionRecord.EXERCISE_TYPE_STAIR_CLIMBING,
+      ExerciseSessionRecord.EXERCISE_TYPE_STAIR_CLIMBING_MACHINE,
+      ExerciseSessionRecord.EXERCISE_TYPE_DANCING,
+      ExerciseSessionRecord.EXERCISE_TYPE_EXERCISE_CLASS -> "cardio"
+      ExerciseSessionRecord.EXERCISE_TYPE_BADMINTON,
+      ExerciseSessionRecord.EXERCISE_TYPE_BASEBALL,
+      ExerciseSessionRecord.EXERCISE_TYPE_BASKETBALL,
+      ExerciseSessionRecord.EXERCISE_TYPE_CRICKET,
+      ExerciseSessionRecord.EXERCISE_TYPE_FOOTBALL_AMERICAN,
+      ExerciseSessionRecord.EXERCISE_TYPE_FOOTBALL_AUSTRALIAN,
+      ExerciseSessionRecord.EXERCISE_TYPE_FRISBEE_DISC,
+      ExerciseSessionRecord.EXERCISE_TYPE_GOLF,
+      ExerciseSessionRecord.EXERCISE_TYPE_GYMNASTICS,
+      ExerciseSessionRecord.EXERCISE_TYPE_HANDBALL,
+      ExerciseSessionRecord.EXERCISE_TYPE_ICE_HOCKEY,
+      ExerciseSessionRecord.EXERCISE_TYPE_ICE_SKATING,
+      ExerciseSessionRecord.EXERCISE_TYPE_PADDLING,
+      ExerciseSessionRecord.EXERCISE_TYPE_PARAGLIDING,
+      ExerciseSessionRecord.EXERCISE_TYPE_RACQUETBALL,
+      ExerciseSessionRecord.EXERCISE_TYPE_ROCK_CLIMBING,
+      ExerciseSessionRecord.EXERCISE_TYPE_ROLLER_HOCKEY,
+      ExerciseSessionRecord.EXERCISE_TYPE_RUGBY,
+      ExerciseSessionRecord.EXERCISE_TYPE_SAILING,
+      ExerciseSessionRecord.EXERCISE_TYPE_SCUBA_DIVING,
+      ExerciseSessionRecord.EXERCISE_TYPE_SKATING,
+      ExerciseSessionRecord.EXERCISE_TYPE_SKIING,
+      ExerciseSessionRecord.EXERCISE_TYPE_SNOWBOARDING,
+      ExerciseSessionRecord.EXERCISE_TYPE_SNOWSHOEING,
+      ExerciseSessionRecord.EXERCISE_TYPE_SOCCER,
+      ExerciseSessionRecord.EXERCISE_TYPE_SOFTBALL,
+      ExerciseSessionRecord.EXERCISE_TYPE_SQUASH,
+      ExerciseSessionRecord.EXERCISE_TYPE_SURFING,
+      ExerciseSessionRecord.EXERCISE_TYPE_TABLE_TENNIS,
+      ExerciseSessionRecord.EXERCISE_TYPE_TENNIS,
+      ExerciseSessionRecord.EXERCISE_TYPE_VOLLEYBALL,
+      ExerciseSessionRecord.EXERCISE_TYPE_WATER_POLO -> "sport"
+      else -> "other"
+    }
 
   // endregion
 
@@ -386,18 +734,8 @@ class RematchHealthModule : Module() {
       val resumed = pair.getOrNull(1)?.let { Instant.ofEpochMilli(it.toLong()) }
       val pauseEnd = if (resumed != null && resumed.isAfter(paused) && resumed.isBefore(end)) resumed else end
       paused to pauseEnd
-    }.sortedBy { it.first }
-
-    val merged = mutableListOf<Pair<Instant, Instant>>()
-    for ((pauseStart, pauseEnd) in intervals) {
-      val last = merged.lastOrNull()
-      if (last != null && !pauseStart.isAfter(last.second)) {
-        merged[merged.lastIndex] = last.first to maxOf(last.second, pauseEnd)
-      } else {
-        merged.add(pauseStart to pauseEnd)
-      }
     }
-    return merged.map { (pauseStart, pauseEnd) ->
+    return merge(intervals).map { (pauseStart, pauseEnd) ->
       ExerciseSegment(pauseStart, pauseEnd, ExerciseSegment.EXERCISE_SEGMENT_TYPE_PAUSE)
     }
   }
@@ -480,7 +818,20 @@ class RematchHealthModule : Module() {
 
     const val CLIENT_ID_PREFIX = "rematch-"
     const val ENERGY_SUFFIX = "-energy"
-    val WEIGHT_LOOKBACK: Duration = Duration.ofDays(730)
+    val VITALS_LOOKBACK: Duration = Duration.ofDays(730)
+
+    const val MAX_DAYS = 90
+    const val MAX_WORKOUTS = 200
+    const val MAX_WORKOUTS_WITH_TOTALS = 60
+
+    /** The latest night is whatever sleep there is between this hour yesterday and now. */
+    const val SLEEP_WINDOW_HOUR = 18
+    val ASLEEP_STAGES = setOf(
+      SleepSessionRecord.STAGE_TYPE_SLEEPING,
+      SleepSessionRecord.STAGE_TYPE_LIGHT,
+      SleepSessionRecord.STAGE_TYPE_DEEP,
+      SleepSessionRecord.STAGE_TYPE_REM,
+    )
 
     const val AVAILABLE = "available"
     const val NOT_INSTALLED = "notInstalled"
@@ -503,8 +854,27 @@ class RematchHealthModule : Module() {
     val WRITE_ACTIVE_CALORIES = HealthPermission.getWritePermission(ActiveCaloriesBurnedRecord::class)
     val READ_WEIGHT = HealthPermission.getReadPermission(WeightRecord::class)
     val READ_HEART_RATE = HealthPermission.getReadPermission(HeartRateRecord::class)
+    val READ_STEPS = HealthPermission.getReadPermission(StepsRecord::class)
+    val READ_ACTIVE_CALORIES = HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class)
+    val READ_TOTAL_CALORIES = HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class)
+    val READ_EXERCISE = HealthPermission.getReadPermission(ExerciseSessionRecord::class)
+    val READ_RESTING_HEART_RATE = HealthPermission.getReadPermission(RestingHeartRateRecord::class)
+    val READ_SLEEP = HealthPermission.getReadPermission(SleepSessionRecord::class)
+    val READ_DISTANCE = HealthPermission.getReadPermission(DistanceRecord::class)
 
-    /** Must match the uses-permission entries in AndroidManifest.xml. */
-    val PERMISSIONS = listOf(WRITE_EXERCISE, WRITE_ACTIVE_CALORIES, READ_WEIGHT, READ_HEART_RATE)
+    /** Must match the uses-permission entries in AndroidManifest.xml. Only WRITE_EXERCISE decides the status. */
+    val PERMISSIONS = listOf(
+      WRITE_EXERCISE,
+      WRITE_ACTIVE_CALORIES,
+      READ_WEIGHT,
+      READ_HEART_RATE,
+      READ_STEPS,
+      READ_ACTIVE_CALORIES,
+      READ_TOTAL_CALORIES,
+      READ_EXERCISE,
+      READ_RESTING_HEART_RATE,
+      READ_SLEEP,
+      READ_DISTANCE,
+    )
   }
 }

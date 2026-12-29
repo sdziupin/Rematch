@@ -1,8 +1,8 @@
 Pod::Spec.new do |s|
   s.name           = 'RematchHealth'
   s.version        = '1.0.0'
-  s.summary        = 'Writes REMATCH workouts to Apple Health.'
-  s.description    = 'A small HealthKit bridge: authorization, body mass, and saving finished workouts.'
+  s.summary        = 'Writes REMATCH workouts to Apple Health and reads activity for display.'
+  s.description    = 'A small HealthKit bridge: authorization, saving finished workouts, and reading daily activity, vitals and workouts.'
   s.author         = 'REMATCH'
   s.homepage       = 'https://github.com/sdziupin/Rematch'
   s.license        = 'MIT'

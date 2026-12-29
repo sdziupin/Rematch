@@ -15,8 +15,8 @@
       },
       "appleTeamId": "5K9D77KS36",
       "infoPlist": {
-        "NSHealthShareUsageDescription": "REMATCH reads your body weight to estimate the calories of each workout it saves, and your heart rate during a workout to show it on the result.",
-        "NSHealthUpdateUsageDescription": "REMATCH saves your finished workouts to Apple Health, so they count in Fitness alongside everything else."
+        "NSHealthShareUsageDescription": "REMATCH reads your body weight to estimate the calories of each workout it saves, and your heart rate during a workout to show it on the result. It also reads your steps, active energy, exercise minutes, resting heart rate, sleep, workouts and their distances to show your activity and recovery in the app.",
+        "NSHealthUpdateUsageDescription": "REMATCH saves your finished workouts and an estimate of their active energy to Apple Health, so they count in Fitness alongside everything else."
       },
       "entitlements": {
         "com.apple.developer.healthkit": true,
