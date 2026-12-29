@@ -21,7 +21,11 @@ import { monstersBeaten, rankFor } from '../../src/domain/ranks';
 import type { PartialKey, WorkoutStructure } from '../../src/domain/types';
 import { formatScore } from '../../src/domain/utils';
 import { useLayout } from '../../src/hooks/useLayout';
-import { addBand, getDaily, getTomorrow, getWeek, setDailySize, swapDaily, type Daily, type WeekDay } from '../../src/services/dailyService';
+import { mustWarmUp } from '../../src/domain/athlete';
+import { Corner } from '../../src/components/Corner';
+import { swapsReason } from '../../src/domain/body';
+import { limitsFor } from '../../src/services/athleteService';
+import { addBand, getDaily, getNextUp, getWeek, isExtra, setDailySize, setExtra, swapDaily, type Daily, type NextUp, type WeekDay } from '../../src/services/dailyService';
 import { getActiveProgram, type ActiveProgram } from '../../src/services/programService';
 import { haptic, playSound } from '../../src/services/cues';
 import { quickStart } from '../../src/services/quickStart';
@@ -32,6 +36,7 @@ import { useSettings } from '../../src/store/settingsStore';
 import { colors, fonts, makeStyles, radius, spacing, typography } from '../../src/theme';
 
 const BAND_PROMPT = 'daily.band_prompt';
+const PLAN_PROMPT = 'daily.plan_prompt';
 /** Late enough for the day itself to be on screen first. */
 const HAUL_MS = 1800;
 /** Days whose monsters mostly fight with a band. */
@@ -43,7 +48,7 @@ interface Loaded {
   /** Today's workout in every size, as stored. */
   sizes: Partial<Record<PartialKey, WorkoutStructure>>;
   week: WeekDay[];
-  tomorrow: DailyPlan;
+  nextUp: NextUp;
   workouts: Map<string, WorkoutRow>;
   stats: Awaited<ReturnType<typeof getWorkoutStatsMap>>;
   medal: Medal | null;
@@ -55,6 +60,9 @@ interface Loaded {
   pbs: Awaited<ReturnType<typeof getRecentPbs>>;
   inProgress: string | null;
   bandPrompt: boolean;
+  planPrompt: boolean;
+  /** Moves traded because of what the athlete told us. */
+  swaps: Record<string, string>;
 }
 
 export default function TodayScreen() {
@@ -64,13 +72,14 @@ export default function TodayScreen() {
   const revision = useSettings((s) => s.revision);
   const weeklyGoal = useSettings((s) => s.weeklyGoal);
   const weekStartsOn = useSettings((s) => s.weekStartsOn);
+  const athlete = useSettings((s) => s.athlete);
   const [data, setData] = useState<Loaded | null>(null);
   const [starting, setStarting] = useState<StageKey | null>(null);
   const [confirming, setConfirming] = useState(false);
 
   const load = useCallback(async (): Promise<Loaded> => {
     const now = new Date();
-    const [daily, rows, stats, beaten, activeProgram, pbs, training, active, prompt] = await Promise.all([
+    const [daily, rows, stats, beaten, activeProgram, pbs, training, active, prompt, planPrompt] = await Promise.all([
       getDaily(now),
       listWorkouts(),
       getWorkoutStatsMap(),
@@ -80,6 +89,7 @@ export default function TodayScreen() {
       getTrainingStats({ weeklyGoal, weekStartsOn, muscleDays: 7 }),
       getActiveSession(),
       getMetaValue(BAND_PROMPT),
+      getMetaValue(PLAN_PROMPT),
     ]);
     const workouts = new Map(rows.map((w) => [w.id, w]));
     const { workoutId, partialKey } = daily.plan;
@@ -91,7 +101,7 @@ export default function TodayScreen() {
       dare: plan ? await dareToday({ id: workoutId, kind: plan.workout.kind, structure: plan.structure }, now).catch(() => null) : null,
       dared: (await daresDone()).dates,
       week: await getWeek(daily, now),
-      tomorrow: await getTomorrow(now),
+      nextUp: await getNextUp(now),
       workouts,
       stats,
       beaten,
@@ -100,6 +110,8 @@ export default function TodayScreen() {
       pbs,
       inProgress: active ? workouts.get(active.workoutId)?.name ?? 'Workout' : null,
       bandPrompt: prompt === null && !daily.prefs.equipment.includes('band') && BAND_DAYS.has(daily.plan.theme.key),
+      planPrompt: planPrompt === null && !daily.prefs.week,
+      swaps: plan ? (await limitsFor(plan.sizes[partialKey] ?? plan.structure)).swaps : {},
     };
   }, [weeklyGoal, weekStartsOn]);
 
@@ -150,8 +162,10 @@ export default function TodayScreen() {
   };
 
   if (!data) return <Waiting />;
-  const { daily, sizes, week, tomorrow, workouts, stats, beaten, training, program, pbs, inProgress, bandPrompt } = data;
+  const { daily, sizes, week, nextUp, workouts, stats, beaten, training, program, pbs, inProgress, bandPrompt } = data;
   const { plan } = daily;
+  const dayOff = plan.theme.key !== 'off' ? null : isExtra(plan) ? 'fight' : 'rest';
+  const swapped = Object.keys(data.swaps).length;
   const workout = workouts.get(plan.workoutId);
   const stages = daily.stages.flatMap((s): DailyStage[] => {
     const w = workouts.get(s.workoutId);
@@ -196,7 +210,7 @@ export default function TodayScreen() {
         {plan.theme.title}
       </Text>
       <Text style={styles.themeLine}>
-        <Text style={styles.date}>{new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}</Text>  {plan.theme.line}
+        <Text style={styles.date}>{new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}</Text>  {dayOff === 'fight' ? 'You asked for this. We have it in writing.' : plan.theme.line}
       </Text>
     </Rise>
   );
@@ -226,18 +240,28 @@ export default function TodayScreen() {
       wins={beaten.get(workout.id)?.wins ?? 0}
       medal={data.medal}
       dare={data.dare}
+      dayOff={dayOff}
+      canFight={!!plan.extra?.length}
+      onDayOff={(fight) => change(setExtra(daily, fight))}
+      swapped={swapped > 0 && athlete ? { count: swapped, why: swapsReason(data.swaps, athlete) } : null}
       confirming={confirming}
       onConfirmDare={() => void swear()}
       starting={starting}
       onStart={(s) => startNow(s.key, s.workout.id, s.key === 'workout' ? plan.partialKey : 'full')}
       onOpen={(id) => open(id, id === plan.workoutId ? plan.partialKey : undefined)}
+      warmUpFirst={!!athlete && mustWarmUp(athlete.needs)}
       onSize={(key) => change(setDailySize(daily, key))}
       onSwap={() => change(swapDaily(daily))}
     />
   );
 
-  const nextUp = workouts.get(tomorrow.workoutId);
-  const tomorrowCard = dayDone && nextUp && <TomorrowCard plan={tomorrow} workout={nextUp} onOpen={() => open(nextUp.id)} />;
+  const nextWorkout = workouts.get(nextUp.plan.workoutId);
+  const tomorrowCard = (dayDone || dayOff === 'rest') && nextWorkout && <TomorrowCard plan={nextUp.plan} when={nextUp.when} workout={nextWorkout} onOpen={() => open(nextWorkout.id)} />;
+
+  // Their own reason comes up when it can help: at the start of a week, and after a day that got away.
+  const earlier = week.slice(0, Math.max(0, week.findIndex((d) => d.key === plan.date)));
+  const sayWhy = !dayOff && (earlier.every((d) => d.plan.off) || earlier.some((d) => d.state === 'missed'));
+  const advice = !dayDone && <Corner athlete={athlete} why={sayWhy} />;
 
   const goalDone = training.thisWeek >= weeklyGoal;
   const weekCard = (
@@ -318,6 +342,25 @@ export default function TodayScreen() {
     </Card>
   );
 
+  const planCard = data.planPrompt && (
+    <Card style={styles.bar}>
+      <View style={styles.flex}>
+        <Text style={styles.cardTitle}>Make this plan yours</Text>
+        <Text style={styles.secondary}>Your days, your goal, and whatever your knees have to say about it. One minute.</Text>
+      </View>
+      <Button title="Let's go" size="sm" onPress={() => router.push('/onboarding')} />
+      <IconButton
+        icon="close"
+        label="Not now"
+        size={32}
+        onPress={() => {
+          setData({ ...data, planPrompt: false });
+          void setMetaValue(PLAN_PROMPT, 'no');
+        }}
+      />
+    </Card>
+  );
+
   const extras = (
     <View style={styles.row}>
       <Button title="Surprise me" icon="bolt" variant="secondary" onPress={() => router.push('/challenge')} style={styles.flex} />
@@ -355,10 +398,10 @@ export default function TodayScreen() {
       {isWide ? (
         <View style={styles.columns}>
           <View style={styles.main}>{stagger([resumeCard, dayCard], 1)}</View>
-          <View style={styles.side}>{stagger([strip, tomorrowCard, weekCard, programCard, bandCard, extras, pbStrip], 2)}</View>
+          <View style={styles.side}>{stagger([strip, advice, tomorrowCard, planCard, weekCard, programCard, bandCard, extras, pbStrip], 2)}</View>
         </View>
       ) : (
-        <View style={styles.stack}>{stagger([resumeCard, strip, dayCard, tomorrowCard, weekCard, programCard, bandCard, extras, pbStrip], 1)}</View>
+        <View style={styles.stack}>{stagger([resumeCard, strip, dayCard, advice, tomorrowCard, planCard, weekCard, programCard, bandCard, extras, pbStrip], 1)}</View>
       )}
     </Screen>
   );
@@ -368,7 +411,10 @@ export default function TodayScreen() {
 function Waiting() {
   const styles = useStyles();
   const { isWide } = useLayout();
-  const [theme] = useState(() => planDay(new Date(), { level: 'intermediate', minutes: 15, equipment: [], neck: true, push: 0, painAt: null }).theme);
+  const [theme] = useState(() => {
+    const { athlete, goal } = useSettings.getState();
+    return planDay(new Date(), { level: 'intermediate', minutes: 15, equipment: [], neck: true, push: 0, painAt: null, ...(athlete && { week: { days: athlete.days, goal } }) }).theme;
+  });
   return (
     <Screen>
       <View style={styles.header}>

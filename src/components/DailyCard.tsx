@@ -33,15 +33,16 @@ const SIZES: { key: PartialKey; label: string; name: string }[] = [
 const FIXED = 556;
 const DARE_ROW = 84;
 const SIZE_ROW = 70;
+const SWAP_ROW = 30;
 
 /**
  * The start button is always in view without scrolling. The monster gets the room that is left; on
  * tall phones the sizes fit in as well, on low ones the dare waits below the button.
  */
-function fold(room: number, dare: boolean) {
+function fold(room: number, dare: boolean, swaps: boolean) {
   const alone = room - FIXED;
   const withDare = alone - (dare ? DARE_ROW : 0);
-  const withSizes = withDare - SIZE_ROW;
+  const withSizes = withDare - SIZE_ROW - (swaps ? SWAP_ROW : 0);
   const size = withSizes >= 150 ? withSizes : withDare >= 110 ? withDare : alone;
   return { size: Math.round(Math.max(100, Math.min(190, size))), dareFirst: withDare >= 110 };
 }
@@ -60,6 +61,15 @@ interface DailyCardProps {
   /** The best medal in today's size. */
   medal?: Medal | null;
   dare?: DareToday | null;
+  /** On a day off: resting as planned, or fighting anyway. */
+  dayOff?: 'rest' | 'fight' | null;
+  onDayOff: (fight: boolean) => void;
+  /** Whether anybody is around to fight on a day off. After pain there is not. */
+  canFight?: boolean;
+  /** Moves that were traded for the athlete's sake, and why. */
+  swapped?: { count: number; why: string } | null;
+  /** For some people the warm-up is not a suggestion: no button leads around it. */
+  warmUpFirst?: boolean;
   confirming?: boolean;
   onConfirmDare: () => void;
   /** Which part is being started. */
@@ -71,11 +81,11 @@ interface DailyCardProps {
 }
 
 /** The workout of the day: today's monster, what it has to say, and one button that always starts the next part. */
-export function DailyCard({ plan, workout, stages, next, sizes, best, wins, medal, dare, confirming, onConfirmDare, starting, onStart, onOpen, onSize, onSwap }: DailyCardProps) {
+export function DailyCard({ plan, workout, stages, next, sizes, best, wins, medal, dare, dayOff, onDayOff, canFight, swapped, warmUpFirst, confirming, onConfirmDare, starting, onStart, onOpen, onSize, onSwap }: DailyCardProps) {
   const styles = useStyles();
   const { height, isWide } = useLayout();
   const insets = useSafeAreaInsets();
-  const { size, dareFirst } = isWide ? { size: 210, dareFirst: true } : fold(height - insets.top - Math.max(0, insets.bottom - 8), !!dare);
+  const { size, dareFirst } = isWide ? { size: 210, dareFirst: true } : fold(height - insets.top - Math.max(0, insets.bottom - 8), !!dare, !!swapped);
   const color = workout.identityColor;
   const tint = readable(color);
   const card = monsterCard(workout.id);
@@ -88,15 +98,16 @@ export function DailyCard({ plan, workout, stages, next, sizes, best, wins, meda
   const mood = beaten ? finalMood(style, true) : 'idle';
   const line = beaten ? banter(fight ? 'ko' : 'asleep', plan.date) : wins > 0 && fight ? banter('rematch', plan.date) : card.taunt;
 
-  const start = nextStage?.key === 'workout' ? (fight ? `Fight ${workout.name}` : `Start ${workout.name}`) : nextStage?.key === 'warmup' ? 'Warm up' : nextStage?.key === 'cooldown' ? 'Cool down' : null;
+  const start = nextStage?.key === 'workout' ? (fight ? `Fight ${workout.name}` : dayOff === 'rest' ? 'Just stretch' : `Start ${workout.name}`) : nextStage?.key === 'warmup' ? 'Warm up' : nextStage?.key === 'cooldown' ? 'Cool down' : null;
   // The warm-up comes first, but nobody has to look for the way around it.
-  const direct = nextStage?.key === 'warmup' ? fightStage : undefined;
+  const direct = nextStage?.key === 'warmup' && !warmUpFirst ? fightStage : undefined;
 
   const dareRow = dare ? <DareLine today={dare} busy={confirming} onConfirm={onConfirmDare} style={styles.dare} /> : null;
   const startRow =
     nextStage && start ? (
       <View style={styles.start}>
         <Button title={start} icon="play" size="lg" loading={starting === nextStage.key} onPress={() => onStart(nextStage)} style={styles.flex} />
+        {dayOff === 'rest' && canFight ? <Button title="Fight instead" icon="bolt" size="lg" variant="secondary" onPress={() => onDayOff(true)} style={styles.flex} accessibilityHint="Turns the day off into a training day" /> : null}
         {direct ? <Button title={fight ? 'Fight now' : 'Skip it'} icon={fight ? 'bolt' : 'skip'} size="lg" variant="secondary" loading={starting === 'workout'} onPress={() => onStart(direct)} style={styles.flex} accessibilityHint="Skips the warm-up" /> : null}
       </View>
     ) : null;
@@ -106,7 +117,7 @@ export function DailyCard({ plan, workout, stages, next, sizes, best, wins, meda
       <FocusLines color={tint} y={38} inner={27} opacity={colors.scheme === 'light' ? 0.2 : 0.13} />
 
       <View style={styles.tags}>
-        <Pill label={story ? `${story.kind === 'boss' ? 'Boss' : 'Mission'} of the day` : fight ? 'Monster of the day' : 'Slow one of the day'} color={tint} />
+        <Pill label={dayOff === 'rest' ? 'Only if you feel like it' : dayOff === 'fight' ? 'Overtime' : story ? `${story.kind === 'boss' ? 'Boss' : 'Mission'} of the day` : fight ? 'Monster of the day' : 'Slow one of the day'} color={tint} />
         {wins > 0 ? <Pill label={fight ? `Rematch · beaten ${wins}×` : `Done ${wins}×`} /> : <Pill label="New here" />}
       </View>
 
@@ -132,6 +143,14 @@ export function DailyCard({ plan, workout, stages, next, sizes, best, wins, meda
       {dareFirst ? dareRow : null}
       {startRow}
       {dareFirst ? null : dareRow}
+      {swapped && !beaten ? (
+        <Pressable onPress={() => onOpen(workout.id)} accessibilityRole="button" accessibilityHint="Shows the moves" style={(st) => [styles.swapped, st.pressed && styles.pressed]}>
+          <Icon name="swap" size={14} color={tint} strokeWidth={2.2} />
+          <Text style={styles.swappedText} numberOfLines={1}>
+            {swapped.count} {swapped.count === 1 ? 'move' : 'moves'} swapped: {swapped.why}
+          </Text>
+        </Pressable>
+      ) : null}
 
       {!beaten && fight ? (
         <View style={styles.sizes} accessibilityRole="radiogroup" accessibilityLabel="Workout size">
@@ -193,21 +212,26 @@ export function DailyCard({ plan, workout, stages, next, sizes, best, wins, meda
       {!beaten ? (
         <View style={styles.more}>
           <Button title="See the moves" variant="ghost" size="sm" icon="list" onPress={() => onOpen(workout.id)} />
-          {plan.options.length > 1 ? <Button title="Another monster" variant="ghost" size="sm" icon="swap" onPress={onSwap} /> : null}
+          {plan.options.length > 1 ? <Button title={fight ? 'Another monster' : 'Another one'} variant="ghost" size="sm" icon="swap" onPress={onSwap} /> : null}
+          {dayOff === 'fight' ? <Button title="Rest after all" variant="ghost" size="sm" icon="undo" onPress={() => onDayOff(false)} /> : null}
         </View>
       ) : null}
     </View>
   );
 }
 
-/** Who is waiting tomorrow: only an outline, so there is something to come back for. */
-export function TomorrowCard({ plan, workout, onOpen }: { plan: DailyPlan; workout: WorkoutRow; onOpen: () => void }) {
+/** Who is waiting next: only an outline, so there is something to come back for. */
+export function TomorrowCard({ plan, when, workout, onOpen }: { plan: DailyPlan; when: string; workout: WorkoutRow; onOpen: () => void }) {
   const styles = useStyles();
+  // "Wednesday · Strong Wednesday" says it twice.
+  const label = plan.theme.title.includes(when) ? 'Next up' : when;
   return (
-    <Card onPress={onOpen} style={styles.tomorrow} accessibilityLabel={`Tomorrow: ${plan.theme.title}, ${workout.name}`}>
+    <Card onPress={onOpen} style={styles.tomorrow} accessibilityLabel={`${label}: ${plan.theme.title}, ${workout.name}`}>
       <MonsterTile workoutId={workout.id} color={workout.identityColor} size={56} silhouette={colors.scheme === 'light' ? '#A9ABB6' : '#4A4B57'} />
       <View style={styles.flex}>
-        <Text style={styles.tomorrowLabel}>Tomorrow · {plan.theme.title}</Text>
+        <Text style={styles.tomorrowLabel}>
+          {label} · {plan.theme.title}
+        </Text>
         <Text style={styles.tomorrowName}>{workout.name}</Text>
         <Text style={styles.tomorrowMore}>
           {monsterCard(workout.id).species}, {minutesLabel(workout.estimatedMinutesMin, workout.estimatedMinutesMax)}
@@ -246,5 +270,7 @@ const useStyles = makeStyles(() => ({
   start: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md },
   record: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   dare: { marginTop: spacing.md - 2 },
-  more: { flexDirection: 'row', justifyContent: 'center', gap: spacing.sm, marginTop: 6 },
+  more: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: spacing.sm, marginTop: 6 },
+  swapped: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: SWAP_ROW - 8, marginTop: 8 },
+  swappedText: { ...typography.caption, color: colors.textSecondary, flexShrink: 1 },
 }));

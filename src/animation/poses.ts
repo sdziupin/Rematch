@@ -326,7 +326,26 @@ export interface BodyKey {
 
 export const key = (t: number, body: Body, ease?: Ease): BodyKey => ({ t, body, ease });
 
-export interface MotionExtra extends Pick<Motion, 'props' | 'thumbT' | 'fixedX' | 'crop' | 'mood' | 'grit' | 'hands' | 'fx'> {
+/**
+ * A side-view repetition, then the same one with the other arm and leg in front, for movements that
+ * take turns. Keep the feet with `legs: false` when only the arms trade places.
+ */
+export function bothSides(keys: BodyKey[], { legs = true }: { legs?: boolean } = {}): BodyKey[] {
+  const turn = (v: number | undefined) => (v === undefined ? undefined : -v);
+  const swap = (b: Body): Body => ({
+    ...b,
+    armL: b.armR,
+    armR: b.armL,
+    ...(legs && { legL: b.legR, legR: b.legL, footL: b.footR, footR: b.footL }),
+    twist: turn(b.twist),
+    hipTwist: turn(b.hipTwist),
+  });
+  return [...keys.map((k) => ({ ...k, t: k.t / 2 })), ...keys.map((k) => ({ ...k, t: 0.5 + k.t / 2, body: swap(k.body) }))];
+}
+/** What a motion built from `bothSides` has to know about itself. */
+export const TWICE = { twice: true, density: 64 } as const;
+
+export interface MotionExtra extends Pick<Motion, 'twice' | 'props' | 'thumbT' | 'fixedX' | 'crop' | 'mood' | 'grit' | 'hands' | 'fx'> {
   /** Sub-keyframes per full cycle used to keep IK contacts planted (default 32). */
   density?: number;
 }

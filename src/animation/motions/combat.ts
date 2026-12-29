@@ -1,5 +1,5 @@
 import type { Limb, Motion, Near, Prop } from '../skeleton';
-import { FLOOR, SEAT, STAND_Y, animate, armRel, holdBody, key, lineFrom, loop, neckAt, type Body, type LimbSpec, type Target } from '../poses';
+import { FLOOR, SEAT, STAND_Y, TWICE, animate, armRel, bothSides, holdBody, key, lineFrom, loop, neckAt, type Body, type LimbSpec, type Target } from '../poses';
 import { LEG_SHAPES } from './legs';
 import { PLANK } from './push';
 
@@ -73,17 +73,20 @@ const loaded = (y: number): Body => {
 const rising: Body = { x: 49, y: STAND_Y - 8, torso: 184, head: 192, twist: 40, hipTwist: 26, armL: [30, 120], armR: [122, 176], legL: [22, -34], legR: [4, -12], footL: 40, footR: 25 };
 const squatUppercut = animate(
   'side',
-  1700,
-  [
-    key(0, loaded(73.5)),
-    key(0.1, loaded(74)),
-    key(0.24, { ...rising, y: undefined, x: 48, twist: 30, armR: [98, 160], legL: [6, 2], legR: [2, -2], footL: 30, footR: 30 }, 'in'),
-    key(0.36, rising, 'out'),
-    key(0.46, rising),
-    key(0.6, { ...rising, y: undefined, x: 47, twist: 10, armR: [70, 140], legL: [6, 2], legR: [2, -2], footL: 35, footR: 35 }, 'in'),
-    key(0.74, stance({ x: 44, y: 64, torso: 164 }, { legL: ankle(53), legR: ankle(47) }), 'out'),
-  ],
-  { ...FISTS, thumbT: 0.4, mood: 'focus', grit: [0.18, 0.5], fx: [{ kind: 'trail', on: 'wristR', from: 0.14, to: 0.4, width: 3.6 }, { kind: 'dust', at: 0.66 }] },
+  3400,
+  bothSides(
+    [
+      key(0, loaded(73.5)),
+      key(0.1, loaded(74)),
+      key(0.24, { ...rising, y: undefined, x: 48, twist: 30, armR: [98, 160], legL: [6, 2], legR: [2, -2], footL: 30, footR: 30 }, 'in'),
+      key(0.36, rising, 'out'),
+      key(0.46, rising),
+      key(0.6, { ...rising, y: undefined, x: 47, twist: 10, armR: [70, 140], legL: [6, 2], legR: [2, -2], footL: 35, footR: 35 }, 'in'),
+      key(0.74, stance({ x: 44, y: 64, torso: 164 }, { legL: ankle(53), legR: ankle(47) }), 'out'),
+    ],
+    { legs: false },
+  ),
+  { ...FISTS, ...TWICE, thumbT: 0.2, mood: 'focus', grit: [0.18, 0.5], fx: [{ kind: 'trail', on: 'wristR', from: 0.14, to: 0.4, width: 3.6 }, { kind: 'dust', at: 0.66 }] },
 );
 
 // Horse stance: thighs near parallel, back tall, fists at the hips.

@@ -179,11 +179,12 @@ export function ChipRow<T extends string | number>({
   scroll?: boolean;
 }) {
   const styles = useStyles();
+  const { gutter } = useLayout();
   const chips = options.map((o) => <Chip key={String(o)} label={format ? format(o) : String(o)} selected={o === value} onPress={() => onChange(o)} />);
   if (scroll) {
     return (
-      // Keeps its height next to a long list, which would otherwise squeeze it flat.
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll} contentContainerStyle={styles.chipRow}>
+      // Keeps its height next to a long list, which would otherwise squeeze it flat, and runs out to the edges of the screen.
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={[styles.chipScroll, { marginHorizontal: -gutter }]} contentContainerStyle={[styles.chipRow, { paddingHorizontal: gutter }]}>
         {chips}
       </ScrollView>
     );

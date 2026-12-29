@@ -7,7 +7,7 @@ import type { EquipmentId, WorkoutDraft } from './types';
  */
 type Spec = Omit<WorkoutDraft, 'id' | 'format' | 'progressionTier' | 'equipment'> & { equipment?: EquipmentId[] };
 
-const daily = (w: Spec): WorkoutDraft => ({
+export const daily = (w: Spec): WorkoutDraft => ({
   ...w,
   id: `w-${w.slug}`,
   format: w.structure.format,
@@ -148,7 +148,7 @@ const FIGHT: WorkoutDraft[] = [
   daily({
     slug: 'crane', name: 'CRANE', symbol: '🕊', focus: 'lower', difficulty: 'intermediate', identityColor: '#F3F4F8',
     description: 'One leg at a time: balance, slow kicks and single-leg hinges. Looks elegant from far away.',
-    notes: ['Hold a finger on a wall if you need it. The leg still works.', 'Switch the standing leg halfway through every hold.'],
+    notes: ['Hold a finger on a wall if you need it. The leg still works.', 'Halfway through every hold the clock waits while you change legs.'],
     structure: rounds(4, [hold('crane-stance', 40), rep('front-kick', 16), rep('single-leg-deadlift', 14), hold('horse-stance', 40)], 45),
   }),
   daily({
@@ -160,7 +160,7 @@ const FIGHT: WorkoutDraft[] = [
   daily({
     slug: 'goose', name: 'GOOSE', symbol: '🪿', focus: 'conditioning', difficulty: 'intermediate', identityColor: '#FFB04A',
     description: 'Twelve rounds of kicks, knees and duck walks against the angriest bird in the park. Do not make eye contact.',
-    notes: ['Duck walk as low as the knees allow and no lower.', 'Alternate legs on every kick and count them all.'],
+    notes: ['Duck walk as low as the knees allow and no lower.', 'Kick with one leg until the screen says to change. Geese like order.'],
     structure: intervals(40, 20, 12, ['front-kick', 'duck-walk', 'knee-strike', 'side-kick']),
   }),
   daily({
@@ -306,7 +306,7 @@ const SLOW: WorkoutDraft[] = [
   daily({
     slug: 'sloth', name: 'SLOTH', symbol: '🦥', focus: 'mobility', difficulty: 'beginner', equipment: ['mat'], identityColor: '#A98B6B', kind: 'flow',
     description: 'Twelve minutes at sloth speed for the hips, the spine and the bits in between. There is no way to be late.',
-    notes: ['Move at half the speed you think is slow.', 'Two-sided moves: switch halfway through the interval.'],
+    notes: ['Move at half the speed you think is slow.', 'One-sided moves stop in the middle, so you can change over without losing a second.'],
     structure: intervals(50, 10, 12, ['cat-cow', 'open-book', 'hip-flexor-stretch', 'worlds-greatest-stretch', 'bird-dog', 'child-pose']),
   }),
   daily({
@@ -351,7 +351,7 @@ const AROUND: WorkoutDraft[] = [
   daily({
     slug: 'bathtub', name: 'BATHTUB', symbol: '🛁', focus: 'mobility', difficulty: 'beginner', equipment: ['mat'], identityColor: '#A6D8F0', kind: 'cooldown',
     description: 'Hips, spine and breath after a day of legs. Bring your own bubbles.',
-    notes: ['Hip flexors and open books: switch sides halfway.', 'Finish when the breathing is boring.'],
+    notes: ['Hip flexors and open books: turn over when the clock stops for you.', 'Finish when the breathing is boring.'],
     structure: rounds(1, [hold('hip-flexor-stretch', 80), hold('open-book', 80), hold('worlds-greatest-stretch', 60), hold('child-pose', 60), hold('box-breather', 75)]),
   }),
 ];

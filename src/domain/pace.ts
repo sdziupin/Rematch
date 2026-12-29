@@ -24,6 +24,8 @@ const REP_SECONDS: Record<string, number> = {
   'victory-dance': 1.2, 'rope-pull': 1, 'top-shelf': 3.4, burpee: 4.6, 'half-burpee': 3.4, 'bear-crawl': 1, 'crab-walk': 1, inchworm: 6, 'broad-jump': 3, 'plank-jack': 1.1, sprawl: 3, 'squat-thrust': 2.4, 'tuck-jump': 2.2, 'devil-press': 7, 'farmer-carry': 1,
   // Accessory
   'calf-raise': 1.5, 'dumbbell-curl': 2.6, 'lateral-raise': 2.6, 'kettlebell-halo': 3, 'sneak-walk': 2, 'band-curl': 2.8,
+  // Gentle
+  'sit-to-stand': 3.2, 'incline-push-up': 2.3, 'standing-crunch': 1.6, 'side-leg-raise': 2.4, clamshell: 2.4, 'side-bend': 3,
   // Combat
   'jab-cross': 0.7, hook: 0.8, 'fencing-lunge': 2.4, 'squat-uppercut': 2.6, 'knee-strike': 1.4, 'front-kick': 1.6, 'side-kick': 2, 'roundhouse-kick': 2, 'horse-stance-punch': 1, 'bob-and-weave': 1.6, 'sit-up-punch': 3.4, 'dumbbell-punch': 1,
   // Mobility
@@ -45,6 +47,7 @@ const CONTROLLED = new Set([
   'bulgarian-split-squat', 'dumbbell-lunge', 'lunge-knee-drive',
   'leg-raise', 'dead-bug', 'bird-dog', 'hanging-knee-raise', 'toes-to-bar', 'toe-tap', 'band-twist',
   'farmer-carry', 'dumbbell-curl', 'lateral-raise', 'kettlebell-halo', 'sneak-walk', 'band-curl',
+  'sit-to-stand', 'side-leg-raise', 'clamshell', 'side-bend',
   'chin-tuck', 'cat-cow', 'wall-slide', 'head-turn', 'open-book', 'arm-circles', 'leg-swings', 'worlds-greatest-stretch',
 ]);
 export const isControlled = (exerciseId: string): boolean => CONTROLLED.has(exerciseId);

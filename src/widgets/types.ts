@@ -2,7 +2,7 @@
 export interface WorkoutActivityProps {
   name: string;
   color: string;
-  /** What to do now, e.g. "10 Burpees" or "Rest". */
+  /** What to do now, e.g. "10 Burpees", "Rest", "Switch sides" or "Paused". */
   step: string;
   /** e.g. "Round 2 of 5". */
   detail: string;

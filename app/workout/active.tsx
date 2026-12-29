@@ -14,6 +14,7 @@ import { VersusScene } from '../../src/components/FightScene';
 import { Icon } from '../../src/components/Icon';
 import { Monster } from '../../src/components/Monster';
 import { RaceTrack } from '../../src/components/RaceRails';
+import { Flip, SidePips } from '../../src/components/Sides';
 import { Bump, fadeIn, popIn, ProgressRing, riseIn, useFlash } from '../../src/components/motion';
 import { confirmAction, isConfirmOpen } from '../../src/components/Dialogs';
 import { banter, monsterCard } from '../../src/content/monsters';
@@ -24,9 +25,11 @@ import { battleMood, battleStyle, cost, damageFor, healthOf, roundNotches } from
 import { judgeBlow, type Marks } from '../../src/domain/crit';
 import { hasMedals, medalPacer, nextMedal, type Medal } from '../../src/domain/medals';
 import { getLiveRace, getOpponentProgress, opponentRepsAt, type OpponentCheckpoint } from '../../src/domain/rematch';
-import { getElapsedActiveMs, pauseTimer, resumeTimer, startTimer } from '../../src/domain/timer';
+import { eachSide, isMirrored, repsOnSide, sideLine, sideName, switchCue, switchNote, switchSeconds } from '../../src/domain/sides';
+import { getElapsedActiveMs, holdTimer, pauseTimer, resumeTimer, startTimer } from '../../src/domain/timer';
 import type { ActiveWorkoutState } from '../../src/domain/types';
 import { formatCountdown, formatDelta, formatDuration, formatRepDelta, formatRoundsAndReps } from '../../src/domain/utils';
+import { advanceClock, readyNow, switchRemainingMs } from '../../src/engine/clock';
 import {
   advanceRep,
   canCompleteManually,
@@ -37,6 +40,7 @@ import {
   getCheckpointKey,
   getCurrentExercise,
   getCurrentRound,
+  hasOtherSide,
   isExerciseComplete,
   isWindowed,
   liveReps,
@@ -44,20 +48,22 @@ import {
   pauseState,
   restRemainingMs,
   resumeState,
+  sideOf,
+  sideRemainingMs,
   skipRest,
   startWorkout,
   stepRemainingMs,
   stepsPerPass,
   structureLabel,
   swapExercise,
-  tick,
+  switchSide,
   windowRemainingMs,
   type EngineEvent,
   type EngineResult,
 } from '../../src/engine/workoutEngine';
 import { useLayout } from '../../src/hooks/useLayout';
 import { growl, haptic, playSound, prepareAudio, speak, stopSpeaking } from '../../src/services/cues';
-import { cancelRestAlert, scheduleRestAlert } from '../../src/services/notificationService';
+import { cancelRestAlerts, scheduleRestAlerts, type WorkoutAlert } from '../../src/services/notificationService';
 import { CRITICAL, dareOf, getMedalCase } from '../../src/services/rewardService';
 import { afterSessionEnded } from '../../src/services/sessionEffects';
 import {
@@ -94,6 +100,11 @@ const UNDO_SLOW_MS = 20_000;
 const SETTLE_MS = 600;
 /** A break shorter than this has no room for a monster's opinion, spoken after the coach's. */
 const TALK_MS = 10_000;
+/** What the "more time" button adds while changing sides. */
+const MORE_SWITCH_MS = 10_000;
+
+/** How long the clock waits for the other side of this movement. */
+const switchTime = (exerciseId: string) => switchSeconds(exerciseId, useSettings.getState().switchPace) * 1000;
 
 /** Who the athlete is racing: a past attempt or, when there is none, the pace of a medal. */
 interface Rival {
@@ -125,8 +136,13 @@ const openingWords = (workoutId: string, seed: number, rematch: boolean) => phas
 
 function describeTarget(ex: ActiveWorkoutState['rounds'][number]['exercises'][number] | undefined, scoring: string | undefined): string {
   if (!ex) return '';
-  if (ex.durationSec) return scoring === 'reps' && !ex.targetReps ? `${ex.durationSec}s · max reps` : `${ex.durationSec} seconds`;
-  return `${ex.targetReps} ${repWord(ex.targetReps)}`;
+  // An interval that belongs to one side says which; any other one-sided set is shared.
+  const each = ex.side ? `${ex.durationSec} s · ${sideName(ex.scaledExerciseId, ex.side).toLowerCase()}` : eachSide(ex.scaledExerciseId, { reps: ex.targetReps, durationSec: ex.durationSec });
+  if (ex.durationSec) {
+    const open = scoring === 'reps' && !ex.targetReps;
+    return each ? `${each}${open ? ' · max reps' : ''}` : open ? `${ex.durationSec}s · max reps` : `${ex.durationSec} seconds`;
+  }
+  return each ?? `${ex.targetReps} ${repWord(ex.targetReps)}`;
 }
 
 const repWord = (n: number) => (n === 1 ? 'rep' : 'reps');
@@ -137,9 +153,13 @@ function firstCue(ex: ActiveWorkoutState['rounds'][number]['exercises'][number] 
   return cues ? parseJsonArray(cues)[0] ?? '' : '';
 }
 
-function spokenStep(ex: ActiveWorkoutState['rounds'][number]['exercises'][number] | undefined, meta: Meta): string {
+/** `now`: it starts this second, so it also says which side goes first. */
+function spokenStep(ex: ActiveWorkoutState['rounds'][number]['exercises'][number] | undefined, meta: Meta, now = false): string {
   if (!ex) return '';
   const name = meta.get(ex.scaledExerciseId)?.name ?? ex.scaledExerciseId.replace(/-/g, ' ');
+  if (ex.side) return `${name}, ${ex.durationSec} seconds. ${sideLine(ex.scaledExerciseId, ex.side)}`;
+  const each = eachSide(ex.scaledExerciseId, { reps: ex.targetReps, durationSec: ex.durationSec });
+  if (each) return `${name}, ${each.replace(/ s\b/, ' seconds')}.${now ? ` ${sideLine(ex.scaledExerciseId, 1)} first.` : ''}`;
   return ex.durationSec ? `${name}, ${ex.durationSec} seconds` : `${ex.targetReps} ${name}`;
 }
 
@@ -346,6 +366,19 @@ export default function ActiveWorkoutScreen() {
   /** Picks this session's lines out of the many. */
   const seed = useMemo(() => [...(sessionId ?? '')].reduce((sum, c) => sum + c.charCodeAt(0), 0), [sessionId]);
 
+  /** Half of a one-sided set is done: heard, felt, seen and said. */
+  const otherSide = useCallback(
+    (exerciseId: string) => {
+      const words = `${switchCue(exerciseId)}. ${sideLine(exerciseId, 2)}.`;
+      pulse(colors.rest);
+      playSound('switch');
+      haptic('warning');
+      speak(words);
+      AccessibilityInfo.announceForAccessibility(words);
+    },
+    [pulse],
+  );
+
   const cues = useCallback(
     (events: EngineEvent[], s: ActiveWorkoutState) => {
       if (events.some((e) => e.type === 'RestStarted')) pulse(colors.rest);
@@ -365,13 +398,18 @@ export default function ActiveWorkoutScreen() {
         } else if (e.type === 'RestEnded') {
           playSound('go');
         } else if (e.type === 'StepStarted' && s.phase === 'active') {
-          speak(spokenStep(getCurrentExercise(s), meta));
+          speak(spokenStep(getCurrentExercise(s), meta, true));
+        } else if (e.type === 'SideSwitch' && s.phase === 'switch') {
+          otherSide(e.exerciseId);
+        } else if (e.type === 'SideReady' && s.phase === 'active') {
+          playSound('go');
+          haptic('medium');
         } else if (e.type === 'TimeCapReached') {
           haptic('warning');
         }
       }
     },
-    [meta, pulse, seed],
+    [meta, otherSide, pulse, seed],
   );
 
   const apply = useCallback(
@@ -433,25 +471,40 @@ export default function ActiveWorkoutScreen() {
     if (Platform.OS === 'web') return;
     const sub = AppState.addEventListener('change', (next) => {
       if (next === 'active') {
-        void cancelRestAlert();
+        void cancelRestAlerts();
         return;
       }
       if (next !== 'background' || !useSettings.getState().restAlerts) return;
       const { state: s, timer: t } = useWorkoutStore.getState();
-      if (!s || finishing.current || (s.phase !== 'rest' && s.phase !== 'active')) return;
-      const el = getElapsedActiveMs(t);
+      if (!s || finishing.current || (s.phase !== 'rest' && s.phase !== 'active' && s.phase !== 'switch')) return;
+      const at = Date.now();
+      const el = getElapsedActiveMs(t, at);
       if (s.phase === 'rest') {
         const left = restRemainingMs(s, el);
         const upcoming = s.rounds[s.currentRoundIndex + 1]?.exercises[0];
-        if (left && left > 0) void scheduleRestAlert(Date.now() + left, 'Rest is over', upcoming ? `Next: ${spokenStep(upcoming, metaRef.current)}` : 'Back to work.');
+        if (left && left > 0) void scheduleRestAlerts([{ at: at + left, title: 'Rest is over', body: upcoming ? `Next: ${spokenStep(upcoming, metaRef.current)}` : 'Back to work.' }]);
         return;
       }
       const left = stepRemainingMs(s, el) ?? windowRemainingMs(s, el);
-      if (left && left > 0) void scheduleRestAlert(Date.now() + left, 'Time', `${spokenStep(getCurrentExercise(s), metaRef.current)} is done.`);
+      if (!left) return;
+      const ex = getCurrentExercise(s);
+      const id = ex?.scaledExerciseId ?? '';
+      const alerts: WorkoutAlert[] = [];
+      let end = at + left;
+      if (s.phase === 'switch') {
+        const wait = switchRemainingMs(s, t, at) ?? 0;
+        alerts.push({ at: at + wait, title: 'Go', body: `${sideLine(id, 2)}.` });
+        end += wait;
+      } else if (s.switchAtMs != null) {
+        alerts.push({ at: at + Math.max(0, s.switchAtMs - el), title: switchCue(id), body: `${sideLine(id, 2)}. The clock is waiting.` });
+        end += switchTime(id);
+      }
+      alerts.push({ at: end, title: 'Time', body: `${metaRef.current.get(id)?.name ?? 'This movement'} is done.` });
+      void scheduleRestAlerts(alerts);
     });
     return () => {
       sub.remove();
-      void cancelRestAlert();
+      void cancelRestAlerts();
     };
   }, []);
 
@@ -461,32 +514,39 @@ export default function ActiveWorkoutScreen() {
   persistRef.current = persist;
 
   // ---------------------------------------------------------------- clock
+  /** Everything the clock has done on its own by now. True when a moment passed that a tap could have been meant for. */
+  const catchUp = useCallback((at = Date.now()): boolean => {
+    const { state: s, timer: t } = useWorkoutStore.getState();
+    if (!s || finishing.current || (s.phase !== 'active' && s.phase !== 'switch' && s.phase !== 'rest')) return false;
+    const r = advanceClock(s, t, at, switchTime);
+    if (r.timer !== t) useWorkoutStore.getState().setTimer(r.timer);
+    if (r.state !== s) applyRef.current(r);
+    return r.events.length > 0;
+  }, []);
+
   useEffect(() => {
     const id = setInterval(() => {
       const at = Date.now();
       setNow(at);
+      catchUp(at);
       const { state: s, timer: t } = useWorkoutStore.getState();
-      if (!s || finishing.current) return;
-      if (s.phase === 'active' || s.phase === 'rest') {
-        const el = getElapsedActiveMs(t, at);
-        const r = tick(s, el);
-        if (r.state !== s) applyRef.current(r);
-        if (finishing.current) return;
-        // 3-2-1 beeps before a timed step, rest or window ends.
-        const remaining = r.state.phase === 'rest' ? restRemainingMs(r.state, el) : stepRemainingMs(r.state, el) ?? windowRemainingMs(r.state, el);
-        if (remaining !== null && remaining > 0 && remaining <= 3000) {
-          const key = `${r.state.phase}-${r.state.currentRoundIndex}-${r.state.currentExerciseIndex}-${Math.ceil(remaining / 1000)}`;
-          if (key !== lastBeep.current) {
-            lastBeep.current = key;
-            playSound('tick');
-            haptic('light');
-          }
+      if (!s || finishing.current || (s.phase !== 'active' && s.phase !== 'switch' && s.phase !== 'rest')) return;
+      const el = getElapsedActiveMs(t, at);
+      // 3-2-1 beeps before a timed step, a side, a rest or a window ends. A quick change of sides has no room for three.
+      const remaining = s.phase === 'rest' ? restRemainingMs(s, el) : s.phase === 'switch' ? switchRemainingMs(s, t, at) : sideRemainingMs(s, el) ?? windowRemainingMs(s, el);
+      const from = s.phase === 'switch' ? Math.min(3000, switchTime(getCurrentExercise(s)?.scaledExerciseId ?? '') - 1000) : 3000;
+      if (remaining !== null && remaining > 0 && remaining <= from) {
+        const key = `${s.phase}-${s.side}-${s.currentRoundIndex}-${s.currentExerciseIndex}-${Math.ceil(remaining / 1000)}`;
+        if (key !== lastBeep.current) {
+          lastBeep.current = key;
+          playSound('tick');
+          haptic('light');
         }
-        persistRef.current(r.state);
       }
+      persistRef.current(s);
     }, TICK_MS);
     return () => clearInterval(id);
-  }, []);
+  }, [catchUp]);
 
   // Countdown: one step per second, then GO.
   useEffect(() => {
@@ -529,12 +589,42 @@ export default function ActiveWorkoutScreen() {
     [apply],
   );
 
+  /** The first side of a set of reps is done. The clock runs on: how long the change takes is up to the athlete. */
+  const turnRound = useCallback(
+    (s: ActiveWorkoutState) => {
+      stepEndedAt.current = Date.now();
+      useWorkoutStore.getState().setState(s);
+      dropUndo();
+      otherSide(getCurrentExercise(s)?.scaledExerciseId ?? '');
+      persist(s, true);
+    },
+    [dropUndo, otherSide, persist],
+  );
+
   const onDone = useCallback(() => {
+    if (catchUp()) return;
     const { state: s } = useWorkoutStore.getState();
     // Two taps in a row are one: the second would tick off a set nobody has done.
     if (!s || finishing.current || !canCompleteManually(s) || Date.now() - stepEndedAt.current < SETTLE_MS) return;
-    complete(s, s);
-  }, [complete]);
+    if (hasOtherSide(s)) turnRound(switchSide(s));
+    else complete(s, s);
+  }, [catchUp, complete, turnRound]);
+
+  /** On the other side already. */
+  const onReady = useCallback(() => {
+    const { state: s, timer: t } = useWorkoutStore.getState();
+    if (!s || finishing.current || s.phase !== 'switch') return;
+    const r = readyNow(s, t, Date.now());
+    useWorkoutStore.getState().setTimer(r.timer);
+    apply(r);
+  }, [apply]);
+
+  const onMoreSwitch = useCallback(() => {
+    const { state: s, timer: t } = useWorkoutStore.getState();
+    if (!s || s.phase !== 'switch' || t.resumesAt == null) return;
+    useWorkoutStore.getState().setTimer({ ...t, resumesAt: Math.max(Date.now(), t.resumesAt) + MORE_SWITCH_MS });
+    haptic('selection');
+  }, []);
 
   /** Counts a rep, or takes one back. The last one of a set ends it. Says which rep it was. */
   const onRep = useCallback(
@@ -549,13 +639,20 @@ export default function ActiveWorkoutScreen() {
         complete(next, s);
         return n;
       }
-      useWorkoutStore.getState().setState(next);
-      haptic('light');
       // Every counted rep makes it flinch.
       if (delta > 0) setBlow((last) => ({ n: (last?.n ?? 0) + 1, label: '' }));
-      return n;
+      // Counted to the last rep of the first side.
+      if (hasOtherSide(s) && sideOf(next) === 2) {
+        turnRound(next);
+        return n;
+      }
+      useWorkoutStore.getState().setState(next);
+      haptic('light');
+      // Both sides count from one.
+      const ex = getCurrentExercise(next);
+      return ex && !ex.durationSec && sideOf(next) === 2 ? n - repsOnSide(ex.targetReps, 1) : n;
     },
-    [complete],
+    [complete, turnRound],
   );
 
   const onTap = useCallback(() => {
@@ -569,6 +666,9 @@ export default function ActiveWorkoutScreen() {
     if (!last || finishing.current || useWorkoutStore.getState().state?.phase === 'paused') return;
     dropUndo();
     marks.current = last.marks;
+    const { timer: t } = useWorkoutStore.getState();
+    // Back to a set that was running: nobody is changing sides any more.
+    if (t.resumesAt != null) useWorkoutStore.getState().setTimer(resumeTimer(t));
     useWorkoutStore.getState().rewind(last.state, last.keep);
     void last.written.then((w) => w && forgetWritten(w)).catch(() => undefined);
     stopSpeaking();
@@ -577,29 +677,27 @@ export default function ActiveWorkoutScreen() {
     persist(last.state, true);
   }, [dropUndo, persist]);
 
+  // If the rest already ran out, that boundary wins over the tap.
   const onSkipRest = useCallback(() => {
+    if (catchUp()) return;
     const { state: s, timer: t } = useWorkoutStore.getState();
     if (!s || finishing.current || s.phase !== 'rest') return;
     apply(skipRest(s, getElapsedActiveMs(t)));
-  }, [apply]);
+  }, [apply, catchUp]);
 
   const onExtendRest = useCallback(() => {
-    const { state: s, timer: t } = useWorkoutStore.getState();
+    if (catchUp()) return;
+    const { state: s } = useWorkoutStore.getState();
     if (!s || finishing.current) return;
-    // If the rest already ran out, that boundary wins over the tap.
-    const due = tick(s, getElapsedActiveMs(t));
-    if (due.events.length > 0) {
-      apply(due);
-      return;
-    }
     const next = extendRest(s, useSettings.getState().restStepSec);
     useWorkoutStore.getState().setState(next);
     persist(next, true);
-  }, [apply, persist]);
+  }, [catchUp, persist]);
 
   const onPause = useCallback(() => {
+    catchUp();
     const { state: s, timer: t, sessionId: id } = useWorkoutStore.getState();
-    if (!s || !id || finishing.current || (s.phase !== 'active' && s.phase !== 'rest')) return;
+    if (!s || !id || finishing.current || (s.phase !== 'active' && s.phase !== 'switch' && s.phase !== 'rest')) return;
     const paused = pauseTimer(t);
     useWorkoutStore.getState().setTimer(paused);
     const next = pauseState(s);
@@ -608,16 +706,18 @@ export default function ActiveWorkoutScreen() {
     holdUndo();
     void appendEvent(id, 'WorkoutPaused', {}, getElapsedActiveMs(paused));
     persist(next, true);
-  }, [holdUndo, persist]);
+  }, [catchUp, holdUndo, persist]);
 
   const onResume = useCallback(() => {
     const { state: s, timer: t, sessionId: id } = useWorkoutStore.getState();
     if (!s || !id || finishing.current || s.phase !== 'paused') return;
-    const resumed = resumeTimer(t);
-    useWorkoutStore.getState().setTimer(resumed);
     const next = resumeState(s);
+    // Paused half way to the other side: the whole change starts again, still off the clock.
+    const changing = next.phase === 'switch';
+    const resumed = changing ? holdTimer(t, Date.now(), switchTime(getCurrentExercise(next)?.scaledExerciseId ?? '')) : resumeTimer(t);
+    useWorkoutStore.getState().setTimer(resumed);
     useWorkoutStore.getState().setState(next);
-    playSound('go');
+    if (!changing) playSound('go');
     armUndo();
     void appendEvent(id, 'WorkoutResumed', {}, getElapsedActiveMs(resumed));
     persist(next, true);
@@ -649,7 +749,7 @@ export default function ActiveWorkoutScreen() {
     const easierId = current?.easierVariantId;
     if (!easierId) return;
     const category = ex.scaledExerciseId === ex.exerciseId ? 'scaled' : 'modified';
-    const next = swapExercise(s, ex.exerciseId, easierId, category);
+    const next = swapExercise(s, ex.exerciseId, easierId, category, getElapsedActiveMs(t));
     // Going back past the swap would quietly undo that too.
     dropUndo();
     useWorkoutStore.getState().setState(next);
@@ -690,6 +790,7 @@ export default function ActiveWorkoutScreen() {
       if (e.key === ' ' || e.key === 'Enter') {
         e.preventDefault();
         if (s.phase === 'rest') onSkipRest();
+        else if (s.phase === 'switch') onReady();
         else if (s.phase === 'paused') onResume();
         else onDone();
       } else if (e.key === 'ArrowUp' || e.key === '+' || e.key === '=') {
@@ -707,7 +808,7 @@ export default function ActiveWorkoutScreen() {
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [onDone, onRep, onSkipRest, onPause, onResume, onUndo]);
+  }, [onDone, onReady, onRep, onSkipRest, onPause, onResume, onUndo]);
 
   // ---------------------------------------------------------------- derived view data
   const race = useMemo(() => {
@@ -720,6 +821,7 @@ export default function ActiveWorkoutScreen() {
     if (!state || !sessionId || exitTo || state.phase === 'countdown' || state.phase === 'completed') return null;
     const paused = state.phase === 'paused';
     const resting = state.phase === 'rest' || (paused && state.resumePhase === 'rest');
+    const changing = state.phase === 'switch';
     const current = getCurrentExercise(state);
     const upcoming = state.rounds[state.currentRoundIndex + 1]?.exercises[0];
     const nameOf = (e: NonNullable<typeof current>) => meta.get(e.scaledExerciseId)?.name ?? e.scaledExerciseId.replace(/-/g, ' ');
@@ -733,10 +835,11 @@ export default function ActiveWorkoutScreen() {
     return {
       name: workout?.name ?? '',
       color: readable(workout?.color ?? colors.accent),
-      step: resting ? 'Rest' : current ? nameOf(current) : workout?.name ?? '',
-      detail: resting ? (upcoming ? `Next: ${nameOf(upcoming)}` : roundLabel) : current ? `${describeTarget(current, scoring)} · ${roundLabel}` : roundLabel,
+      step: paused ? 'Paused' : resting ? 'Rest' : current ? (changing ? switchCue(current.scaledExerciseId) : nameOf(current)) : workout?.name ?? '',
+      detail: changing && current ? sideLine(current.scaledExerciseId, 2) : resting ? (upcoming ? `Next: ${nameOf(upcoming)}` : roundLabel) : current ? `${describeTarget(current, scoring)} · ${roundLabel}` : roundLabel,
       anchor: Date.now() - elapsed,
-      paused,
+      // The clock stands still for a change of sides as well.
+      paused: paused || changing,
       elapsedLabel: formatDuration(elapsed),
       delta: !live ? '' : live.status === 'tied' ? '±0' : live.unit === 'reps' ? formatRepDelta(live.delta!) : formatDelta(live.delta!),
       deltaTone: live?.status === 'ahead' ? 'ahead' : live?.status === 'behind' ? 'behind' : 'even',
@@ -851,9 +954,10 @@ export default function ActiveWorkoutScreen() {
   // ---------------------------------------------------------------- shared pieces
   const paused = state.phase === 'paused';
   const resting = state.phase === 'rest' || (paused && state.resumePhase === 'rest');
+  const changing = state.phase === 'switch' || (paused && state.resumePhase === 'switch');
   const capLeft = capRemainingMs(state, elapsed);
   const windowLeft = windowRemainingMs(state, elapsed);
-  const stepLeft = stepRemainingMs(state, elapsed);
+  const stepLeft = sideRemainingMs(state, elapsed);
   const restLeft = restRemainingMs(state, elapsed);
   const nextEx =
     state.currentExerciseIndex < (round?.exercises.length ?? 0) - 1
@@ -903,7 +1007,7 @@ export default function ActiveWorkoutScreen() {
       ? { ms: capLeft, text: formatDuration(capLeft), note: 'left' }
       : windowLeft !== null && !resting
         ? { ms: windowLeft, text: formatCountdown(windowLeft), note: `left this ${noun === 'Minute' ? 'minute' : 'set'}` }
-        : { ms: elapsed, text: formatDuration(elapsed), note: capLeft !== null ? `${formatDuration(capLeft)} to the cap` : '' };
+        : { ms: elapsed, text: formatDuration(elapsed), note: changing ? 'the clock waits' : capLeft !== null ? `${formatDuration(capLeft)} to the cap` : '' };
   const split = race && race.status !== 'none' && race.delta !== null ? race : null;
   const rivalName = opponent?.medal ? `${opponent.medal} pace` : 'past you';
   const splitColor = !split || split.status === 'tied' ? colors.textSecondary : split.status === 'ahead' ? colors.ahead : colors.behind;
@@ -1001,8 +1105,17 @@ export default function ActiveWorkoutScreen() {
     const timed = !!ex?.durationSec;
     const countReps = timed ? scoring === 'reps' : true;
     const stepKey = `${state.loop ?? 0}-${state.currentRoundIndex}-${state.currentExerciseIndex}`;
-    const cue = firstCue(ex, meta);
-    const secondsLeft = Math.ceil((stepLeft ?? 0) / 1000);
+    const id = ex?.scaledExerciseId ?? '';
+    const side = sideOf(state);
+    const halves = side !== null && !ex?.side;
+    const waitMs = switchTime(id);
+    const waitLeft = switchRemainingMs(state, timer, now) ?? waitMs;
+    const stepMs = (ex?.durationSec ?? 0) * (halves ? 500 : 1000);
+    // Each side counts from one to its own half of the set.
+    const target = halves && !timed ? repsOnSide(ex?.targetReps ?? 0, side!) : (ex?.targetReps ?? 0);
+    const counted = halves && !timed && side === 2 ? (ex?.completedReps ?? 0) - repsOnSide(ex?.targetReps ?? 0, 1) : (ex?.completedReps ?? 0);
+    const cue = changing ? `${sideLine(id, 2)}.` : [side ? `${sideLine(id, side)}.` : '', firstCue(ex, meta)].filter(Boolean).join(' ');
+    const secondsLeft = Math.ceil((changing ? waitLeft : (stepLeft ?? 0)) / 1000);
     const figure = Math.max(84, Math.min(space, isWide ? 400 : 270));
     const scene = state.currentRoundIndex === 0 ? sceneAt(state.workoutId, state.currentExerciseIndex) : null;
     const last = style === 'fight' && !hasNext;
@@ -1010,10 +1123,12 @@ export default function ActiveWorkoutScreen() {
     stage = (
       <View style={styles.stage}>
         <TapStage onTap={countReps && state.phase === 'active' ? onTap : undefined} style={styles.tapStage}>
-          <Animated.View key={stepKey} entering={riseIn(0)} style={styles.stepHead}>
-            <View style={styles.count} accessible accessibilityLabel={timed ? `${secondsLeft} seconds left` : describeTarget(ex, scoring)}>
-              <Text style={[styles.countNumber, timed && secondsLeft <= 3 && { color: colors.behind }]}>{timed && stepLeft !== null ? formatCountdown(stepLeft) : ex?.targetReps ?? ''}</Text>
-              <Text style={styles.capLabel}>{timed ? (secondsLeft >= 60 ? 'min' : 'sec') : repWord(ex?.targetReps ?? 0)}</Text>
+          <Animated.View key={`${stepKey}-${changing ? 'switch' : (side ?? '')}`} entering={riseIn(0)} style={styles.stepHead}>
+            <View style={styles.count} accessible accessibilityLabel={changing ? `${secondsLeft} seconds to change over` : timed ? `${secondsLeft} seconds left` : describeTarget(ex, scoring)}>
+              <Text style={[styles.countNumber, changing ? { color: colors.rest } : timed && secondsLeft <= 3 && { color: colors.behind }]}>
+                {changing ? secondsLeft : timed && stepLeft !== null ? formatCountdown(stepLeft) : target || ''}
+              </Text>
+              <Text style={styles.capLabel}>{timed ? (secondsLeft >= 60 ? 'min' : 'sec') : repWord(target)}</Text>
             </View>
             <View style={styles.flex}>
               {scene ? (
@@ -1021,12 +1136,13 @@ export default function ActiveWorkoutScreen() {
                   {scene}
                 </Text>
               ) : null}
-              <Text style={styles.exerciseName} numberOfLines={2} adjustsFontSizeToFit accessibilityRole="header">
-                {ex ? nameOf(ex.scaledExerciseId) : ''}
+              <Text style={[styles.exerciseName, changing && { color: colors.rest }]} numberOfLines={2} adjustsFontSizeToFit accessibilityRole="header">
+                {changing ? switchCue(id) : ex ? nameOf(id) : ''}
               </Text>
-              {timed && countReps ? <Text style={styles.maxReps}>As many as you can</Text> : null}
+              {side ? <SidePips exerciseId={id} side={side} changing={changing} /> : null}
+              {timed && countReps && !changing ? <Text style={styles.maxReps}>As many as you can</Text> : null}
               {cue ? (
-                <Text style={styles.cue} numberOfLines={scene ? 1 : 2}>
+                <Text style={styles.cue} numberOfLines={scene && height < 760 ? 1 : 2}>
                   {cue}
                 </Text>
               ) : null}
@@ -1041,16 +1157,26 @@ export default function ActiveWorkoutScreen() {
             {space > 0 && ex && liveDemos ? (
               <Animated.View key={`fig-${stepKey}`} entering={fadeIn(80, 300)}>
                 {timed && stepLeft !== null ? (
-                  <ProgressRing progress={stepLeft / (ex.durationSec! * 1000)} size={figure} stroke={6} glideMs={TICK_MS + 40}>
-                    <ExerciseAnimation exerciseId={ex.scaledExerciseId} category={exMeta?.category} size={Math.round(figure * 0.76)} background={null} playing={state.phase === 'active'} />
+                  <ProgressRing
+                    progress={changing ? waitLeft / Math.max(waitMs, waitLeft, 1) : Math.min(1, stepLeft / stepMs)}
+                    color={changing ? colors.rest : undefined}
+                    size={figure}
+                    stroke={6}
+                    glideMs={TICK_MS + 40}
+                  >
+                    <Flip mirrored={isMirrored(id, side)}>
+                      <ExerciseAnimation exerciseId={id} category={exMeta?.category} size={Math.round(figure * 0.76)} background={null} playing={!paused} />
+                    </Flip>
                   </ProgressRing>
                 ) : (
-                  <ExerciseAnimation exerciseId={ex.scaledExerciseId} category={exMeta?.category} size={figure} playing={state.phase === 'active'} background={null} />
+                  <Flip mirrored={isMirrored(id, side)}>
+                    <ExerciseAnimation exerciseId={id} category={exMeta?.category} size={figure} playing={!paused} background={null} />
+                  </Flip>
                 )}
               </Animated.View>
             ) : space > 0 && timed && stepLeft !== null ? (
-              <ProgressRing progress={stepLeft / (ex!.durationSec! * 1000)} size={figure} stroke={6} glideMs={TICK_MS + 40}>
-                <Text style={styles.ringNumber}>{formatCountdown(stepLeft)}</Text>
+              <ProgressRing progress={changing ? waitLeft / Math.max(waitMs, waitLeft, 1) : Math.min(1, stepLeft / stepMs)} color={changing ? colors.rest : undefined} size={figure} stroke={6} glideMs={TICK_MS + 40}>
+                <Text style={styles.ringNumber}>{changing ? secondsLeft : formatCountdown(stepLeft)}</Text>
               </ProgressRing>
             ) : null}
             {hint && room.h >= 210 ? (
@@ -1079,24 +1205,31 @@ export default function ActiveWorkoutScreen() {
         </View>
       </View>
     );
-    controls = (
+    controls = changing ? (
+      <View style={styles.row}>
+        <Button title="10 sec" variant="secondary" icon="plus" size="lg" onPress={onMoreSwitch} style={styles.flex} accessibilityLabel="Ten more seconds to change over" />
+        <Button title="I'm ready" icon="play" size="lg" onPress={onReady} style={styles.flex} />
+      </View>
+    ) : (
       <View style={styles.controls}>
         {countReps && ex && (
           <View style={styles.repControls}>
             <IconButton icon="minus" label="One rep less" size={48} onPress={() => onRep(-1)} />
             <View style={styles.repCountWrap}>
               <Bump trigger={ex.completedReps}>
-                <Text style={styles.repCount}>{ex.completedReps}</Text>
+                <Text style={styles.repCount}>{counted}</Text>
               </Bump>
-              <Text style={styles.capLabel}>{ex.targetReps ? `of ${ex.targetReps}` : 'counted'}</Text>
+              <Text style={styles.capLabel}>{ex.targetReps ? `of ${target}` : 'counted'}</Text>
             </View>
             <IconButton icon="plus" label="One more rep" size={48} onPress={() => onRep(1)} />
           </View>
         )}
-        {canCompleteManually(state) ? (
+        {hasOtherSide(state) ? (
+          <Button title={switchCue(id)} size="lg" icon="swap" onPress={onDone} accessibilityHint={`The first half is done. ${sideLine(id, 2)}.`} />
+        ) : canCompleteManually(state) ? (
           <Button title={hasNext ? 'Done, next' : style === 'fight' ? 'Finish it' : 'Finish'} size="lg" icon={hasNext ? 'forward' : 'check'} onPress={onDone} accessibilityHint="Marks this movement complete" />
         ) : timed ? (
-          <Text style={styles.autoNote}>Moves on by itself when the time is up</Text>
+          <Text style={styles.autoNote}>{halves && side === 1 ? switchNote(id) : 'Moves on by itself when the time is up'}</Text>
         ) : null}
       </View>
     );

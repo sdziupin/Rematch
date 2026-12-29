@@ -7,8 +7,10 @@ import { Chip, ChipRow, EmptyState, FilterButton, FilterGroup, Grid, Screen, Scr
 import { EQUIPMENT, EQUIPMENT_LABELS, MUSCLE_LABELS, MUSCLES, type MuscleId } from '../../src/content/types';
 import { listExercises, parseJsonArray } from '../../src/db/repository';
 import type { ExerciseRow } from '../../src/db/schema';
+import { isTooMuch, limitLabel } from '../../src/domain/body';
 import { titleCase } from '../../src/domain/utils';
 import { useLayout } from '../../src/hooks/useLayout';
+import { useSettings } from '../../src/store/settingsStore';
 import { colors, fonts, radius, spacing, typography, makeStyles } from '../../src/theme';
 
 const CATEGORIES = ['all', 'push', 'pull', 'squat', 'lunge', 'hinge', 'core', 'combat', 'cardio', 'conditioning', 'accessory', 'mobility', 'recovery'] as const;
@@ -22,6 +24,9 @@ export default function ExercisesScreen() {
   const [category, setCategory] = useState<(typeof CATEGORIES)[number]>('all');
   const [muscle, setMuscle] = useState<MuscleId | null>(null);
   const [equipment, setEquipment] = useState<string | null>(null);
+  const [onlyFitting, setOnlyFitting] = useState(false);
+  const athlete = useSettings((s) => s.athlete);
+  const limited = !!athlete && athlete.areas.length + athlete.needs.length > 0;
   const [hovered, setHovered] = useState<string | null>(null);
   const [showFilters, setShowFilters] = useState(false);
 
@@ -37,20 +42,21 @@ export default function ExercisesScreen() {
       if (q && !`${e.name} ${e.description}`.toLowerCase().includes(q)) return false;
       if (category !== 'all' && e.category !== category) return false;
       if (muscle && ![...parseJsonArray(e.primaryMusclesJson), ...parseJsonArray(e.secondaryMusclesJson)].includes(muscle)) return false;
+      if (onlyFitting && isTooMuch(e.id, athlete)) return false;
       if (equipment && !parseJsonArray(e.equipmentJson).includes(equipment)) return false;
       return true;
     });
-  }, [rows, query, category, muscle, equipment]);
+  }, [rows, query, category, muscle, equipment, onlyFitting, athlete]);
 
   const columns = contentWidth >= 1000 ? 5 : contentWidth >= 760 ? 4 : contentWidth >= 520 ? 3 : 2;
   const tileSize = Math.floor((contentWidth - (isWide ? 64 : 40) - (columns - 1) * 12) / columns);
   const demoSize = Math.max(120, Math.min(tileSize, 200));
   const drawn = useDrawnDemos(filtered.length);
-  const activeFilters = (muscle ? 1 : 0) + (equipment ? 1 : 0);
+  const activeFilters = (muscle ? 1 : 0) + (equipment ? 1 : 0) + (onlyFitting ? 1 : 0);
 
   return (
     <Screen>
-      <ScreenHeader title="Exercises" subtitle={`${rows.length} movements, each with an animated demo, coaching cues and easier or harder options.`} />
+      <ScreenHeader title="Exercises" subtitle="Every move with a demo, cues, and something easier or harder." />
 
       <View style={styles.searchRow}>
         <SearchField value={query} onChange={setQuery} label="Search exercises" />
@@ -61,6 +67,13 @@ export default function ExercisesScreen() {
       {showFilters && (
         <View style={[styles.filters, isWide && styles.filtersWide]}>
           <View style={styles.filterCol}>
+            {limited && (
+              <FilterGroup label="For you">
+                <View style={styles.chips}>
+                  <Chip label="Nothing I go easy on" icon="check" selected={onlyFitting} onPress={() => setOnlyFitting((v) => !v)} />
+                </View>
+              </FilterGroup>
+            )}
             <FilterGroup label="Equipment">
               <View style={styles.chips}>
                 {EQUIPMENT.filter((e) => e !== 'bodyweight').map((e) => (
@@ -109,8 +122,8 @@ export default function ExercisesScreen() {
                 <Text style={styles.tileName} numberOfLines={1}>
                   {e.name}
                 </Text>
-                <Text style={styles.tileMeta} numberOfLines={1}>
-                  {parseJsonArray(e.primaryMusclesJson).map((m) => MUSCLE_LABELS[m as MuscleId] ?? m).join(', ') || titleCase(e.category)}
+                <Text style={[styles.tileMeta, limitLabel(e.id, athlete) && { color: colors.behind }]} numberOfLines={1}>
+                  {limitLabel(e.id, athlete) ?? (parseJsonArray(e.primaryMusclesJson).map((m) => MUSCLE_LABELS[m as MuscleId] ?? m).join(', ') || titleCase(e.category))}
                 </Text>
               </View>
             </Pressable>

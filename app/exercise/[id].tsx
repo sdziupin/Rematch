@@ -3,15 +3,22 @@ import { Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { IconButton } from '../../src/components/Button';
 import { BodyMap } from '../../src/components/charts';
+import { airAbove } from '../../src/animation/scene';
+import { getMotion } from '../../src/animation/motions';
 import { ExerciseAnimation } from '../../src/components/ExerciseAnimation';
 import { Icon } from '../../src/components/Icon';
+import { Flip } from '../../src/components/Sides';
 import { WorkoutTile } from '../../src/components/WorkoutCard';
 import { Card, EmptyState, Grid, Screen, ScreenHeader, SectionTitle, Segmented } from '../../src/components/ui';
 import { EQUIPMENT_LABELS, MUSCLE_LABELS, type EquipmentId, type MuscleId } from '../../src/content/types';
 import { findWorkoutsUsingExercise, getExercise, getExercisesByIds, parseJsonArray } from '../../src/db/repository';
 import type { ExerciseRow, WorkoutRow } from '../../src/db/schema';
+import { avoidedBy, limitLabel, swapFor } from '../../src/domain/body';
+import { isMirrored, isOneSided, sideName, switchSeconds, type Side } from '../../src/domain/sides';
 import { titleCase } from '../../src/domain/utils';
 import { useLayout } from '../../src/hooks/useLayout';
+import { equipmentInUse } from '../../src/services/dailyService';
+import { useSettings } from '../../src/store/settingsStore';
 import { colors, fonts, radius, spacing, typography, makeStyles } from '../../src/theme';
 
 const SPEEDS = [0.5, 1, 1.5] as const;
@@ -26,6 +33,11 @@ export default function ExerciseDetailScreen() {
   const [usedIn, setUsedIn] = useState<WorkoutRow[]>([]);
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(1);
   const [playing, setPlaying] = useState(true);
+  const [side, setSide] = useState<Side>(1);
+  const [instead, setInstead] = useState<ExerciseRow | null>(null);
+  const hat = useSettings((s) => s.hat);
+  const athlete = useSettings((s) => s.athlete);
+  const pace = useSettings((s) => s.switchPace);
 
   useEffect(() => {
     (async () => {
@@ -34,8 +46,10 @@ export default function ExerciseDetailScreen() {
       if (!row) return;
       setRelated(await getExercisesByIds([row.easierVariantId, row.harderVariantId].filter((x): x is string => !!x)));
       setUsedIn(await findWorkoutsUsingExercise(row.id, 6));
+      const swap = athlete ? swapFor(row.id, avoidedBy(athlete), { equipment: await equipmentInUse(), timed: false, taken: new Set() }) : null;
+      setInstead(swap ? await getExercise(swap) : null);
     })();
-  }, [id]);
+  }, [id, athlete]);
 
   if (ex === undefined) return <Screen>{null}</Screen>;
   if (ex === null) {
@@ -57,12 +71,21 @@ export default function ExerciseDetailScreen() {
   const equipment = parseJsonArray(ex.equipmentJson).filter((e) => e !== 'bodyweight') as EquipmentId[];
   const easier = ex.easierVariantId ? related.get(ex.easierVariantId) : undefined;
   const harder = ex.harderVariantId ? related.get(ex.harderVariantId) : undefined;
-  const size = isWide ? 360 : 260;
+  const size = isWide ? 360 : 280;
+  // A plank leaves half of its frame empty: that half is cut off instead of shown.
+  const air = Math.round(airAbove(getMotion(ex.id, ex.category), hat) * size);
+  const oneSided = isOneSided(ex.id);
+  const limit = limitLabel(ex.id, athlete);
   const equipmentText = equipment.length === 0 ? 'No equipment' : equipment.map((e) => EQUIPMENT_LABELS[e] ?? e).join(', ');
 
   const demo = (
     <View style={[styles.demo, isWide && styles.demoWide]}>
-      <ExerciseAnimation exerciseId={ex.id} category={ex.category} size={size} speed={speed} playing={playing} background={null} accessibilityLabel={`${ex.name} demonstration`} />
+      <Flip mirrored={oneSided && isMirrored(ex.id, side)} style={{ marginTop: -air }}>
+        <ExerciseAnimation exerciseId={ex.id} category={ex.category} size={size} speed={speed} playing={playing} background={null} accessibilityLabel={`${ex.name} demonstration`} />
+      </Flip>
+      {oneSided ? (
+        <Segmented fill options={([1, 2] as const).map((n) => ({ key: String(n), label: sideName(ex.id, n) }))} value={String(side)} onChange={(v) => setSide(Number(v) as Side)} style={styles.sides} />
+      ) : null}
       <View style={styles.demoControls}>
         <IconButton icon={playing ? 'pause' : 'play'} label={playing ? 'Pause' : 'Play'} size={36} background={colors.surfaceHover} onPress={() => setPlaying((p) => !p)} />
         <Segmented options={SPEEDS.map((v) => ({ key: String(v), label: `${v}×` }))} value={String(speed)} onChange={(v) => setSpeed(Number(v) as (typeof SPEEDS)[number])} />
@@ -73,11 +96,29 @@ export default function ExerciseDetailScreen() {
   const info = (
     <View style={styles.info}>
       <Text style={styles.description}>{ex.description}</Text>
+      {oneSided ? (
+        <View style={styles.fact}>
+          <Icon name="swap" size={17} color={colors.textMuted} />
+          <Text style={styles.factText}>Works one side at a time. In a fight you get {switchSeconds(ex.id, pace)} seconds in the middle to change over, and the clock waits.</Text>
+        </View>
+      ) : null}
+      {limit ? (
+        <Card style={styles.limit} onPress={instead ? () => router.push(`/exercise/${instead.id}`) : undefined} accessibilityLabel={`${limit}. ${instead ? `Your fights have ${instead.name} instead.` : ''}`}>
+          {instead ? <ExerciseAnimation exerciseId={instead.id} category={instead.category} size={56} playing={false} /> : <Icon name="info" size={18} color={colors.behind} />}
+          <View style={styles.flex}>
+            <Text style={[styles.label, { color: colors.behind }]}>{limit}</Text>
+            <Text style={styles.variantName}>{instead ? `Your fights have ${instead.name} instead` : 'It is on your go-easy list'}</Text>
+          </View>
+          {instead ? <Icon name="forward" size={16} color={colors.textMuted} /> : null}
+        </Card>
+      ) : null}
       <SectionTitle>How to do it</SectionTitle>
       <Card style={styles.steps}>
         <Step n={1} title="Start" body={ex.startPosition} />
         <Step n={2} title="Move" body={ex.movementSequence} />
-        {ex.instructions ? <Step n={3} title="Tip" body={ex.instructions} /> : null}
+        {ex.instructions ? (
+          <Text style={styles.inFull}>{ex.instructions}</Text>
+        ) : null}
       </Card>
       {(cues.length > 0 || mistakes.length > 0) && (
         <View style={[styles.lists, isWide && styles.listsWide]}>
@@ -199,7 +240,12 @@ const useStyles = makeStyles(() => ({
   flex: { flex: 1 },
   columns: { flexDirection: 'row', gap: spacing.xl, alignItems: 'flex-start' },
   sticky: { width: 400 },
-  demo: { alignItems: 'center', gap: spacing.md, paddingVertical: spacing.lg, paddingHorizontal: spacing.md, backgroundColor: colors.surfaceRaised, borderRadius: radius.xl + 4 },
+  sides: { width: 280, maxWidth: '100%', alignSelf: 'center' },
+  fact: { flexDirection: 'row', gap: spacing.sm + 2, marginTop: spacing.md },
+  factText: { ...typography.callout, color: colors.textSecondary, flex: 1 },
+  limit: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: 10, marginTop: spacing.md },
+  inFull: { ...typography.body, color: colors.textSecondary, paddingTop: spacing.md, borderTopWidth: 1, borderTopColor: colors.border },
+  demo: { overflow: 'hidden', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.lg, paddingHorizontal: spacing.md, backgroundColor: colors.surfaceRaised, borderRadius: radius.xl + 4 },
   demoWide: { paddingVertical: spacing.xl },
   demoControls: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 4 },
   info: { marginTop: spacing.lg },

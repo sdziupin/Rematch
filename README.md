@@ -66,10 +66,22 @@ There's no leaderboard and no stranger to chase. Just you and the last version o
     <td><img src="./docs/screenshots/phone-progress.png" alt="Progress" /></td>
   </tr>
   <tr>
-    <td align="center"><sub><b>Workouts</b><br/>148 workouts, 8 programs, your own</sub></td>
+    <td align="center"><sub><b>Workouts</b><br/>157 workouts, 8 programs, your own</sub></td>
     <td align="center"><sub><b>Monsters</b><br/>Everyone you have beaten, and who is still out there</sub></td>
-    <td align="center"><sub><b>Exercises</b><br/>136 animated demos with cues</sub></td>
+    <td align="center"><sub><b>Exercises</b><br/>146 animated demos with cues</sub></td>
     <td align="center"><sub><b>Progress</b><br/>Totals, calendar, muscle map</sub></td>
+  </tr>
+  <tr>
+    <td><img src="./docs/screenshots/phone-body.png" alt="What to go easy on" /></td>
+    <td><img src="./docs/screenshots/phone-plan.png" alt="Your first week" /></td>
+    <td><img src="./docs/screenshots/phone-sides.png" alt="Changing sides" /></td>
+    <td><img src="./docs/screenshots/phone-standing.png" alt="The standing collection" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>Six questions</b><br/>Tap what needs care, and the moves change</sub></td>
+    <td align="center"><sub><b>Your week</b><br/>Your goal, your days, your monsters</sub></td>
+    <td align="center"><sub><b>Both sides</b><br/>The clock waits while you change over</sub></td>
+    <td align="center"><sub><b>On your feet</b><br/>A chair, a wall and nobody on the floor</sub></td>
   </tr>
 </table>
 
@@ -88,8 +100,11 @@ On wide screens the tab bar becomes a sidebar and every screen gets a two-column
 
 | | |
 |---|---|
-| **Monsters** | 148 original creatures, one for every workout, and a new face for each one you build. They breathe, blink, flinch when you finish a movement, talk back while you rest (poke one, it has opinions) and end up flat on the floor. A tip on every page says how to beat it. Each knockout fills the collection and moves you up eight ranks, from Civilian to Slightly Bored. |
+| **Monsters** | 157 original creatures, one for every workout, and a new face for each one you build. They breathe, blink, flinch when you finish a movement, talk back while you rest (poke one, it has opinions) and end up flat on the floor. A tip on every page says how to beat it. Each knockout fills the collection and moves you up eight ranks, from Civilian to Slightly Bored. |
 | **Monster of the day** | A workout for every day, forever. Each weekday has a theme (Strong Monday, Turbo Tuesday, Tall Wednesday, Fight Thursday, Flex Friday, Boss Saturday, Slow Sunday), holidays bring their own monster, and everyone comes back for a rematch a few weeks later. Some days it is a mission, with a scene for every movement: steal the cheese, catch the delivery van, reach inbox zero. Some Saturdays it is a boss that changes its mind in phases. It fits your level, equipment and usual session length, gets harder or easier with how the last sessions felt, and turns gentle after something hurt. Do it full, ¾ or ½, or swap it for another monster. Warm-up and cool-down included. |
+| **A plan of your own** | Six short questions instead of a form: what you are after, how much you moved lately, which days and how many minutes, what is lying around, what to go easy on, and whatever else matters (no jumping, no floor, a baby on the way, a long break). They give you your own week with real days off, fights in a size to match, and a coach that remembers why you started. Skip any of it, change any answer later in Profile. It stays on the device. |
+| **Kind to what hurts** | Tap a joint and the hero gets a bandage there. Every movement knows what it loads, so a fight trades the ones you want to spare for ones that leave it alone, says which and why, and files the result fairly. One tap brings back the original. |
+| **Both sides** | One-sided movements stop in the middle. In a hold the clock waits while you change over; in a set of reps the count stops at half. The hero turns around, the voice says which leg is next, and ten more seconds are one tap away. How long the pause is, is up to you. |
 | **Daily dare** | One small extra with every monster of the day. The app judges the honest ones (last round the fastest, no pause, a medal of any colour) and takes your word for the silly ones (narrate a set like a wildlife documentary). Kept dares unlock 12 hats, from a headband all the way to hair, and your hero wears the one you pick everywhere, exercise demos included. |
 | **Medals** | Bronze, silver and gold for every fight in every size. The marks come from fair paces: a slow movement never has to be rushed, and holds and rests are never cut short. Your first time you race the bronze pace; after that you see how far the next medal is. Fights from before there were medals count too. |
 | **Stickers** | 28 of them, for how a fight went rather than how fast: a photo finish with past you, a comeback, a win over somebody who once made you quit, six monsters you could eat. |
@@ -100,9 +115,10 @@ On wide screens the tab bar becomes a sidebar and every screen gets a two-column
 | **Honest personal bests** | Kept separately for each workout version, size (full, ¾, ½, ¼) and scaling (RX, scaled, modified). Editing a workout creates a new version, so old results stay comparable. |
 | **Every format** | For time, chippers, ladders and pyramids, AMRAP, EMOM (and every 2 or 3 minutes), intervals, Tabata, Death by, time caps and prescribed rest. Timed holds and rests run their own clocks. |
 | **Scaling** | Swap any movement for its easier variant before or during a workout. The result is filed as scaled or modified automatically. |
-| **Exercise library** | 136 movements, each demonstrated by an original anime-style hero in your accent colour, with coaching cues, common mistakes, a muscle map and easier or harder progressions. |
+| **Exercise library** | 146 movements, each demonstrated by an original anime-style hero in your accent colour, on the left and on the right where it matters, with coaching cues, common mistakes, a muscle map and easier or harder progressions. |
 | **Programs** | Eight multi-week plans. The monster at the very end is one you met in the first week, so the last session is a rematch against the person who started. |
-| **Easy on the neck** | On by default: the daily plan leaves out overhead work, sit-ups, punches and hard jumps, lists mark the neck-friendly workouts, and a workout that does load the neck says so. KEEL, MAST and BEACON, with easier versions, warm-up and cool-down, have their own tab. |
+| **On your feet** | A collection for a chair, a wall and grumpy knees: one monster for every kind of day, from FRIDGE to CUCKOO, with a warm-up and a cool-down. Nobody lies down and nobody jumps. The daily plan sends them to beginners and to anybody with something to go easy on. |
+| **Easy on the neck** | On until you say your neck is fine: the daily plan leaves out overhead work, sit-ups, punches and hard jumps, lists mark the neck-friendly workouts, and a workout that does load the neck says so. KEEL, MAST and BEACON, with easier versions, warm-up and cool-down, have their own tab. |
 | **Combat collection** | Strength built from fight moves, in its own tab: nine sessions from DOJO to KAIJU (horse stances, knuckle and explosive push-ups, uppercut squats, kicks, dumbbells and pull-ups), with a warm-up, a cool-down and the four-week FIGHT CAMP. |
 | **Builder** | Make your own benchmarks in any format, ladders and pyramids included. They race, version and track bests like the built-in ones. |
 | **Make it yours** | Four themes (Automatic, Graphite, Midnight for OLED, Daylight) and six accents, applied instantly. Choose who the Rematch button races, turn the live movement demos off, set the extra-rest step. |
@@ -115,16 +131,16 @@ On wide screens the tab bar becomes a sidebar and every screen gets a two-column
 
 ## Content
 
-**128 original fights** (TEMPEST, a thundercloud with anger issues; RACCOON, who has a floor plan of the museum; TURBO, a snail with a jet engine; MANAGER, four meetings in one suit; COUCH, NOODLE, JACKPOT and more), **7 warm-ups**, **7 cool-downs**, **6 slow flows** and **8 programs**. Four of the fights are missions and three are bosses.
+**134 original fights** (TEMPEST, a thundercloud with anger issues; RACCOON, who has a floor plan of the museum; TURBO, a snail with a jet engine; MANAGER, four meetings in one suit; COUCH, NOODLE, JACKPOT and more), **8 warm-ups**, **8 cool-downs**, **7 slow flows** and **8 programs**. Four of the fights are missions and four are bosses.
 
 | Format | Fights | Scored by |
 |---|---:|---|
-| For time | 59 | time |
-| Chipper | 14 | time |
+| For time | 62 | time |
+| Chipper | 15 | time |
 | Ladder and pyramid | 11 | time |
-| Intervals | 14 | total reps |
+| Intervals | 15 | total reps |
 | AMRAP | 8 | rounds + reps |
-| EMOM, E2MOM, E3MOM | 10 | total reps |
+| EMOM, E2MOM, E3MOM | 11 | total reps |
 | Tabata (8 × 20 s on / 10 s off per movement) | 7 | total reps |
 | Death by (one more rep every minute until you miss one) | 5 | total reps |
 
@@ -175,7 +191,8 @@ The workout engine ([`src/engine/workoutEngine.ts`](./src/engine/workoutEngine.t
 session
 ├── version + size + scaling
 ├── timer (pauses never count)
-├── round / movement / reps, rest, EMOM window, time cap
+├── round / movement / side / reps, rest, EMOM window, time cap
+├── changing sides in a hold (the clock waits, like a pause)
 ├── checkpoints: r{round}-e{movement}, round-{n}  (+ cumulative reps)
 ├── event log
 └── opponent session
@@ -212,6 +229,7 @@ flowchart TB
 
 - **Local first.** Nothing between Start and Finish depends on a network.
 - **History stays honest.** A workout's identity is its exact structure and scoring. A structural change creates a new version; old results keep their own bests.
+- **Limits are read, not baked in.** What somebody goes easy on lives in the profile. Swaps are worked out from it when a fight starts, so workouts keep one structure and everybody's bests stay comparable.
 - **Rewards are read, not kept.** A medal is worked out from the workout's structure and your results, so old fights earn theirs in hindsight and a deleted result takes its medal along. Dares, stickers and critical hits are events in the session log, which is how a backup carries them.
 - **The timer is domain logic.** Pauses are accumulated explicitly and every transition is computed from active time.
 - **Async everywhere.** Drizzle runs through `sqlite-proxy` on expo-sqlite's async API (the sync API busy-waits on the web). All statements share one serialized queue, and transactions hold it.
@@ -257,7 +275,7 @@ Secrets: `IOS_DIST_P12_BASE64`, `IOS_DIST_P12_PASSWORD` (Apple Distribution cert
 ### Checks
 
 ```bash
-npm test           # 752 tests: engine, race, scoring, medals, dares, stats, daily plan, DB lifecycle, migrations, backup, content, animations, monsters, Health, widgets, reminders
+npm test           # 848 tests: engine, race, scoring, medals, dares, stats, daily plan, DB lifecycle, migrations, backup, content, animations, monsters, Health, widgets, reminders
 npm run typecheck
 ```
 
@@ -265,7 +283,7 @@ npm run typecheck
 
 | Command | What it does |
 |---|---|
-| `npm run screenshots` | Trains for a week in a fresh browser with a fake clock and captures every screen in `docs/screenshots/` (needs `serve:web` running, takes about three minutes). `--appearance light --accent aqua` shoots another look, `--phone-only` skips desktop |
+| `npm run screenshots` | Answers the questionnaire, trains for a week in a fresh browser with a fake clock and captures every screen in `docs/screenshots/` (needs `serve:web` running, takes about four minutes). `--appearance light --accent aqua` shoots another look, `--phone-only` skips desktop |
 | `npm run generate:icons` | Renders the brand mark into the app, splash, adaptive and web icons |
 | `npm run generate:sounds` | Re-synthesises the cue sounds in `assets/sounds/` |
 | `npm run motion-sheet -- out.html --only burpee,pull-up` | Renders exercise animations as a contact sheet. `--accent aqua --appearance light` shows another look, `--hat duck` a hat, `--thumbs` the small stills used in lists |
@@ -277,7 +295,7 @@ Both Playwright scripts accept `CHROMIUM_PATH` to use an existing Chromium.
 
 | Key | During a workout |
 |---|---|
-| `Space` / `Enter` | Next movement · skip rest · resume |
+| `Space` / `Enter` | Next movement · other side · skip rest · resume |
 | `↑` `+` / `↓` `−` | Count reps |
 | `U` / `Backspace` | Take the last set back |
 | `P` / `Esc` | Pause or resume |
@@ -294,7 +312,7 @@ src/
   components/        UI kit, charts, race UI, dialogs, wordmark
   content/           Exercises, workouts, programs, the daily plan, missions, dares, hats, stickers, what the monsters say (+ validation tests)
   db/                Schema, migrations, async driver, content sync
-  domain/            Timer, rematch comparator, scoring, medals, critical hits, battle health, ranks, stats, scaling, Health and widget data
+  domain/            Athlete profile and limits, sides, timer, rematch comparator, scoring, medals, critical hits, battle health, ranks, stats, scaling, Health and widget data
   engine/            Deterministic workout state machine
   monsters/          Drawing kit, faces and the cast
   services/          Sessions, rewards, stats, programs, backup, cues, recommendations, Health, notifications, theme
@@ -316,6 +334,8 @@ Enforced by tests:
 
 - Paused time never leaks into active time.
 - Timed steps, rests and EMOM windows end on their exact boundaries.
+- A one-sided movement gives both sides the same amount of work, and a hold never loses a second to changing over.
+- Whatever somebody goes easy on, there is a fight for every day of the year, and no swap brings a movement they asked to avoid.
 - Race comparison uses checkpoint telemetry, ordered by position in the workout.
 - RX and scaled results never share a best, and a session can only move down the scaling ladder.
 - Abandoned or time-capped attempts never set a best; deleting a best promotes the next one.

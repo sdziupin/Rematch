@@ -30,7 +30,7 @@ function supportOf(motion: Motion, dx: number): NonNullable<FigureOptions['suppo
   const walls: number[] = [];
   let pinned = false;
   for (const p of motion.props ?? []) {
-    if (p.kind === 'bench' || p.kind === 'box') floors.push(GROUND_Y - p.height);
+    if (p.kind === 'bench' || p.kind === 'box' || p.kind === 'chair') floors.push(GROUND_Y - p.height);
     if (p.kind === 'wall') walls.push(p.x + dx);
     if (p.kind === 'bar') pinned = true;
   }
@@ -39,7 +39,12 @@ function supportOf(motion: Motion, dx: number): NonNullable<FigureOptions['suppo
 
 const holds = (motion: Motion) => (motion.props ?? []).some((p) => ['dumbbell', 'kettlebell', 'rope', 'band', 'anchored-band', 'bar'].includes(p.kind));
 
-function moodAt(motion: Motion, t: number): Mood {
+/** Where a moment falls within its own repetition, and which of the two it is. */
+const within = (motion: Motion, t: number): { t: number; second: boolean } => (motion.twice ? { t: (t * 2) % 1, second: t % 1 >= 0.5 } : { t, second: false });
+const OTHER = (joint: JointName): JointName => (joint.endsWith('L') ? `${joint.slice(0, -1)}R` : joint.endsWith('R') ? `${joint.slice(0, -1)}L` : joint) as JointName;
+
+function moodAt(motion: Motion, at: number): Mood {
+  const { t } = within(motion, at);
   if (motion.grit && t >= motion.grit[0] && t <= motion.grit[1]) return 'effort';
   return motion.mood ?? 'calm';
 }
@@ -173,8 +178,10 @@ export class Reel {
   }
 }
 
-function effects(motion: Motion, t: number, dx: number, raw: Joints, drawn: Partial<Record<JointName, Pt>>): Shape[] {
+function effects(motion: Motion, at: number, dx: number, raw: Joints, drawn: Partial<Record<JointName, Pt>>): Shape[] {
   const out: Shape[] = [];
+  const { t, second } = within(motion, at);
+  const laps = motion.twice ? 2 : 1;
   for (const f of motion.fx ?? []) {
     switch (f.kind) {
       case 'impact':
@@ -183,11 +190,12 @@ function effects(motion: Motion, t: number, dx: number, raw: Joints, drawn: Part
       case 'trail': {
         if (t < f.from || t > f.to) break;
         // Earlier positions come from the skeleton, shifted to where the limb is drawn now.
-        const now = drawn[f.on] ?? raw[f.on];
-        const shift = { x: now.x - raw[f.on].x, y: now.y - raw[f.on].y };
-        const span = Math.min(t - f.from, 110 / motion.durationMs);
+        const on = second ? OTHER(f.on) : f.on;
+        const now = drawn[on] ?? raw[on];
+        const shift = { x: now.x - raw[on].x, y: now.y - raw[on].y };
+        const span = Math.min((t - f.from) / laps, 110 / motion.durationMs);
         const points = Array.from({ length: 9 }, (_, i) => {
-          const p = jointsAt(motion, t - (span * i) / 8, dx)[f.on];
+          const p = jointsAt(motion, at - (span * i) / 8, dx)[on];
           return { x: p.x + shift.x, y: p.y + shift.y };
         });
         out.push(...trail(points, f.width));
@@ -208,6 +216,8 @@ export interface Box {
   x: number;
   y: number;
   size: number;
+  /** The highest thing drawn at any moment, when it is known. */
+  top?: number;
 }
 
 const boxes = new WeakMap<Motion, Worn<Box>>();
@@ -260,6 +270,10 @@ function fit(motion: Motion, dx: number, hat: HatId | null): Box {
       grow(p.x + dx, GROUND_Y - p.height, 1);
       grow(p.x + dx + p.width + 3, GROUND_Y - p.height, 1);
     }
+    if (p.kind === 'chair') {
+      grow(p.x + dx, GROUND_Y - p.height - 21, 1);
+      grow(p.x + dx + p.width + 3, GROUND_Y - p.height - 21, 1);
+    }
     if (p.kind === 'wall') grow(p.x + dx, 60, 7);
     if (p.kind === 'bar') top = Math.min(top, 2);
     if (p.kind === 'anchored-band') grow(p.x + dx, p.y, 2);
@@ -270,7 +284,13 @@ function fit(motion: Motion, dx: number, hat: HatId | null): Box {
   const size = Math.max(58, Math.min(110, Math.max(right - left + 5, height)));
   // A low movement (a plank, a stretch) sits nearer the middle instead of along the bottom edge.
   const slack = Math.max(0, size - height) * 0.34;
-  return { x: (left + right) / 2 - size / 2, y: bottom - size + slack, size };
+  return { x: (left + right) / 2 - size / 2, y: bottom - size + slack, size, top };
+}
+
+/** Share of the frame that stays empty above the movement: a plank leaves half of it. */
+export function airAbove(motion: Motion, hat: HatId | null = null): number {
+  const { y, size, top = y } = frameBox(motion, hat);
+  return Math.max(0, (top - y) / size);
 }
 
 /** The patch of floor under the athlete. */

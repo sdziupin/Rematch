@@ -4,6 +4,7 @@ import type { EquipmentId } from '../content/types';
 import { getDb } from '../db/client';
 import { getMetaValue, getProfile, parseJsonArray, profileEquipment, setMetaValue, updateProfile } from '../db/repository';
 import * as schema from '../db/schema';
+import { isEasingIn, isGoal, parseAthlete } from '../domain/athlete';
 import type { Difficulty, PartialKey } from '../domain/types';
 import { useSettings } from '../store/settingsStore';
 import { lastPainAt } from './sessionService';
@@ -17,6 +18,8 @@ interface Pick {
   workoutId: string;
   /** Only when the athlete chose it. Otherwise the size follows their profile. */
   partialKey?: PartialKey;
+  /** Asked for on a day off. A plan that turns today into one sends everybody else home. */
+  extra?: boolean;
 }
 
 async function readPick(date: string): Promise<Pick | null> {
@@ -34,7 +37,7 @@ export const pickedOn = async (date: string): Promise<string | null> => (await r
 const savePick = (pick: Pick) => setMetaValue(PICK_KEY, JSON.stringify(pick));
 
 /** Equipment from Profile, plus whatever was used in the last two months. */
-async function equipmentInUse(): Promise<EquipmentId[]> {
+export async function equipmentInUse(): Promise<EquipmentId[]> {
   const profile = await getProfile();
   const db = getDb();
   const recent = await db.select({ workoutId: schema.workoutResults.workoutId, at: schema.workoutResults.createdAt }).from(schema.workoutResults).orderBy(desc(schema.workoutResults.createdAt)).limit(60);
@@ -58,6 +61,7 @@ async function pushFromFeedback(before: number): Promise<-1 | 0 | 1> {
 export async function dailyPrefs(at: Date = new Date()): Promise<DailyPrefs> {
   const startOfToday = new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime();
   const [profile, equipment, push, painAt] = await Promise.all([getProfile(), equipmentInUse(), pushFromFeedback(startOfToday), lastPainAt()]);
+  const athlete = parseAthlete(profile?.restrictions);
   return {
     level: (profile?.level ?? 'intermediate') as Difficulty,
     minutes: profile?.typicalMinutes || 15,
@@ -65,6 +69,11 @@ export async function dailyPrefs(at: Date = new Date()): Promise<DailyPrefs> {
     neck: useSettings.getState().neckFriendly,
     push,
     painAt,
+    ...(athlete && {
+      week: { days: athlete.days, goal: isGoal(profile?.goal) ? profile.goal : 'general_fitness' },
+      limits: { areas: athlete.areas, needs: athlete.needs },
+      easy: isEasingIn(athlete, at.getTime()),
+    }),
   };
 }
 
@@ -73,9 +82,19 @@ const dayAfter = (at: Date) => new Date(at.getFullYear(), at.getMonth(), at.getD
 /** What the days after `at` are planned with: how today felt counts from tomorrow on. */
 export const prefsAhead = (at: Date = new Date()): Promise<DailyPrefs> => dailyPrefs(dayAfter(at));
 
-/** Who is coming tomorrow, with everything known by now. */
-export async function getTomorrow(at: Date = new Date()): Promise<DailyPlan> {
-  return planDay(dayAfter(at), await prefsAhead(at));
+export interface NextUp {
+  plan: DailyPlan;
+  /** "Tomorrow", or the weekday when there are days off in between. */
+  when: string;
+}
+/** Who is coming next, with everything known by now: tomorrow, or on the next training day. */
+export async function getNextUp(at: Date = new Date()): Promise<NextUp> {
+  const prefs = await prefsAhead(at);
+  let date = dayAfter(at);
+  for (let i = 1; i < 7 && planDay(date, prefs).off; i++) date = dayAfter(date);
+  const plan = planDay(date, prefs);
+  const tomorrow = localDateKey(dayAfter(at)) === plan.date;
+  return { plan, when: tomorrow ? 'Tomorrow' : date.toLocaleDateString('en-US', { weekday: 'long' }) };
 }
 
 export interface Daily {
@@ -102,9 +121,10 @@ export async function getDaily(at: Date = new Date()): Promise<Daily> {
   const [prefs, pick, done] = await Promise.all([dailyPrefs(at), readPick(localDateKey(at)), finishedOn(at)]);
   const beaten = !!pick && done.has(pick.workoutId);
   let plan = planDay(at, prefs);
+  const fits = (id: string) => plan.options.includes(id) || (!!pick?.extra && !!plan.extra?.includes(id));
   // What hurt during today's monster softens the days after it, not the one it was beaten on.
-  if (beaten && !plan.options.includes(pick.workoutId)) plan = planDay(at, { ...prefs, painAt: null });
-  if (pick && (beaten || plan.options.includes(pick.workoutId))) {
+  if (beaten && !fits(pick.workoutId)) plan = planDay(at, { ...prefs, painAt: null });
+  if (pick && (beaten || fits(pick.workoutId))) {
     plan = { ...plan, workoutId: pick.workoutId, partialKey: pick.partialKey ?? dailySize(pick.workoutId, prefs) };
   } else {
     await savePick({ date: plan.date, workoutId: plan.workoutId });
@@ -115,13 +135,22 @@ export async function getDaily(at: Date = new Date()): Promise<Daily> {
 
 /** Sends today's monster home and brings the next one that fits the day. */
 export async function swapDaily(daily: Daily): Promise<void> {
-  const { options, workoutId, date } = daily.plan;
-  const next = options[(options.indexOf(workoutId) + 1) % options.length];
-  await savePick({ date, workoutId: next });
+  const { workoutId, date } = daily.plan;
+  const list = isExtra(daily.plan) ? daily.plan.extra! : daily.plan.options;
+  await savePick({ date, workoutId: list[(list.indexOf(workoutId) + 1) % list.length], extra: isExtra(daily.plan) });
+}
+
+/** A day off on which the athlete asked for a fight anyway. */
+export const isExtra = (plan: DailyPlan): boolean => !!plan.extra?.includes(plan.workoutId);
+
+/** Turns a day off into a fight, or back again. */
+export async function setExtra(daily: Daily, fight: boolean): Promise<void> {
+  const [first] = fight ? (daily.plan.extra ?? []) : daily.plan.options;
+  if (first) await savePick({ date: daily.plan.date, workoutId: first, extra: fight });
 }
 
 export async function setDailySize(daily: Daily, partialKey: PartialKey): Promise<void> {
-  await savePick({ date: daily.plan.date, workoutId: daily.plan.workoutId, partialKey });
+  await savePick({ date: daily.plan.date, workoutId: daily.plan.workoutId, partialKey, extra: isExtra(daily.plan) });
 }
 
 export async function addBand(): Promise<void> {
@@ -136,7 +165,8 @@ export interface WeekDay {
   plan: DailyPlan;
   /** What was trained that day, the race first; null when nothing was. */
   doneId: string | null;
-  state: 'done' | 'missed' | 'today' | 'ahead';
+  /** 'before': the app was not on this device yet, so nothing was missed. */
+  state: 'done' | 'missed' | 'today' | 'ahead' | 'off' | 'before';
 }
 
 /** The whole week at a glance: what was beaten, what is on today, and who is coming. */
@@ -154,12 +184,13 @@ export async function getWeek(daily: Daily, at: Date = new Date()): Promise<Week
       .limit(80)
   ).filter((r) => r.at >= from);
   const today = localDateKey(at);
-  const later = await prefsAhead(at);
+  const [later, profile] = await Promise.all([prefsAhead(at), getProfile()]);
+  const joined = localDateKey(new Date(profile?.createdAt ?? 0));
   return dates.map((date) => {
     const key = localDateKey(date);
     const plan = key === today ? daily.plan : planDay(date, key > today ? later : daily.prefs);
     const done = rows.filter((r) => localDateKey(new Date(r.at)) === key);
     const main = done.find((r) => r.workoutId === plan.workoutId) ?? done.find((r) => r.kind === 'benchmark') ?? done.find((r) => r.kind === 'flow');
-    return { date, key, plan, doneId: main?.workoutId ?? null, state: main ? 'done' : key === today ? 'today' : key < today ? 'missed' : 'ahead' };
+    return { date, key, plan, doneId: main?.workoutId ?? null, state: main ? 'done' : key === today ? 'today' : plan.off ? 'off' : key < joined ? 'before' : key < today ? 'missed' : 'ahead' };
   });
 }

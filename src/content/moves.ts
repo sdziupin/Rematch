@@ -1,4 +1,5 @@
 import { isNeckFriendly } from '../domain/neck';
+import type { WorkoutStructure } from '../domain/types';
 import { EXERCISE_SEEDS } from './exercises';
 import { WORKOUT_SEEDS } from './seed';
 
@@ -10,12 +11,11 @@ interface Inside {
   loadsNeck: boolean;
 }
 
-const INSIDE = new Map<string, Inside>(
-  WORKOUT_SEEDS.map((w) => {
-    const ids = [...new Set(w.structure.rounds.flatMap((r) => r.steps.map((s) => s.exerciseId)))];
-    return [w.id, { moves: ids.map((id) => NAMES.get(id) ?? id).join(', '), loadsNeck: !isNeckFriendly(w.structure) }];
-  }),
-);
+/** The movements of any structure in one line. */
+export const movesOf = (structure: WorkoutStructure): string =>
+  [...new Set(structure.rounds.flatMap((r) => r.steps.map((s) => s.exerciseId)))].map((id) => NAMES.get(id) ?? id).join(', ');
+
+const INSIDE = new Map<string, Inside>(WORKOUT_SEEDS.map((w) => [w.id, { moves: movesOf(w.structure), loadsNeck: !isNeckFriendly(w.structure) }]));
 
 /** What a built-in workout is made of. Workouts the athlete built are not known here. */
 export const insideOf = (workoutId: string): Inside | null => INSIDE.get(workoutId) ?? null;

@@ -1,5 +1,6 @@
 import { minutesRange } from '../engine/workoutEngine';
 import { DAILIES } from './dailies';
+import { STANDING } from './standing';
 import { amrap, chipper, deathBy, emom, everyMinutes, hold, intervals, ladder, pyramid, rep, rounds, tabata } from './structures';
 import type { WorkoutDraft, WorkoutSeed } from './types';
 
@@ -1127,7 +1128,7 @@ const BENCHMARKS: WorkoutDraft[] = [
     kind: 'cooldown',
     description: 'Hips, chest, spine and breath: six quiet minutes for the parts that punched and kicked.',
     notes: [
-      'Hip flexors and open books: switch sides halfway through the time.',
+      'Hip flexors and open books: the clock stops halfway and waits while you turn over.',
       'Doorway stretch: elbow at or below shoulder height, 30 s per side.',
       'Finish with slow box breathing until your pulse is back in your own corner.',
     ],
@@ -1136,7 +1137,7 @@ const BENCHMARKS: WorkoutDraft[] = [
 ];
 
 /** Minutes are worked out from the structure, so a page never promises something the clock disagrees with. */
-export const WORKOUT_SEEDS: WorkoutSeed[] = [...BENCHMARKS, ...DAILIES].map((w) => {
+export const WORKOUT_SEEDS: WorkoutSeed[] = [...BENCHMARKS, ...DAILIES, ...STANDING].map((w) => {
   const { min, max } = minutesRange(w.structure);
   return { ...w, estimatedMinutesMin: min, estimatedMinutesMax: max };
 });

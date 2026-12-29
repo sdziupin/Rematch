@@ -10,6 +10,7 @@ import { Card, Chip, ChipRow, EmptyState, FilterButton, FilterGroup, Grid, ListS
 import { monsterCard } from '../../src/content/monsters';
 import { insideOf } from '../../src/content/moves';
 import { WORKOUT_SEEDS } from '../../src/content/seed';
+import { limitedShare } from '../../src/domain/body';
 import { STORIES } from '../../src/content/stories';
 import type { ProgramSeed, WorkoutCollection } from '../../src/content/types';
 import { getProfile, listWorkouts, parseJsonArray, profileEquipment } from '../../src/db/repository';
@@ -24,13 +25,17 @@ import { getBeaten, getWorkoutStatsMap, type Beaten } from '../../src/services/s
 import { useSettings } from '../../src/store/settingsStore';
 import { colors, makeStyles, radius, spacing, typography } from '../../src/theme';
 
-const TABS = ['benchmarks', 'neck', 'combat', 'prep', 'programs', 'mine'] as const;
+const TABS = ['benchmarks', 'standing', 'neck', 'combat', 'prep', 'programs', 'mine'] as const;
 type Tab = (typeof TABS)[number];
-const TAB_LABEL: Record<Tab, string> = { benchmarks: 'All', neck: 'Neck', combat: 'Combat', prep: 'Mobility', programs: 'Programs', mine: 'Mine' };
+const TAB_LABEL: Record<Tab, string> = { benchmarks: 'All', standing: 'On your feet', neck: 'Neck', combat: 'Combat', prep: 'Mobility', programs: 'Programs', mine: 'Mine' };
 
 const collectionIds = (collection: WorkoutCollection) => WORKOUT_SEEDS.filter((w) => w.collection === collection).map((w) => w.id);
 /** Tabs that show one themed collection with its own warm-ups and cool-downs. */
 const COLLECTIONS: Record<WorkoutCollection, { ids: string[]; intro: string; /** A path to climb: listed in its written order. */ path?: boolean }> = {
+  standing: {
+    ids: collectionIds('standing'),
+    intro: 'A chair, a wall and you. Nobody lies down, nobody jumps, and grumpy knees get the evening off. One monster for every kind of day, plus a warm-up and a cool-down.',
+  },
   neck: {
     ids: collectionIds('neck'),
     intro: 'Strength, posture and mobility that keep load off the neck. Move in an easy range, and stop if anything feels sharp, numb or tingling.',
@@ -69,15 +74,17 @@ const QUICK = [
   { key: 'short', label: 'Up to 10 min', fits: (w: WorkoutRow) => middle(w) <= 10 },
   { key: 'bare', label: 'No equipment', fits: needsNothing },
 ] as const;
-type QuickKey = (typeof QUICK)[number]['key'] | 'new';
+type QuickKey = (typeof QUICK)[number]['key'] | 'new' | 'fits';
 
 export default function LibraryScreen() {
   const styles = useStyles();
   const router = useRouter();
   const params = useLocalSearchParams<{ tab?: string }>();
-  const { columns, isWide } = useLayout();
+  const { columns, isWide, gutter } = useLayout();
   const revision = useSettings((s) => s.revision);
   const neckFriendly = useSettings((s) => s.neckFriendly);
+  const athlete = useSettings((s) => s.athlete);
+  const limited = !!athlete && athlete.areas.length + athlete.needs.length > 0;
   const [tab, setTab] = useState<Tab>((TABS as readonly string[]).includes(params.tab ?? '') ? (params.tab as Tab) : 'benchmarks');
   const [workouts, setWorkouts] = useState<WorkoutRow[]>([]);
   const [stats, setStats] = useState<Awaited<ReturnType<typeof getWorkoutStatsMap>>>({});
@@ -114,7 +121,9 @@ export default function LibraryScreen() {
     if (params.tab && (TABS as readonly string[]).includes(params.tab)) setTab(params.tab as Tab);
   }, [params.tab]);
 
-  const collection = tab === 'neck' || tab === 'combat' ? COLLECTIONS[tab] : null;
+  /** Workouts that suit the athlete as they are. Elsewhere the moves get swapped. */
+  const fitting = useMemo(() => new Set(limited ? WORKOUT_SEEDS.filter((w) => limitedShare(w.structure, athlete) === 0).map((w) => w.id) : []), [limited, athlete]);
+  const collection = tab in COLLECTIONS ? COLLECTIONS[tab as WorkoutCollection] : null;
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     // Your own workouts have no quick chips, so the ones picked elsewhere do not hide them.
@@ -128,6 +137,7 @@ export default function LibraryScreen() {
       // Movements and monsters are searchable too: "wall sit", "walrus".
       if (q && !`${w.name} ${w.focus} ${w.description ?? ''} ${insideOf(w.id)?.moves ?? ''} ${monsterCard(w.id).species}`.toLowerCase().includes(q)) return false;
       if (chips.includes('new') && beaten.has(w.id)) return false;
+      if (chips.includes('fits') && !fitting.has(w.id)) return false;
       if (!QUICK.every((f) => !chips.includes(f.key) || f.fits(w))) return false;
       if (format !== 'all' && w.format !== format) return false;
       if (difficulty !== 'all' && w.difficulty !== difficulty) return false;
@@ -136,7 +146,7 @@ export default function LibraryScreen() {
       if (duration === '20+' && middle(w) < 20) return false;
       return !onlyOwned || parseJsonArray(w.equipmentJson).every((e) => e === 'bodyweight' || e === 'mat' || owned.includes(e));
     });
-  }, [workouts, beaten, tab, collection, query, quick, format, difficulty, duration, onlyOwned, owned]);
+  }, [workouts, beaten, tab, collection, query, quick, fitting, format, difficulty, duration, onlyOwned, owned]);
 
   const sections = useMemo((): ListSection<WorkoutRow>[] => {
     if (tab === 'programs') return [];
@@ -148,6 +158,7 @@ export default function LibraryScreen() {
       .filter((c) => c.data.length > 0);
   }, [filtered, tab, collection]);
 
+  const markOf = (w: WorkoutRow) => (limited ? (fitting.has(w.id) && !quick.includes('fits') ? 'fits you' : null) : neckFriendly && !quick.includes('neck') && tab !== 'neck' && insideOf(w.id)?.loadsNeck === false ? 'neck-friendly' : null);
   const programs = listPrograms();
   const activeFilters = (format !== 'all' ? 1 : 0) + (difficulty !== 'all' ? 1 : 0) + (duration !== 'any' ? 1 : 0) + (onlyOwned ? 1 : 0);
   const clearFilters = () => {
@@ -213,7 +224,8 @@ export default function LibraryScreen() {
             <FilterButton open={showFilters} count={activeFilters} onPress={() => setShowFilters((v) => !v)} />
           </View>
           {tab !== 'mine' ? (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.quick} style={styles.quickRow} keyboardShouldPersistTaps="handled">
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.quick, { paddingHorizontal: gutter }]} style={[styles.quickRow, { marginHorizontal: -gutter }]} keyboardShouldPersistTaps="handled">
+              {limited ? <Chip label="Fits you as it is" selected={quick.includes('fits')} onPress={() => toggleQuick('fits')} /> : null}
               {QUICK.map((f) => (
                 <Chip key={f.key} label={f.label} selected={quick.includes(f.key)} onPress={() => toggleQuick(f.key)} />
               ))}
@@ -275,7 +287,7 @@ export default function LibraryScreen() {
           pb={stats[w.id]?.pb ?? null}
           beaten={beaten.has(w.id)}
           medal={medals.get(w.id)?.best}
-          markNeck={neckFriendly && !quick.includes('neck') && tab !== 'neck'}
+          mark={markOf(w)}
           tag={w.source === 'custom' && tab !== 'mine' ? 'Mine' : undefined}
           onPress={() => router.push(`/workout/${w.id}`)}
         />
@@ -310,8 +322,8 @@ function ProgramCard({ program, active, onPress }: { program: ProgramSeed; activ
 const useStyles = makeStyles(() => ({
   section: { gap: spacing.sm + 4, marginTop: spacing.md + 4 },
   searchRow: { flexDirection: 'row', gap: spacing.sm },
-  quickRow: { marginHorizontal: -spacing.md, flexGrow: 0 },
-  quick: { gap: 6, paddingHorizontal: spacing.md },
+  quickRow: { flexGrow: 0 },
+  quick: { gap: 6 },
   filters: { backgroundColor: colors.surface, borderRadius: radius.xl, borderWidth: 1, borderColor: colors.border, padding: spacing.md, gap: spacing.md },
   filterFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, flexWrap: 'wrap' },
   intro: { ...typography.callout, color: colors.textSecondary, maxWidth: 620 },

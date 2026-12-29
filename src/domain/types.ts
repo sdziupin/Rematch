@@ -51,6 +51,8 @@ export interface SessionExerciseState {
   completedReps: number;
   durationSec?: number;
   done?: boolean;
+  /** Tabata: the whole set is for this side, because the sides take turns from one interval to the next. */
+  side?: 1 | 2;
 }
 
 export interface SessionRoundState {
@@ -63,7 +65,8 @@ export interface SessionRoundState {
   windowSec?: number;
 }
 
-export type WorkoutPhase = 'countdown' | 'active' | 'rest' | 'paused' | 'completed';
+/** `switch`: half of a one-sided hold is over and the clock waits while the athlete changes sides. */
+export type WorkoutPhase = 'countdown' | 'active' | 'switch' | 'rest' | 'paused' | 'completed';
 
 export interface ActiveWorkoutState {
   workoutId: string;
@@ -82,9 +85,13 @@ export interface ActiveWorkoutState {
   scoring?: ScoreType;
   raceMode?: RaceMode;
   /** Phase to return to when a pause ends. */
-  resumePhase?: 'active' | 'rest';
+  resumePhase?: 'active' | 'switch' | 'rest';
   /** Elapsed active ms at which the current step started. */
   stepStartedAtMs?: number;
+  /** Which side a timed one-sided step is on. Sets of reps work it out from the count. */
+  side?: 1 | 2;
+  /** Elapsed active ms at which a timed one-sided step changes sides; null when it has, or never will. */
+  switchAtMs?: number | null;
   /** Elapsed active ms at which the current round started (EMOM windows). */
   roundStartedAtMs?: number;
   /** Elapsed active ms at which the current rest started / ends. */

@@ -1,12 +1,13 @@
 import { hatById, type HatId } from '../content/hats';
 import { getMetaValue, setMetaValue } from '../db/repository';
+import { SWITCH_PACES } from '../domain/sides';
 import { DEFAULT_SETTINGS, useSettings, type Settings } from '../store/settingsStore';
 import { ACCENTS, APPEARANCES } from '../theme/colors';
 
 /** Settings that belong to this device (app_meta), not to the profile or backups. */
 export type DeviceSettings = Pick<
   Settings,
-  'healthSync' | 'restAlerts' | 'reminders' | 'reminderHour' | 'appearance' | 'accent' | 'hat' | 'defaultOpponent' | 'liveDemos' | 'restStepSec' | 'neckFriendly'
+  'healthSync' | 'restAlerts' | 'reminders' | 'reminderHour' | 'appearance' | 'accent' | 'hat' | 'defaultOpponent' | 'liveDemos' | 'restStepSec' | 'switchPace' | 'neckFriendly'
 >;
 
 type Codec<T> = { key: string; decode: (raw: string | null) => T; encode: (value: T) => string };
@@ -43,6 +44,7 @@ const CODECS: { [K in keyof DeviceSettings]: Codec<DeviceSettings[K]> } = {
   defaultOpponent: oneOf('device.default_opponent', ['best', 'last'] as const, DEFAULT_SETTINGS.defaultOpponent),
   liveDemos: bool('device.live_demos', DEFAULT_SETTINGS.liveDemos),
   restStepSec: int('device.rest_step_sec', (s) => s >= 5 && s <= 120, DEFAULT_SETTINGS.restStepSec),
+  switchPace: oneOf('device.switch_pace', SWITCH_PACES, DEFAULT_SETTINGS.switchPace),
   neckFriendly: bool('device.neck_friendly', DEFAULT_SETTINGS.neckFriendly),
 };
 

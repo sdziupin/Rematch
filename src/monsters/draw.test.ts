@@ -25,8 +25,8 @@ test('every monster can be drawn in every mood, and fits its box', () => {
 });
 
 test('a monster has one mouth per head, whatever happens to it', () => {
-  // The hydra and the dog have three heads; an oven, a gate and a lift are open doors with a mouth of their own.
-  const heads: Record<string, number> = { hydra: 3, cerberus: 3, elevator: 2 };
+  // The hydra and the dog have three heads; a lift is an open door with a mouth of its own, and slippers come in pairs.
+  const heads: Record<string, number> = { hydra: 3, cerberus: 3, elevator: 2, slippers: 2 };
   for (const { id, slug, identityColor } of WORKOUT_SEEDS) {
     for (const mood of MOODS) {
       const mouths = drawMonster(monsterOf(id, identityColor).drawing, { mood }).filter((s) => s.fill === 'mouth').length;

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import type { ExerciseRow } from '../db/schema';
+import { eachSide, isOneSided } from '../domain/sides';
 import type { WorkoutExerciseStep, WorkoutStructure } from '../domain/types';
 import { climbText } from '../domain/utils';
 import { DEATH_BY_DEFAULTS, TABATA_DEFAULTS, describeStructure, roundNoun } from '../engine/workoutEngine';
@@ -23,6 +24,13 @@ function stepText(step: WorkoutExerciseStep, structure: WorkoutStructure): strin
   if (structure.format === 'death_by') return `+${step.reps ?? 1}`;
   if (step.durationSec) return `${step.durationSec}s`;
   return `${step.reps ?? 0}`;
+}
+
+/** How a one-sided movement is shared: "8 each leg", or taking turns when every interval is one side. */
+function sidesText(id: string, step: WorkoutExerciseStep, structure: WorkoutStructure): string | null {
+  if (!isOneSided(id) || structure.format === 'death_by') return null;
+  if (structure.format === 'tabata') return (structure.intervalRounds ?? TABATA_DEFAULTS.intervals) % 2 === 0 ? 'sides take turns' : null;
+  return eachSide(id, structure.format === 'intervals' ? { durationSec: structure.intervalWorkSec ?? step.durationSec ?? 30 } : step);
 }
 
 const amountOf = (s: WorkoutExerciseStep) => s.durationSec ?? s.reps ?? 0;
@@ -52,12 +60,13 @@ function StepRow({ step, structure, exercises, swaps, onPress, climb }: { step: 
   const id = swaps?.[step.exerciseId] ?? step.exerciseId;
   const ex = exercises.get(id);
   const swapped = id !== step.exerciseId;
+  const sides = climb ? (isOneSided(id) ? 'half on each side' : null) : sidesText(id, step, structure);
   return (
     <Pressable
       onPress={onPress ? () => onPress(id) : undefined}
       disabled={!onPress}
       accessibilityRole={onPress ? 'button' : undefined}
-      accessibilityLabel={climb ? `${ex?.name ?? id}, ${climb}` : `${stepText(step, structure)} ${ex?.name ?? id}`}
+      accessibilityLabel={`${climb ? `${ex?.name ?? id}, ${climb}` : `${stepText(step, structure)} ${ex?.name ?? id}`}${sides ? `, ${sides}` : ''}`}
       style={(s) => [styles.step, (s as { hovered?: boolean }).hovered && styles.stepHover]}
     >
       <ExerciseAnimation exerciseId={id} category={ex?.category} size={48} playing={false} />
@@ -67,7 +76,8 @@ function StepRow({ step, structure, exercises, swaps, onPress, climb }: { step: 
           {ex?.name ?? id}
         </Text>
         {climb ? <Text style={styles.climb}>{climb}</Text> : null}
-        {swapped && <Text style={styles.swapped}>scaled from {exercises.get(step.exerciseId)?.name ?? step.exerciseId}</Text>}
+        {sides ? <Text style={styles.sides}>{sides}</Text> : null}
+        {swapped && <Text style={styles.swapped}>instead of {exercises.get(step.exerciseId)?.name ?? step.exerciseId}</Text>}
       </View>
       {onPress && <Icon name="forward" size={16} color={colors.textMuted} />}
     </Pressable>
@@ -169,5 +179,6 @@ const useStyles = makeStyles(() => ({
   amount: { fontFamily: fonts.display, fontSize: 17, lineHeight: 22, letterSpacing: -0.3, color: colors.text, minWidth: 40, textAlign: 'right', fontVariant: ['tabular-nums'] },
   name: { ...typography.callout, color: colors.text },
   climb: { ...typography.figure, fontSize: 14, lineHeight: 19, color: colors.textSecondary },
-  swapped: { ...typography.caption, color: colors.behind },
+  sides: { ...typography.caption, color: colors.textMuted },
+  swapped: { ...typography.caption, color: colors.textSecondary },
 }));

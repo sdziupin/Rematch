@@ -107,7 +107,7 @@ export interface ExerciseSeed {
 export type WorkoutKind = 'benchmark' | 'warmup' | 'cooldown' | 'flow';
 
 /** Themed groups of workouts with their own tab in the library. */
-export type WorkoutCollection = 'neck' | 'combat';
+export type WorkoutCollection = 'neck' | 'combat' | 'standing';
 
 export interface WorkoutSeed {
   id: string;

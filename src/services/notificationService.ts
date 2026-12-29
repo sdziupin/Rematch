@@ -6,7 +6,8 @@ import type { PlannedReminder } from '../domain/glance';
 export const notificationsSupported = Platform.OS === 'ios' || Platform.OS === 'android';
 
 const CHANNEL = 'training';
-const REST_ID = 'rest-alert';
+/** A change of sides, the end of the step after it, and one to spare. */
+const REST_IDS = ['rest-alert', 'rest-alert-1', 'rest-alert-2'];
 const REMINDER_PREFIX = 'reminder-';
 const MAX_REMINDERS = 7;
 
@@ -43,22 +44,32 @@ async function hasPermission(): Promise<boolean> {
   return (await Notifications.getPermissionsAsync()).granted;
 }
 
-/** "Rest is over" while the app is in the background. Replaces any earlier one. */
-export async function scheduleRestAlert(at: number, title: string, body: string) {
-  if (!(await hasPermission())) return;
-  await cancelRestAlert();
-  if (at <= Date.now() + 1000) return;
-  await Notifications.scheduleNotificationAsync({
-    identifier: REST_ID,
-    content: { title, body, sound: 'default', data: { url: '/workout/active' } },
-    trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: at, channelId: CHANNEL },
-  });
+export interface WorkoutAlert {
+  at: number;
+  title: string;
+  body: string;
 }
 
-export async function cancelRestAlert() {
+/** What the workout would say while the app is in the background: "Rest is over", "Switch sides". Replaces any earlier ones. */
+export async function scheduleRestAlerts(alerts: WorkoutAlert[]) {
+  if (!(await hasPermission())) return;
+  await cancelRestAlerts();
+  for (const [i, { at, title, body }] of alerts.slice(0, REST_IDS.length).entries()) {
+    if (at <= Date.now() + 1000) continue;
+    await Notifications.scheduleNotificationAsync({
+      identifier: REST_IDS[i],
+      content: { title, body, sound: 'default', data: { url: '/workout/active' } },
+      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: at, channelId: CHANNEL },
+    });
+  }
+}
+
+export async function cancelRestAlerts() {
   if (!notificationsSupported) return;
-  await Notifications.cancelScheduledNotificationAsync(REST_ID).catch(() => undefined);
-  await Notifications.dismissNotificationAsync(REST_ID).catch(() => undefined);
+  for (const id of REST_IDS) {
+    await Notifications.cancelScheduledNotificationAsync(id).catch(() => undefined);
+    await Notifications.dismissNotificationAsync(id).catch(() => undefined);
+  }
 }
 
 /** Replaces every scheduled training reminder with `plan` (empty clears them). */

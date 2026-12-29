@@ -133,6 +133,17 @@ export async function setMeta(tx: Db, key: string, value: string) {
 
 export const DEFAULT_PROFILE_ID = 'local-user';
 
+/** What is assumed about somebody who has not answered anything. */
+export const NOTHING_ANSWERED = {
+  goal: 'conditioning',
+  level: 'intermediate',
+  typicalMinutes: 15,
+  frequencyDays: 3,
+  restrictions: null,
+  equipmentJson: JSON.stringify(['bodyweight', 'mat']),
+  onboardingComplete: false,
+};
+
 /**
  * Brings shipped content (exercises, workouts, versions, variants) up to date.
  * Runs whenever the bundled content changes, so new workouts reach existing
@@ -201,13 +212,7 @@ export async function syncContent(options: { force?: boolean } = {}): Promise<{ 
     if (profile.length === 0) {
       await tx.insert(schema.userProfile).values({
         id: DEFAULT_PROFILE_ID,
-        goal: 'conditioning',
-        level: 'intermediate',
-        typicalMinutes: 15,
-        frequencyDays: 3,
-        restrictions: null,
-        equipmentJson: JSON.stringify(['bodyweight', 'mat']),
-        onboardingComplete: false,
+        ...NOTHING_ANSWERED,
         hapticsEnabled: true,
         soundEnabled: true,
         voiceEnabled: false,

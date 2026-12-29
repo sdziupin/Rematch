@@ -1,37 +1,34 @@
 import React, { useCallback, useState } from 'react';
-import { Linking, Platform, Switch, Text, View } from 'react-native';
+import { Platform, Switch, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import Constants from 'expo-constants';
 import { Button } from '../../src/components/Button';
 import { confirmAction, showToast } from '../../src/components/Dialogs';
 import { Icon } from '../../src/components/Icon';
 import { Wordmark } from '../../src/components/Wordmark';
-import { Card, Chip, ChipRow, Grid, Screen, ScreenHeader, SectionTitle } from '../../src/components/ui';
+import { Card, ChipRow, Grid, Screen, ScreenHeader, SectionTitle } from '../../src/components/ui';
 import { AppearancePicker } from '../../src/components/AppearancePicker';
-import { EQUIPMENT, EQUIPMENT_LABELS } from '../../src/content/types';
+import { PlanRows } from '../../src/components/PlanSteps';
 import { getDriverInfo } from '../../src/db/client';
-import { getProfile, profileEquipment, updateProfile, type Profile } from '../../src/db/repository';
-import { titleCase } from '../../src/domain/utils';
+import { getProfile, updateProfile, type Profile } from '../../src/db/repository';
+import { REMINDER_HOURS, hourLabel } from '../../src/domain/glance';
+import { SWITCH_PACES, type SwitchPace } from '../../src/domain/sides';
 import { useLayout } from '../../src/hooks/useLayout';
-import { BackupError, backupFileName, createBackup, parseBackup, resetAllData, restoreBackup, serializeBackup } from '../../src/services/backupService';
+import { answersFrom, startOver } from '../../src/services/athleteService';
+import { BackupError, backupFileName, createBackup, parseBackup, restoreBackup, serializeBackup } from '../../src/services/backupService';
 import { haptic, playSound, prepareAudio, speak } from '../../src/services/cues';
 import { saveDeviceSettings } from '../../src/services/deviceSettings';
 import { HEALTH_PROVIDER, connectHealth, disconnectHealth, getHealthAvailability, isHealthSupported, openHealthApp, syncRecentSessionsToHealth } from '../../src/services/healthService';
-import { ensureNotificationPermission, notificationsSupported } from '../../src/services/notificationService';
+import { askForNotifications } from '../../src/services/notificationAccess';
+import { notificationsSupported } from '../../src/services/notificationService';
 import { pickTextFile, saveTextFile } from '../../src/services/fileTransfer';
 import { useSettings } from '../../src/store/settingsStore';
 import { colors, spacing, typography, makeStyles } from '../../src/theme';
 
-const GOALS = ['general_fitness', 'conditioning', 'strength_endurance', 'consistency'] as const;
-const LEVELS = ['beginner', 'intermediate', 'advanced', 'elite'] as const;
-const MINUTES = [10, 15, 20, 30, 45] as const;
-const FREQUENCY = [2, 3, 4, 5, 6] as const;
 const COUNTDOWNS = [3, 5, 10] as const;
-const REMINDER_HOURS = [7, 12, 17, 19] as const;
 const REST_STEPS = [10, 15, 30] as const;
 const OPPONENTS = ['best', 'last'] as const;
-
-const hourLabel = (h: number) => new Date(2000, 0, 1, h).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+const SWITCH_LABELS: Record<SwitchPace, string> = { short: 'Short', normal: 'Normal', long: 'Long' };
 
 export default function ProfileScreen() {
   const styles = useStyles();
@@ -47,7 +44,9 @@ export default function ProfileScreen() {
   const liveDemos = useSettings((s) => s.liveDemos);
   const restStepSec = useSettings((s) => s.restStepSec);
   const defaultOpponent = useSettings((s) => s.defaultOpponent);
-  const neckFriendly = useSettings((s) => s.neckFriendly);
+  const switchPace = useSettings((s) => s.switchPace);
+  const athlete = useSettings((s) => s.athlete);
+  const weekStartsOn = useSettings((s) => s.weekStartsOn);
   const healthSupported = isHealthSupported();
 
   const refresh = useCallback(async () => {
@@ -69,7 +68,6 @@ export default function ProfileScreen() {
   };
 
   if (!profile) return <Screen>{null}</Screen>;
-  const equipment = profileEquipment(profile);
 
   const exportData = async () => {
     setBusy('export');
@@ -111,54 +109,27 @@ export default function ProfileScreen() {
   const reset = async () => {
     const ok = await confirmAction({
       title: 'Erase everything?',
-      message: 'All results, personal bests, programs and custom workouts are deleted from this device. This cannot be undone.',
+      message: 'Your results, personal bests, programs, custom workouts and your plan with all its answers are deleted from this device. This cannot be undone.',
       confirmLabel: 'Erase',
       destructive: true,
     });
     if (!ok) return;
-    await resetAllData();
-    useSettings.getState().touch();
+    await startOver();
     router.replace('/onboarding');
   };
 
-  const training = (
+  const plan = (
     <View>
-      <SectionTitle>Training</SectionTitle>
-      <Card style={styles.group}>
-        <Field label="Focus">
-          <ChipRow options={GOALS} value={profile.goal as (typeof GOALS)[number]} onChange={(goal) => save({ goal })} format={titleCase} />
-        </Field>
-        <Field label="Level">
-          <ChipRow options={LEVELS} value={profile.level as (typeof LEVELS)[number]} onChange={(level) => save({ level })} format={titleCase} />
-        </Field>
-        <Field label="Typical session">
-          <ChipRow options={MINUTES} value={profile.typicalMinutes as (typeof MINUTES)[number]} onChange={(typicalMinutes) => save({ typicalMinutes })} format={(m) => `${m} min`} />
-        </Field>
-        <Field label="Weekly goal">
-          <ChipRow options={FREQUENCY} value={profile.frequencyDays as (typeof FREQUENCY)[number]} onChange={(frequencyDays) => save({ frequencyDays })} format={(d) => `${d} a week`} />
-        </Field>
-        <Setting
-          label="Easy on the neck"
-          hint="Daily workouts and surprises leave out overhead work, sit-ups, punches and hard jumps. The library still has them, marked."
-          value={neckFriendly}
-          onChange={(v) => void saveDeviceSettings({ neckFriendly: v })}
-        />
-        <Field label="Equipment" last>
-          <View style={styles.chips}>
-            {EQUIPMENT.filter((e) => e !== 'bodyweight').map((e) => (
-              <Chip
-                key={e}
-                label={EQUIPMENT_LABELS[e]}
-                selected={equipment.includes(e)}
-                onPress={() => {
-                  const next = equipment.includes(e) ? equipment.filter((x) => x !== e) : [...equipment, e];
-                  void save({ equipmentJson: JSON.stringify(next) });
-                }}
-              />
-            ))}
-          </View>
-        </Field>
-      </Card>
+      <SectionTitle style={styles.first}>Your plan</SectionTitle>
+      {athlete ? (
+        <PlanRows answers={answersFrom(profile)} weekStartsOn={weekStartsOn} onOpen={(only) => router.push({ pathname: '/onboarding', params: { only } })} />
+      ) : (
+        <Card style={styles.pitch}>
+          <Text style={styles.settingLabel}>Right now it fits anybody</Text>
+          <Text style={styles.hint}>Six questions make it yours: your goal, your days, the equipment you have, and whatever your knees have to say about it.</Text>
+          <Button title="Make this plan yours" onPress={() => router.push('/onboarding')} style={styles.pitchButton} />
+        </Card>
+      )}
     </View>
   );
 
@@ -199,6 +170,10 @@ export default function ProfileScreen() {
           value={liveDemos}
           onChange={(v) => void saveDeviceSettings({ liveDemos: v })}
         />
+        <Field label="Time to change sides">
+          <ChipRow options={SWITCH_PACES} value={switchPace} onChange={(v) => void saveDeviceSettings({ switchPace: v })} format={(v) => SWITCH_LABELS[v]} />
+          <Text style={styles.hint}>When a timed movement works one side, the clock stops halfway for you to turn around. A little longer when that means getting off the floor.</Text>
+        </Field>
         <Field label="Countdown">
           <ChipRow options={COUNTDOWNS} value={(profile.countdownSec ?? 3) as (typeof COUNTDOWNS)[number]} onChange={(countdownSec) => save({ countdownSec })} format={(s) => `${s} seconds`} />
         </Field>
@@ -224,7 +199,6 @@ export default function ProfileScreen() {
     </View>
   );
 
-  const openSettings = () => void Linking.openSettings().catch(() => undefined);
 
   const provider = HEALTH_PROVIDER ?? 'Health';
   const healthAvailability = getHealthAvailability();
@@ -264,10 +238,7 @@ export default function ProfileScreen() {
   /** Notification toggles share one permission; without it they stay off. */
   const toggleNotifications = async (patch: { restAlerts?: boolean; reminders?: boolean }) => {
     const on = Object.values(patch).some(Boolean);
-    if (on && !(await ensureNotificationPermission())) {
-      showToast('Notifications are off for REMATCH in Settings.', { tone: 'error', actionLabel: 'Settings', onAction: openSettings });
-      return;
-    }
+    if (on && !(await askForNotifications())) return;
     await saveDeviceSettings(patch);
     if (on) haptic('success');
   };
@@ -308,7 +279,7 @@ export default function ProfileScreen() {
             />
             <Setting
               label="Training reminders"
-              hint="A nudge on days you haven't trained yet, until this week's goal is met."
+              hint="A nudge on your fight days if you haven't trained yet, until this week's goal is met."
               value={reminders}
               onChange={(v) => void toggleNotifications({ reminders: v })}
             />
@@ -364,15 +335,15 @@ export default function ProfileScreen() {
 
   return (
     <Screen>
-      <ScreenHeader title="Profile" subtitle="Make it yours: how it looks, how you train, how workouts behave, and where your data lives." />
+      <ScreenHeader title="Profile" />
       {isWide ? (
         <Grid columns={2} gap={spacing.lg}>
           <View>
+            {plan}
             {appearance}
-            {training}
             {about}
           </View>
-          <View>
+          <View style={styles.second}>
             {behaviour}
             {connected}
             {data}
@@ -380,10 +351,10 @@ export default function ProfileScreen() {
         </Grid>
       ) : (
         <View>
-          {appearance}
-          {training}
+          {plan}
           {behaviour}
           {connected}
+          {appearance}
           {data}
           {about}
         </View>
@@ -416,8 +387,8 @@ function Setting({ label, hint, value, onChange }: { label: string; hint?: strin
         trackColor={{ true: colors.accent, false: colors.surfaceHover }}
         ios_backgroundColor={colors.surfaceHover}
         thumbColor={value ? colors.onAccent : colors.scheme === 'light' ? '#FFFFFF' : colors.textSecondary}
-        // The browser has a colour of its own for the switch that is on.
-        {...(Platform.OS === 'web' ? { activeThumbColor: colors.onAccent } : null)}
+        // In the browser the knob is taller than its track, so it has to stand out from the card as well.
+        {...(Platform.OS === 'web' ? { activeThumbColor: colors.text } : null)}
         accessibilityLabel={label}
       />
     </View>
@@ -426,11 +397,15 @@ function Setting({ label, hint, value, onChange }: { label: string; hint?: strin
 
 const useStyles = makeStyles(() => ({
   flex: { flex: 1 },
+  first: { marginTop: 0 },
+  /** The first title of the other column sits level with ours. */
+  second: { marginTop: -spacing.xl },
   group: { padding: 0, overflow: 'hidden' },
   field: { gap: spacing.sm + 2, paddingHorizontal: spacing.md + 2, paddingVertical: spacing.md, borderBottomWidth: 1, borderBottomColor: colors.border },
   fieldLast: { borderBottomWidth: 0 },
   label: { ...typography.overline, color: colors.textMuted },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  pitch: { gap: spacing.xs, padding: spacing.md + 2 },
+  pitchButton: { marginTop: spacing.sm + 4 },
   setting: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   settingLabel: { ...typography.bodyStrong, color: colors.text },
   hint: { ...typography.caption, color: colors.textSecondary, flex: 1, marginTop: 1 },

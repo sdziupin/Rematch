@@ -2,13 +2,14 @@ import type { Drawing, MonsterColors } from '../draw';
 import { ANIMALS } from './animals';
 import { GADGETS } from './gadgets';
 import { ROCKS } from './rocks';
+import { STANDERS } from './standing';
 import { strayMonster } from './strays';
 import { THINGS } from './things';
 import { WEATHER } from './weather';
 import { ZOO } from './zoo';
 
 /** One monster per workout, by slug. */
-export const CAST: Record<string, Drawing> = { ...WEATHER, ...ROCKS, ...ANIMALS, ...THINGS, ...ZOO, ...GADGETS };
+export const CAST: Record<string, Drawing> = { ...WEATHER, ...ROCKS, ...ANIMALS, ...THINGS, ...ZOO, ...GADGETS, ...STANDERS };
 
 /** Colours that differ from the workout's own, and second colours. */
 const COLORS: Record<string, Partial<MonsterColors>> = {
@@ -146,6 +147,15 @@ const COLORS: Record<string, Partial<MonsterColors>> = {
   bonsai: { body: '#6FB85F', extra: '#8A5E3C', belly: '#5F86C9' },
   pie: { body: '#E3A857', extra: '#E5705A' },
   mirror: { body: '#A8D8EA', extra: '#D9A93F' },
+  fridge: { extra: '#E9EDF2' },
+  jukebox: { extra: '#7A4329', belly: '#FFE3B8' },
+  scarecrow: { body: '#5D86C9', extra: '#8A5A3A', belly: '#E9CD9C' },
+  pinata: { extra: '#46C2E8', belly: '#FFD23F' },
+  printer: { body: '#C3CEDF', extra: '#5E6B85' },
+  cuckoo: { extra: '#7A4A2E', belly: '#5FAE62' },
+  sunflower: { extra: '#8A5130', belly: '#58B368' },
+  radiator: { body: '#EFE9DD', extra: '#E9543F' },
+  slippers: { extra: '#D9739F' },
 };
 
 const slugOf = (workoutId: string) => workoutId.replace(/^w-/, '');

@@ -6,6 +6,10 @@
 import { relativeDay } from './utils';
 import { dayStreak, startOfDay, startOfWeek, weeklyCounts, weeklyGoalStreak } from './stats';
 
+/** When a reminder can come: before work, at lunch, after work, in the evening. */
+export const REMINDER_HOURS = [7, 12, 17, 19] as const;
+export const hourLabel = (h: number) => new Date(2000, 0, 1, h).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+
 export interface LastRace {
   name: string;
   score: string;
@@ -89,10 +93,10 @@ export interface PlannedReminder {
 }
 
 /**
- * Upcoming training reminders at `hour` o'clock: skips today once trained, and any
+ * Upcoming training reminders at `hour` o'clock: skips today once trained, days off, and any
  * day in a week whose goal is already met. Rescheduled whenever results change.
  */
-export function planReminders(input: GlanceInput & { hour: number; waiting?: (at: Date) => Waiting | null }, now = Date.now(), max = 3): PlannedReminder[] {
+export function planReminders(input: GlanceInput & { hour: number; waiting?: (at: Date) => Waiting | null; isOff?: (at: Date) => boolean }, now = Date.now(), max = 3): PlannedReminder[] {
   const out: PlannedReminder[] = [];
   const goal = Math.max(1, input.weeklyGoal);
   const today = startOfDay(now);
@@ -102,7 +106,7 @@ export function planReminders(input: GlanceInput & { hour: number; waiting?: (at
     const day = new Date(addDays(today, d));
     day.setHours(input.hour, 0, 0, 0);
     const at = day.getTime();
-    if (at <= now || (d === 0 && trainedToday)) continue;
+    if (at <= now || (d === 0 && trainedToday) || input.isOff?.(day)) continue;
     const week = startOfWeek(at, input.weekStartsOn);
     const count = (input.workouts ?? input.timestamps).filter((t) => t <= now && startOfWeek(t, input.weekStartsOn) === week).length;
     if (count >= goal) continue;

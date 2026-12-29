@@ -260,6 +260,8 @@ export type Prop =
   | { kind: 'bar'; y: number; x?: number }
   | { kind: 'bench'; x: number; width: number; height: number }
   | { kind: 'box'; x: number; width: number; height: number }
+  /** `x` is its back edge in a side view (it faces right) and its left edge from the front. */
+  | { kind: 'chair'; x: number; width: number; height: number }
   | { kind: 'wall'; x: number }
   | { kind: 'mat' }
   /** `upright` stands it on end between both hands, goblet style. */
@@ -288,10 +290,12 @@ export interface Keyframe {
 
 export interface Motion {
   view: View;
-  /** Length of one repetition, ms. */
+  /** Length of one repetition, ms (of two when `twice` is set). */
   durationMs: number;
   keyframes: Keyframe[];
   props?: Prop[];
+  /** The cycle holds a repetition for each side. Grit and effects are timed within one and repeat for the other. */
+  twice?: boolean;
   /** Cycle position used for still thumbnails (default 0.5). */
   thumbT?: number;
   /** Close-up for small movements (a head turn): the square of the view box to show. */

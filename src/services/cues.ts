@@ -10,13 +10,14 @@ import { useSettings } from '../store/settingsStore';
  * an unsupported browser API must not interrupt a workout.
  */
 
-export type Sound = 'tick' | 'go' | 'done' | 'rest' | 'finish' | 'pb' | 'hit' | 'crit' | 'ko' | 'medal' | 'pop';
+export type Sound = 'tick' | 'go' | 'done' | 'rest' | 'switch' | 'finish' | 'pb' | 'hit' | 'crit' | 'ko' | 'medal' | 'pop';
 
 const SOURCES: Record<Sound, number> = {
   tick: require('../../assets/sounds/tick.wav'),
   go: require('../../assets/sounds/go.wav'),
   done: require('../../assets/sounds/done.wav'),
   rest: require('../../assets/sounds/rest.wav'),
+  switch: require('../../assets/sounds/switch.wav'),
   finish: require('../../assets/sounds/finish.wav'),
   pb: require('../../assets/sounds/pb.wav'),
   hit: require('../../assets/sounds/hit.wav'),

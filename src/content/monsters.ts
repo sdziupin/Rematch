@@ -31,7 +31,7 @@ export const MONSTER_CARDS: Record<string, MonsterCard> = {
   monsoon: card('Frog who loves this weather', 'Lovely day. For me.', "Swings are for power, burpees are for patience. Don't mix them up."),
   cyclone: card('Spinning top without brakes', "I'd love to stop. I was never shown how.", 'Put the bell where the push-ups end. Walking to it is the slowest exercise in here.'),
   meteor: card('Meteor with bad aim', 'I was going for the ocean. Hi.', 'Breathe at the top of every rep, and put the weight down as soon as the set is done.'),
-  aurora: card('Disco jellyfish', 'No brain, great lighting.', 'Stare at one spot on the floor in the single-leg hinges, and change sides halfway through the plank.'),
+  aurora: card('Disco jellyfish', 'No brain, great lighting.', 'Stare at one spot on the floor in the single-leg hinges. In the side plank take your time to turn over: the clock waits.'),
   ebb: card('Jellyfish who is fine', 'No bones, no problems.', 'Sink a little deeper on every breath out. If you catch yourself holding your breath, back off a bit.'),
   zephyr: card('Escaped balloon', "Nobody's holding my string.", "Long, easy side lunges. This is the one for days when you didn't feel like anything."),
   tide: card('Whale on a schedule', 'I arrive every minute. On the minute.', "Finish each set with fifteen seconds to spare. If you can't, drop two reps before it takes ten."),
@@ -139,7 +139,7 @@ export const MONSTER_CARDS: Record<string, MonsterCard> = {
   pillow: card('Pillow that wins every morning', 'Shhh. You already lost this one at 6 a.m.', 'You never have to stand up. Move so softly that nobody next to you would wake.'),
   teapot: card('Short, stout and very strict', 'Elbows down. Pinkies up.', 'Nothing here should pull. Small circles, long neck, and the kettle decides when you are done.'),
   toaster: card('Toaster with trust issues', "You'll jump. They always jump.", 'Lightly toasted is the goal. Get bigger with every interval, not faster.'),
-  bathtub: card('Bathtub (the duck is in charge)', 'Shoes off. The duck insists.', 'Breathe out as if you were blowing bubbles. Change sides halfway through the long stretches.'),
+  bathtub: card('Bathtub (the duck is in charge)', 'Shoes off. The duck insists.', 'Breathe out as if you were blowing bubbles. The clock waits while you turn over, so nobody has to splash.'),
   midnight: card('Disco ball at 23:59', 'Ten! Nine! Why did you stop?', 'The first four rounds are more than half of the work. After seven it falls faster than you expect.'),
   cupid: card('Overpaid cupid', 'I never miss. I just hit the wrong people.', 'Fourteen of almost everything. Keep the same speed all the way through, as if you meant it.'),
   pumpkin: card('Pumpkin with candle breath', 'Trick or squat?', 'Tiptoeing wakes up your ankles for the squats. In the statue, look at something that is not moving.'),
@@ -167,6 +167,17 @@ export const MONSTER_CARDS: Record<string, MonsterCard> = {
   wizard: card('Wizard without a spell book', 'Abra... something. Give me a second.', 'Two spells of strength, one of balance, then everything at once. Go into the last one with your breath back.'),
   pie: card('Pie that goes on forever', 'Three point one four one five... sit down, this takes a while.', 'Keep the push-ups in one piece and do the wall slides slowly. After that it is only decimals.'),
   mirror: card('Mirror with seven bad years', 'You again. Every single time.', 'You will do almost everything twice, so set a pace in the first half that you would like to meet again in the second.'),
+
+  // On their feet: a chair, a wall and a household name
+  fridge: card('Fridge that keeps count', "You've opened me four times tonight.", 'Sit down slower than you stand up. The last few centimetres before the chair are where the strength lives.'),
+  jukebox: card('Jukebox with no off switch', "No requests. You'll dance to what I've got.", 'Small steps, big arms. The fourth song is always yours, so dance it as if nobody could see you.'),
+  scarecrow: card('Scarecrow, employee of the month', 'Standing up straight is my whole career.', 'Grow a little taller before every move. The wall never lies, so keep your ribs and your head on it.'),
+  pinata: card('Piñata, blissfully unaware', "Is this party for me? What's the stick for?", 'A good punch comes home faster than it left. March to get your breath back, and dance when something falls out.'),
+  printer: card('Printer with a paper jam', "I can't print black. I'm out of magenta.", 'One page a minute, and the rest of the minute is yours. If a page runs long, take two reps off the next one.'),
+  cuckoo: card('Cuckoo clock, always on time', "It's later than you think. Cuckoo!", 'A dozen is two sixes, and two sixes are easy. Take the whole rest between phases; the bird needs it more than you.'),
+  sunflower: card('Sunflower that follows you around', 'I turn around once a day. No rush.', 'Lean toward the light, breathe out, come back. Nothing here should pull harder than the sun does.'),
+  radiator: card('Radiator that takes its time', "I'll be warm by spring. Start without me.", 'Start embarrassingly slowly. By the last two intervals you should be looking for a window.'),
+  slippers: card('Two slippers, two opinions', "We don't go outside. Neither do you.", 'Sit tall, lean slowly, breathe out long. If a stretch makes you pull a face, do half of it.'),
 };
 
 /** For workouts the athlete built: the monster is theirs too. */

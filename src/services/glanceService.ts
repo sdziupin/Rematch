@@ -5,6 +5,7 @@ import { monsterCard } from '../content/monsters';
 import { WORKOUT_SEEDS } from '../content/seed';
 import { getDb } from '../db/client';
 import * as schema from '../db/schema';
+import { limitSwaps, withSwaps } from '../domain/body';
 import { planReminders, weekWidgetTimeline, type GlanceInput, type Waiting } from '../domain/glance';
 import { formatScore } from '../domain/utils';
 import { useSettings } from '../store/settingsStore';
@@ -43,14 +44,20 @@ export async function loadGlanceInput(): Promise<GlanceInput> {
   };
 }
 
-/** The monster of any day, with today's swap respected. */
+/** The monster of any day, with today's swap respected, and whether anybody is expected at all. */
 async function whoIsWaiting() {
   const today = (await getDaily()).plan;
   const prefs = await prefsAhead();
-  return (at: Date): Waiting | null => {
-    const plan = localDateKey(at) === today.date ? today : planDay(at, prefs);
-    const seed = WORKOUT_SEEDS.find((w) => w.id === plan.workoutId);
-    return seed ? { theme: plan.theme.title, name: seed.name, taunt: monsterCard(seed.id).taunt, dare: dareFor(plan.date, seed).text } : null;
+  const planFor = (at: Date) => (localDateKey(at) === today.date ? today : planDay(at, prefs));
+  return {
+    isOff: (at: Date): boolean => !!planFor(at).off,
+    waiting: (at: Date): Waiting | null => {
+      const plan = planFor(at);
+      const seed = WORKOUT_SEEDS.find((w) => w.id === plan.workoutId);
+      if (!seed) return null;
+      const structure = withSwaps(seed.structure, limitSwaps(seed.structure, prefs.limits, prefs.equipment));
+      return { theme: plan.theme.title, name: seed.name, taunt: monsterCard(seed.id).taunt, dare: dareFor(plan.date, { ...seed, structure }).text };
+    },
   };
 }
 
@@ -73,7 +80,7 @@ export function refreshGlances(): Promise<void> {
         const input = await loadGlanceInput();
         updateWeekWidget(weekWidgetTimeline(input));
         const { reminders, reminderHour } = useSettings.getState();
-        await scheduleReminders(reminders ? planReminders({ ...input, hour: reminderHour, waiting: await whoIsWaiting() }) : []);
+        await scheduleReminders(reminders ? planReminders({ ...input, hour: reminderHour, ...(await whoIsWaiting()) }) : []);
       } catch (error) {
         console.warn('[rematch] glance refresh failed', error);
       }

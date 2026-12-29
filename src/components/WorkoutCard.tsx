@@ -19,24 +19,23 @@ interface WorkoutTileProps {
   /** Finished at least once. */
   beaten?: boolean;
   medal?: Medal | null;
-  /** Point out the workouts that go easy on the neck. */
-  markNeck?: boolean;
+  /** What makes this one a good choice for this athlete: "fits you". */
+  mark?: string | null;
   tag?: string;
   onPress: () => void;
 }
 
 /** One workout in a list: its monster, what is in it, how long it takes and your best. */
-export const WorkoutTile = memo(function WorkoutTile({ workout: w, pb, beaten = false, medal, markNeck = false, tag, onPress }: WorkoutTileProps) {
+export const WorkoutTile = memo(function WorkoutTile({ workout: w, pb, beaten = false, medal, mark, tag, onPress }: WorkoutTileProps) {
   const styles = useStyles();
   const inside = insideOf(w.id);
   const minutes = minutesLabel(w.estimatedMinutesMin, w.estimatedMinutesMax);
   const format = formatLabel(w.format as WorkoutStructure['format']);
-  const kind = markNeck && inside?.loadsNeck === false;
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${w.name}. ${format}, ${minutes}.${inside ? ` ${inside.moves}.` : ''}${beaten ? ' Beaten.' : ''}${medal ? ` ${medal} medal.` : ''}${pb ? ` Best ${formatScore(pb)}.` : ''}${kind ? ' Easy on the neck.' : ''}`}
+      accessibilityLabel={`${w.name}. ${format}, ${minutes}.${inside ? ` ${inside.moves}.` : ''}${beaten ? ' Beaten.' : ''}${medal ? ` ${medal} medal.` : ''}${pb ? ` Best ${formatScore(pb)}.` : ''}${mark ? ` It is ${mark}.` : ''}`}
       style={(state) => [styles.tile, (state as { hovered?: boolean }).hovered && styles.hover, state.pressed && styles.pressed]}
     >
       <View>
@@ -55,9 +54,9 @@ export const WorkoutTile = memo(function WorkoutTile({ workout: w, pb, beaten = 
             {w.name}
           </Text>
           {tag ? <Pill label={tag} /> : null}
-          {kind ? (
+          {mark ? (
             <Text style={styles.kind} numberOfLines={1}>
-              neck-friendly
+              {mark}
             </Text>
           ) : null}
         </View>
