@@ -277,7 +277,7 @@ Secrets: `IOS_DIST_P12_BASE64`, `IOS_DIST_P12_PASSWORD` (Apple Distribution cert
 ### Checks
 
 ```bash
-npm test           # 848 tests: engine, race, scoring, medals, dares, stats, daily plan, DB lifecycle, migrations, backup, content, animations, monsters, Health, widgets, reminders
+npm test           # 903 tests: engine, race, scoring, medals, dares, stats, daily plan, DB lifecycle, migrations, backup, content, animations, monsters, Health, coach sync, widgets, reminders
 npm run typecheck
 ```
 
