@@ -8,13 +8,15 @@ import { headroom, Monster } from '../src/components/Monster';
 import { useReducedMotionSetting } from '../src/components/motion';
 import { Pill, Screen, ScreenHeader, Segmented } from '../src/components/ui';
 import { monsterCard } from '../src/content/monsters';
-import { insideOf } from '../src/content/moves';
+import { insideOf, movesOf } from '../src/content/moves';
 import { WORKOUT_SEEDS } from '../src/content/seed';
 import { getProfile, getWorkoutById, profileEquipment } from '../src/db/repository';
 import type { WorkoutRow } from '../src/db/schema';
+import { limitedShare, withSwaps } from '../src/domain/body';
 import type { WorkoutStructure } from '../src/domain/types';
 import { formatScore, minutesLabel } from '../src/domain/utils';
 import { formatLabel } from '../src/engine/workoutEngine';
+import { limitsFor } from '../src/services/athleteService';
 import { haptic, playSound } from '../src/services/cues';
 import { quickStart } from '../src/services/quickStart';
 import { difficultyLabel, recommendWorkout } from '../src/services/recommendationService';
@@ -32,6 +34,7 @@ export default function ChallengeScreen() {
   const router = useRouter();
   const reduce = useReducedMotionSetting();
   const neckFriendly = useSettings((s) => s.neckFriendly);
+  const athlete = useSettings((s) => s.athlete);
   const params = useLocalSearchParams<{ minutes?: string }>();
   const initial = (DURATIONS as readonly number[]).includes(Number(params.minutes)) ? (Number(params.minutes) as (typeof DURATIONS)[number]) : 15;
   const [minutes, setMinutes] = useState<(typeof DURATIONS)[number]>(initial);
@@ -42,6 +45,8 @@ export default function ChallengeScreen() {
   const [landed, setLanded] = useState(0);
   const [stats, setStats] = useState<Awaited<ReturnType<typeof getWorkoutStatsMap>>>({});
   const [starting, setStarting] = useState(false);
+  /** What a workout is made of once the athlete's limits are respected, by id. */
+  const [moves, setMoves] = useState<Record<string, string>>({});
   const spinning = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const pick = useCallback(
@@ -55,12 +60,21 @@ export default function ChallengeScreen() {
         recentWorkoutIds: recent,
         painRecent: pain,
         daySeed: Math.floor(Date.now() / 86_400_000) + seed,
+        swapped: (id) => {
+          const structure = WORKOUT_SEEDS.find((w) => w.id === id)?.structure;
+          return structure ? limitedShare(structure, athlete) : 0;
+        },
         pool: neckFriendly ? WORKOUT_SEEDS.filter((w) => !insideOf(w.id)?.loadsNeck) : WORKOUT_SEEDS,
       });
       setStats(s);
+      const structure = athlete ? WORKOUT_SEEDS.find((w) => w.id === workoutId)?.structure : undefined;
+      if (structure) {
+        const { swaps } = await limitsFor(structure);
+        setMoves((all) => ({ ...all, [workoutId]: movesOf(withSwaps(structure, swaps)) }));
+      }
       return getWorkoutById(workoutId);
     },
-    [neckFriendly],
+    [neckFriendly, athlete],
   );
 
   useEffect(() => {
@@ -132,7 +146,7 @@ export default function ChallengeScreen() {
             {row?.name ?? '???'}
           </Text>
           <Text style={styles.moves} numberOfLines={2}>
-            {row ? insideOf(row.id)?.moves ?? row.description : ' '}
+            {row ? (moves[row.id] ?? insideOf(row.id)?.moves ?? row.description) : ' '}
           </Text>
           <View style={styles.pills}>
             {row ? (
@@ -153,7 +167,7 @@ export default function ChallengeScreen() {
           <Button title="See the moves" icon="list" variant="secondary" onPress={() => row && router.push(`/workout/${row.id}`)} style={styles.flex} disabled={!row} />
         </View>
       </View>
-      <Text style={styles.note}>Picked for your level, equipment and recent sessions{neckFriendly ? ', and easy on the neck' : ''}.</Text>
+      <Text style={styles.note}>Picked for your level, equipment and recent sessions{athlete?.areas.length || athlete?.needs.length ? ', and for what you asked to go easy on' : neckFriendly ? ', and easy on the neck' : ''}.</Text>
     </Screen>
   );
 }

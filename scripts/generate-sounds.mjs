@@ -94,6 +94,8 @@ const sounds = {
   go: render([[1320, 0, 0.28, 0.7]], 0.32),
   done: render([[660, 0, 0.1], [990, 0.09, 0.16]], 0.28),
   rest: render([[523, 0, 0.32, 0.5]], 0.36),
+  /** There and back again: time to change sides. */
+  switch: render([[988, 0, 0.13, 0.55], [659, 0.13, 0.13, 0.55], [988, 0.3, 0.13, 0.55], [659, 0.43, 0.3, 0.6]], 0.76),
   finish: render([[660, 0, 0.14], [880, 0.12, 0.14], [1320, 0.24, 0.4, 0.7]], 0.7),
   /** One finished movement lands on the monster. */
   hit: punchy(slap(sweep(silence(0.2), [420, 120, 0, 0.16, 0.5]), [0, 0.05, 0.6, 0.45]), 0.62),

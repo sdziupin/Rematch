@@ -74,7 +74,7 @@ export default function RecoveryScreen() {
       return;
     }
     // Resume paused: the athlete decides when the clock runs again.
-    if (state.phase === 'active' || state.phase === 'rest') state = { ...state, phase: 'paused', resumePhase: state.phase };
+    if (state.phase === 'active' || state.phase === 'switch' || state.phase === 'rest') state = { ...state, phase: 'paused', resumePhase: state.phase };
     const paused = state.phase === 'paused';
     const checkpoints = await getCheckpoints(info.sessionId);
     const timer = state.phase === 'countdown' ? undefined : restoreTimerFromElapsed(info.elapsed, paused);

@@ -1,4 +1,5 @@
 import { CHANGEOVER_SEC, secondsPerRep } from '../domain/pace';
+import { isOneSided, repsOnSide, switchSeconds, type Side } from '../domain/sides';
 import type {
   ActiveWorkoutState,
   PartialKey,
@@ -19,9 +20,13 @@ import type {
  * returns the next state plus the events it produced. Timed transitions land on
  * their exact boundary (not on the tick that noticed them), so a late tick or a
  * backgrounded app never stretches an interval or a rest.
+ *
+ * Changing sides in the middle of a timed step takes no active time, so to the engine it is only a
+ * moment. Whoever has a real clock asks it to stop there: the state then waits in the `switch`
+ * phase until the athlete is on the other side (see `advanceClock`).
  */
 
-export const ENGINE_VERSION = 2;
+export const ENGINE_VERSION = 3;
 const DEFAULT_AMRAP_SEC = 600;
 const DEFAULT_EMOM_WINDOW_SEC = 60;
 const MAX_OPEN_REPS = 9999;
@@ -48,6 +53,9 @@ export type EngineEvent =
   | { type: 'Checkpoint'; atMs: number; kind: CheckpointKind; key: string; label: string; reps: number; exerciseId?: string }
   | { type: 'RestStarted'; atMs: number; durationMs: number }
   | { type: 'RestEnded'; atMs: number; skipped: boolean }
+  /** Half of a timed one-sided step is over: the clock stops until the athlete is on the other side. */
+  | { type: 'SideSwitch'; atMs: number; exerciseId: string }
+  | { type: 'SideReady'; atMs: number; exerciseId: string }
   | { type: 'TimeCapReached'; atMs: number }
   | { type: 'WorkoutCompleted'; atMs: number; reason: 'finished' | 'time_cap' };
 
@@ -134,6 +142,13 @@ function toExercise(step: WorkoutExerciseStep, swaps: Record<string, string>, ov
 }
 
 /** Expands a structure into the concrete rounds a session walks through. */
+/** Whose turn it is in a Tabata, for the movements as they are now. Any other format changes sides inside the step. */
+function withTurns(rounds: SessionRoundState[], structure: WorkoutStructure, swaps: Record<string, string>): SessionRoundState[] {
+  if (structure.format !== 'tabata') return rounds;
+  const plan = buildRounds(structure, swaps);
+  return rounds.map((r, ri) => ({ ...r, exercises: r.exercises.map((e, ei) => (e.done ? e : { ...e, side: plan[ri]?.exercises[ei]?.side })) }));
+}
+
 export function buildRounds(structure: WorkoutStructure, swaps: Record<string, string> = {}): SessionRoundState[] {
   if (structure.format === 'intervals') {
     const steps = structure.rounds.flatMap((r) => r.steps);
@@ -163,6 +178,8 @@ export function buildRounds(structure: WorkoutStructure, swaps: Record<string, s
     const blockRest = structure.restBetweenRoundsSec ?? TABATA_DEFAULTS.blockRestSec;
     const out: SessionRoundState[] = [];
     steps.forEach((step, b) => {
+      // Twenty seconds are too short to cut in half: the sides take turns instead.
+      const turns = per % 2 === 0 && isOneSided(swaps[step.exerciseId] ?? step.exerciseId);
       for (let i = 0; i < per; i++) {
         const lastInBlock = i === per - 1;
         const lastOverall = lastInBlock && b === steps.length - 1;
@@ -170,7 +187,7 @@ export function buildRounds(structure: WorkoutStructure, swaps: Record<string, s
           roundNumber: out.length + 1,
           completed: false,
           restAfterSec: lastOverall ? 0 : lastInBlock ? blockRest : rest,
-          exercises: [toExercise(step, swaps, { durationSec: work, targetReps: 0 })],
+          exercises: [toExercise(step, swaps, { durationSec: work, targetReps: 0, ...(turns ? { side: i % 2 === 0 ? 1 : 2 } : {}) })],
         });
       }
     });
@@ -249,6 +266,8 @@ export function createActiveState(
     scoring: scoringFor(structure.format),
     raceMode: raceModeFor(structure.format),
     stepStartedAtMs: 0,
+    side: 1,
+    switchAtMs: null,
     roundStartedAtMs: 0,
     restEndsAtMs: null,
     loop: 0,
@@ -266,13 +285,15 @@ export function createActiveState(
  */
 export function normalizeState(raw: ActiveWorkoutState): ActiveWorkoutState {
   const legacy = raw.engineVersion === undefined;
-  const rounds = raw.rounds.map((round, ri) => ({
+  const saved = raw.rounds.map((round, ri) => ({
     ...round,
     exercises: round.exercises.map((ex, ei) => {
       const before = ri < raw.currentRoundIndex || (ri === raw.currentRoundIndex && ei < raw.currentExerciseIndex);
       return { ...ex, done: ex.done ?? (round.completed || before) };
     }),
   }));
+  // Versions before 3 knew nothing about sides.
+  const rounds = raw.side === undefined ? withTurns(saved, raw.structure, raw.exerciseSwaps ?? {}) : saved;
   const state: ActiveWorkoutState = {
     ...raw,
     rounds,
@@ -280,6 +301,8 @@ export function normalizeState(raw: ActiveWorkoutState): ActiveWorkoutState {
     scoring: raw.scoring ?? (legacy ? 'time' : scoringFor(raw.structure.format)),
     raceMode: raw.raceMode ?? (legacy ? 'pace' : raceModeFor(raw.structure.format)),
     stepStartedAtMs: raw.stepStartedAtMs ?? 0,
+    side: raw.side ?? 1,
+    switchAtMs: raw.switchAtMs !== undefined ? raw.switchAtMs : raw.phase === 'countdown' ? null : switchPoint(rounds[raw.currentRoundIndex]?.exercises[raw.currentExerciseIndex], raw.stepStartedAtMs ?? 0),
     roundStartedAtMs: raw.roundStartedAtMs ?? raw.stepStartedAtMs ?? 0,
     restEndsAtMs: raw.restEndsAtMs ?? null,
     loop: raw.loop ?? 0,
@@ -343,6 +366,27 @@ export function stepRemainingMs(state: ActiveWorkoutState, atMs: number): number
   return Math.max(0, (state.stepStartedAtMs ?? 0) + ex.durationSec * 1000 - atMs);
 }
 
+/** Timed step: ms left on this side. The same as `stepRemainingMs` when there is nothing to change. */
+export function sideRemainingMs(state: ActiveWorkoutState, atMs: number): number | null {
+  const left = stepRemainingMs(state, atMs);
+  return left === null || state.switchAtMs == null ? left : Math.max(0, state.switchAtMs - atMs);
+}
+
+/** The side being worked right now, or null when the movement uses both. */
+export function sideOf(state: ActiveWorkoutState): Side | null {
+  const ex = getCurrentExercise(state);
+  if (!ex || !isOneSided(ex.scaledExerciseId)) return null;
+  if (ex.side) return ex.side;
+  if (ex.durationSec) return state.side ?? 1;
+  return ex.targetReps > 1 && ex.completedReps >= repsOnSide(ex.targetReps, 1) ? 2 : 1;
+}
+
+/** A set of reps with its other side still to come: the next tap changes sides instead of ending it. */
+export function hasOtherSide(state: ActiveWorkoutState): boolean {
+  const ex = getCurrentExercise(state);
+  return state.phase === 'active' && !!ex && !ex.durationSec && ex.targetReps > 1 && sideOf(state) === 1;
+}
+
 export function restRemainingMs(state: ActiveWorkoutState, atMs: number): number | null {
   if (state.restEndsAtMs == null) return null;
   if (state.phase !== 'rest' && state.resumePhase !== 'rest') return null;
@@ -390,6 +434,20 @@ function updateCurrentExercise(state: ActiveWorkoutState, patch: (e: SessionExer
   };
 }
 
+/** When a timed one-sided step changes sides, if it does. */
+function switchPoint(ex: SessionExerciseState | undefined, fromMs: number): number | null {
+  if (!ex?.durationSec || ex.side || !isOneSided(ex.scaledExerciseId)) return null;
+  return fromMs + ex.durationSec * 500;
+}
+
+/** The clock of the current step starts here, on its first side. */
+const beginStep = (state: ActiveWorkoutState, atMs: number): ActiveWorkoutState => ({
+  ...state,
+  stepStartedAtMs: atMs,
+  side: 1,
+  switchAtMs: switchPoint(getCurrentExercise(state), atMs),
+});
+
 function stepStarted(state: ActiveWorkoutState, atMs: number): EngineEvent {
   const ex = getCurrentExercise(state);
   return {
@@ -422,15 +480,19 @@ export function startWorkout(state: ActiveWorkoutState, atMs = 0): EngineResult 
       events: [{ type: 'WorkoutCompleted', atMs, reason: 'finished' }],
     };
   }
-  const next: ActiveWorkoutState = {
-    ...state,
-    phase: 'active',
-    countdownRemaining: 0,
-    stepStartedAtMs: atMs,
-    roundStartedAtMs: atMs,
-    restEndsAtMs: null,
-  };
+  const next = beginStep({ ...state, phase: 'active', countdownRemaining: 0, roundStartedAtMs: atMs, restEndsAtMs: null }, atMs);
   return { state: next, events: [stepStarted(next, atMs)] };
+}
+
+/** The first side of a set of reps is done; the rest of them belong to the other one. */
+export function switchSide(state: ActiveWorkoutState): ActiveWorkoutState {
+  if (!hasOtherSide(state)) return state;
+  return updateCurrentExercise(state, (e) => ({ ...e, completedReps: repsOnSide(e.targetReps, 1) }));
+}
+
+/** The athlete is on the other side: the step goes on. */
+export function endSwitch(state: ActiveWorkoutState): ActiveWorkoutState {
+  return state.phase === 'switch' ? { ...state, phase: 'active' } : state;
 }
 
 /** Rep counter. Rep-based steps stop at their target; timed steps count freely. */
@@ -473,7 +535,7 @@ function finishRound(state: ActiveWorkoutState, atMs: number, events: EngineEven
     } else {
       s = { ...s, currentRoundIndex: s.currentRoundIndex + 1, currentExerciseIndex: 0 };
     }
-    s = { ...s, stepStartedAtMs: atMs, roundStartedAtMs: atMs };
+    s = beginStep({ ...s, roundStartedAtMs: atMs }, atMs);
     events.push(stepStarted(s, atMs));
     return s;
   }
@@ -502,16 +564,10 @@ function finishRound(state: ActiveWorkoutState, atMs: number, events: EngineEven
 }
 
 function beginNextRound(state: ActiveWorkoutState, atMs: number, events: EngineEvent[]): ActiveWorkoutState {
-  const s: ActiveWorkoutState = {
-    ...state,
-    phase: 'active',
-    restEndsAtMs: null,
-    restStartedAtMs: null,
-    currentRoundIndex: state.currentRoundIndex + 1,
-    currentExerciseIndex: 0,
-    stepStartedAtMs: atMs,
-    roundStartedAtMs: atMs,
-  };
+  const s = beginStep(
+    { ...state, phase: 'active', restEndsAtMs: null, restStartedAtMs: null, currentRoundIndex: state.currentRoundIndex + 1, currentExerciseIndex: 0, roundStartedAtMs: atMs },
+    atMs,
+  );
   events.push(stepStarted(s, atMs));
   return s;
 }
@@ -536,7 +592,7 @@ function completeStepAt(state: ActiveWorkoutState, atMs: number, events: EngineE
   });
 
   if (s.currentExerciseIndex < round.exercises.length - 1) {
-    s = { ...s, currentExerciseIndex: s.currentExerciseIndex + 1, stepStartedAtMs: atMs };
+    s = beginStep({ ...s, currentExerciseIndex: s.currentExerciseIndex + 1 }, atMs);
     events.push(stepStarted(s, atMs));
     return s;
   }
@@ -605,13 +661,13 @@ function expireWindow(state: ActiveWorkoutState, windowEnd: number, events: Engi
 }
 
 /** One automatic transition, if one is due. Returns null when nothing is due. */
-function autoStep(state: ActiveWorkoutState, atMs: number, events: EngineEvent[]): ActiveWorkoutState | null {
+function autoStep(state: ActiveWorkoutState, atMs: number, events: EngineEvent[], stopAtSides: boolean): ActiveWorkoutState | null {
   if (state.phase !== 'active' && state.phase !== 'rest') return null;
 
   // The next boundary that is due, in chronological order.
   const cap = state.timeCapMs ?? Infinity;
   let boundary = Infinity;
-  let kind: 'cap' | 'rest' | 'window' | 'step' | null = null;
+  let kind: 'cap' | 'rest' | 'window' | 'step' | 'side' | null = null;
 
   if (state.phase === 'rest' && state.restEndsAtMs != null) {
     boundary = state.restEndsAtMs;
@@ -630,6 +686,10 @@ function autoStep(state: ActiveWorkoutState, atMs: number, events: EngineEvent[]
         kind = 'step';
       }
     }
+    if (state.switchAtMs != null && state.switchAtMs < boundary) {
+      boundary = state.switchAtMs;
+      kind = 'side';
+    }
   }
 
   if (cap <= boundary && cap <= atMs) return endAtCap(state, cap, events);
@@ -643,17 +703,23 @@ function autoStep(state: ActiveWorkoutState, atMs: number, events: EngineEvent[]
       return expireWindow(state, boundary, events);
     case 'step':
       return completeStepAt(state, boundary, events);
+    case 'side':
+      events.push({ type: 'SideSwitch', atMs: boundary, exerciseId: getCurrentExercise(state)?.scaledExerciseId ?? '' });
+      return { ...state, phase: stopAtSides ? 'switch' : 'active', side: 2, switchAtMs: null };
     default:
       return null;
   }
 }
 
-/** Applies every automatic transition due by `atMs` (timed steps, rests, windows, caps). */
-export function tick(state: ActiveWorkoutState, atMs: number): EngineResult {
+/**
+ * Applies every automatic transition due by `atMs` (timed steps, rests, windows, caps). With
+ * `stopAtSides` it goes no further than a change of sides, for which the real clock has to wait.
+ */
+export function tick(state: ActiveWorkoutState, atMs: number, stopAtSides = false): EngineResult {
   const events: EngineEvent[] = [];
-  let s = state;
+  let s = stopAtSides ? state : endSwitch(state);
   for (let guard = 0; guard < 10_000; guard++) {
-    const next = autoStep(s, atMs, events);
+    const next = autoStep(s, atMs, events, stopAtSides);
     if (!next) break;
     s = next;
   }
@@ -674,7 +740,7 @@ export function extendRest(state: ActiveWorkoutState, seconds: number): ActiveWo
 }
 
 export function pauseState(state: ActiveWorkoutState): ActiveWorkoutState {
-  if (state.phase !== 'active' && state.phase !== 'rest') return state;
+  if (state.phase !== 'active' && state.phase !== 'switch' && state.phase !== 'rest') return state;
   return { ...state, phase: 'paused', resumePhase: state.phase };
 }
 
@@ -692,23 +758,39 @@ export function worseScaling(a: ScalingCategory, b: ScalingCategory): ScalingCat
 /**
  * Swaps a movement for the rest of the session. Every not-yet-finished
  * occurrence changes, and the session can only move down the scaling ladder
- * so an easier attempt never lands on an RX leaderboard.
+ * so an easier attempt never lands on an RX leaderboard. `atMs` is when: a timed step that is
+ * already running shares what is left of it between the sides of its new movement.
  */
 export function swapExercise(
   state: ActiveWorkoutState,
   rxExerciseId: string,
   newExerciseId: string,
   category: ScalingCategory,
+  atMs?: number,
 ): ActiveWorkoutState {
-  return {
-    ...state,
-    scalingCategory: worseScaling(state.scalingCategory, category),
-    exerciseSwaps: { ...(state.exerciseSwaps ?? {}), [rxExerciseId]: newExerciseId },
-    rounds: state.rounds.map((r) => ({
-      ...r,
-      exercises: r.exercises.map((e) => (e.exerciseId === rxExerciseId && !e.done ? { ...e, scaledExerciseId: newExerciseId } : e)),
-    })),
-  };
+  const swapped = swapEverywhere(state, rxExerciseId, newExerciseId, category);
+  const ex = getCurrentExercise(swapped);
+  if (!ex?.durationSec || ex.done || ex.exerciseId !== rxExerciseId) return swapped;
+  const end = (state.stepStartedAtMs ?? 0) + ex.durationSec * 1000;
+  // Already on the second side, or with too little left to share: it runs out as it is.
+  if (isOneSided(newExerciseId) && !ex.side && state.switchAtMs == null && state.side !== 2 && atMs !== undefined && end - atMs >= MIN_SHARED_MS) {
+    return { ...swapped, side: 1, switchAtMs: atMs + (end - atMs) / 2 };
+  }
+  if (isOneSided(newExerciseId)) return swapped;
+  // Nothing to change sides for any more, not even a change that has just begun.
+  return { ...swapped, side: 1, switchAtMs: null, phase: swapped.phase === 'switch' ? 'active' : swapped.phase, resumePhase: swapped.resumePhase === 'switch' ? 'active' : swapped.resumePhase };
+}
+
+/** Less than this is not worth changing sides for. */
+const MIN_SHARED_MS = 8000;
+
+function swapEverywhere(state: ActiveWorkoutState, rxExerciseId: string, newExerciseId: string, category: ScalingCategory): ActiveWorkoutState {
+  const exerciseSwaps = { ...(state.exerciseSwaps ?? {}), [rxExerciseId]: newExerciseId };
+  const rounds = state.rounds.map((r) => ({
+    ...r,
+    exercises: r.exercises.map((e) => (e.exerciseId === rxExerciseId && !e.done ? { ...e, scaledExerciseId: newExerciseId } : e)),
+  }));
+  return { ...state, scalingCategory: worseScaling(state.scalingCategory, category), exerciseSwaps, rounds: withTurns(rounds, state.structure, exerciseSwaps) };
 }
 
 /** @deprecated kept for older callers; prefer `completeStep`. */
@@ -760,7 +842,7 @@ export function describeStructure(structure: WorkoutStructure): string {
 /** Seconds per rep: one number for everything, or a pace per exercise. */
 export type Pace = number | ((exerciseId: string) => number);
 
-/** How long a structure takes, in seconds. `changeoverSec` is added for every movement. */
+/** How long a structure takes on the clock, in seconds. `changeoverSec` is added for every movement. */
 export function estimateStructureSeconds(structure: WorkoutStructure, pace: Pace = 3, changeoverSec = 0): number {
   const secFor = typeof pace === 'number' ? () => pace : pace;
   const rounds = buildRounds(structure);
@@ -785,14 +867,20 @@ export function estimateStructureSeconds(structure: WorkoutStructure, pace: Pace
   return sec;
 }
 
+/** Real time spent changing sides while the clock stands still. An AMRAP has no fixed number of sets to count. */
+function switchingSeconds(structure: WorkoutStructure): number {
+  if (structure.format === 'amrap') return 0;
+  return buildRounds(structure).reduce((sum, r) => sum + r.exercises.reduce((s, e) => s + (switchPoint(e, 0) === null ? 0 : switchSeconds(e.exerciseId)), 0), 0);
+}
+
 /** Rough length of a structure in minutes at one flat pace, for comparing structures. */
 export function estimateStructureMinutes(structure: WorkoutStructure, pace: Pace = 3): number {
   return Math.max(1, Math.round(estimateStructureSeconds(structure, pace) / 60));
 }
 
-/** What to expect on the clock: exact for formats run by it, a range for the rest. */
+/** How long to set aside: exact for formats run by the clock, a range for the rest. */
 export function minutesRange(structure: WorkoutStructure): { min: number; max: number } {
-  const minutes = estimateStructureSeconds(structure, secondsPerRep, CHANGEOVER_SEC) / 60;
+  const minutes = (estimateStructureSeconds(structure, secondsPerRep, CHANGEOVER_SEC) + switchingSeconds(structure)) / 60;
   if (structure.format === 'amrap' || structure.format === 'emom' || structure.format === 'intervals' || structure.format === 'tabata') {
     const exact = Math.max(1, Math.round(minutes));
     return { min: exact, max: exact };

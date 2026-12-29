@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { arenaTint, Bubble, FocusLines } from '../../src/components/Arena';
 import { Button } from '../../src/components/Button';
 import { BodyMap, TrendChart } from '../../src/components/charts';
+import { Corner } from '../../src/components/Corner';
 import { confirmAction, showToast } from '../../src/components/Dialogs';
 import { ExerciseAnimation } from '../../src/components/ExerciseAnimation';
 import { Icon } from '../../src/components/Icon';
@@ -21,7 +22,9 @@ import { storyOf } from '../../src/content/stories';
 import { EQUIPMENT_LABELS, MUSCLE_LABELS, type EquipmentId, type MuscleId } from '../../src/content/types';
 import { getExercisesByIds, getWorkoutById, loadWorkoutPlan, parseJsonArray } from '../../src/db/repository';
 import type { ExerciseRow, PersonalBestRow, ResultRow, WorkoutRow } from '../../src/db/schema';
+import { mustWarmUp } from '../../src/domain/athlete';
 import { battleStyle } from '../../src/domain/battle';
+import { isTooMuch, swapsReason } from '../../src/domain/body';
 import { hasMedals, medalTargets, nextMedal } from '../../src/domain/medals';
 import { muscleLoad, workOf } from '../../src/domain/stats';
 import { categoryForSwaps, easierChain, presetSwaps, SCALING_LABELS } from '../../src/domain/scaling';
@@ -33,6 +36,7 @@ import { haptic, playSound } from '../../src/services/cues';
 import { archiveCustomWorkout } from '../../src/services/customWorkoutService';
 import { difficultyLabel } from '../../src/services/recommendationService';
 import { confirmDare, dareToday, getMedalCase, type DareToday, type MedalCase } from '../../src/services/rewardService';
+import { limitsFor } from '../../src/services/athleteService';
 import { getBeaten, getLastSize, getPb, listResults } from '../../src/services/sessionService';
 import { getWorkoutTrend, type TrendPoint } from '../../src/services/statsService';
 import { beginWorkout, resolveDanglingSession } from '../../src/services/startWorkout';
@@ -41,7 +45,10 @@ import { colors, elevation, fonts, makeStyles, radius, readable, spacing, typogr
 
 const VARIANTS: PartialKey[] = ['full', 'three_quarter', 'half', 'quarter'];
 const VARIANT_LABEL: Record<PartialKey, string> = { full: 'Full', three_quarter: '¾', half: '½', quarter: '¼' };
-const MONSTER = 176;
+
+const sameSwaps = (a: Record<string, string>, b: Record<string, string>) => Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => a[k] === b[k]);
+
+const NO_SWAPS: Record<string, string> = {};
 
 type Plan = NonNullable<Awaited<ReturnType<typeof loadWorkoutPlan>>>;
 /** Who runs next to you: your best, your last attempt, or nobody. */
@@ -51,16 +58,22 @@ export default function WorkoutDetailScreen() {
   const styles = useStyles();
   const defaultOpponent = useSettings((st) => st.defaultOpponent);
   const neckFriendly = useSettings((st) => st.neckFriendly);
+  const athlete = useSettings((st) => st.athlete);
   const params = useLocalSearchParams<{ id: string; variant?: string; program?: string; key?: string }>();
   const router = useRouter();
-  const { isWide } = useLayout();
+  const { isWide, height } = useLayout();
   const insets = useSafeAreaInsets();
   const [chosenSize, setPartialKey] = useState<PartialKey | null>((VARIANTS as string[]).includes(params.variant ?? '') ? (params.variant as PartialKey) : null);
   const partialKey = chosenSize ?? 'full';
   const [plan, setPlan] = useState<Plan | null>(null);
   const [missing, setMissing] = useState(false);
   const [exercises, setExercises] = useState<Map<string, ExerciseRow>>(new Map());
-  const [swaps, setSwaps] = useState<Record<string, string>>({});
+  /** What the athlete's own limits change here. */
+  const [limits, setLimits] = useState<Record<string, string>>({});
+  /** Swaps chosen by hand. Until then the limits decide. */
+  const [chosenSwaps, setSwaps] = useState<Record<string, string> | null>(null);
+  // Somebody who built a workout knows what is in it: there the swaps are an offer.
+  const swaps = chosenSwaps ?? (plan?.workout.source === 'custom' ? NO_SWAPS : limits);
   const [easierOpen, setEasierOpen] = useState(false);
   const [pb, setPb] = useState<PersonalBestRow | null>(null);
   const [results, setResults] = useState<ResultRow[]>([]);
@@ -81,6 +94,8 @@ export default function WorkoutDetailScreen() {
   const [starting, setStarting] = useState(false);
 
   const chainOf = useCallback((id: string) => easierChain(id, (x) => exercises.get(x)?.easierVariantId), [exercises]);
+  /** Everything a movement can be done as: as written, easier, or what suits the athlete. */
+  const optionsFor = (rx: string) => [...new Set([...chainOf(rx), ...(limits[rx] ? [limits[rx]] : [])])];
   // Only swaps for movements in the chosen size count (a ¼ workout may not include them all).
   const activeSwaps = useMemo(() => {
     if (!plan) return swaps;
@@ -101,9 +116,11 @@ export default function WorkoutDetailScreen() {
       setMissing(true);
       return;
     }
+    const own = (await limitsFor(p.structure)).swaps;
     setPlan(p);
+    setLimits(own);
     const ids = p.fullStructure.rounds.flatMap((r) => r.steps.map((s) => s.exerciseId));
-    let map = await getExercisesByIds(ids);
+    let map = await getExercisesByIds([...ids, ...Object.values(own)]);
     // Pull in two levels of easier variants for the scaling picker.
     for (let depth = 0; depth < 2; depth++) {
       const more = [...map.values()].map((e) => e.easierVariantId).filter((x): x is string => !!x && !map.has(x));
@@ -134,9 +151,9 @@ export default function WorkoutDetailScreen() {
     }, [loadScores]),
   );
   useEffect(() => {
-    const helper = helpersFor(params.id);
+    const helper = helpersFor(params.id, athlete ?? undefined);
     if (helper) getWorkoutById(helper.warmupId).then(setWarmup);
-  }, [params.id]);
+  }, [params.id, athlete]);
 
   const targets = useMemo(() => (plan && hasMedals(plan.workout.kind) ? medalTargets(plan.structure, activeSwaps) : null), [plan, activeSwaps]);
   const effort = useMemo(() => {
@@ -166,7 +183,17 @@ export default function WorkoutDetailScreen() {
   const fight = style === 'fight';
   const structure: WorkoutStructure = plan.structure;
   const uniqueMoves = [...new Set(plan.structure.rounds.flatMap((r) => r.steps.map((s) => s.exerciseId)))];
-  const scalable = uniqueMoves.filter((id) => chainOf(id).length > 1);
+  const scalable = uniqueMoves.filter((id) => optionsFor(id).length > 1);
+  const limited = Object.keys(limits);
+  const fitted = limited.length > 0 && limited.every((rx) => swaps[rx] === limits[rx]);
+  /** An easier version of everything, without falling back on what the athlete asked to avoid. */
+  const preset = (level: 1 | 2) =>
+    Object.fromEntries(
+      Object.entries(presetSwaps(uniqueMoves, chainOf, level))
+        .map(([rx, id]) => [rx, isTooMuch(id, athlete) ? limits[rx] : id])
+        .concat(Object.entries(limits).filter(([rx]) => chainOf(rx).length < 2))
+        .filter((pair): pair is [string, string] => !!pair[1]),
+    );
   const last = results[0] ?? null;
   const notes = WORKOUT_SEEDS.find((s) => s.id === w.id)?.notes ?? [];
   const equipment = parseJsonArray(w.equipmentJson).filter((e) => e !== 'bodyweight') as EquipmentId[];
@@ -209,11 +236,11 @@ export default function WorkoutDetailScreen() {
   };
 
   const cycleSwap = (rx: string) => {
-    const chain = chainOf(rx);
+    const chain = optionsFor(rx);
     const current = swaps[rx] ?? rx;
     const next = chain[(chain.indexOf(current) + 1) % chain.length];
-    setSwaps((s) => {
-      const copy = { ...s };
+    setSwaps(() => {
+      const copy = { ...swaps };
       if (next === rx) delete copy[rx];
       else copy[rx] = next;
       return copy;
@@ -232,6 +259,8 @@ export default function WorkoutDetailScreen() {
   const scoreType = plan.version.rulesJson.includes('"reps"') ? 'reps' : 'time';
   const race = rival?.sessionId ? (rival.key === 'best' && pb ? pb : last) : null;
 
+  // The moves belong on the first screen, so the monster gets smaller on a short one.
+  const portrait = isWide ? 176 : height < 760 ? 118 : 146;
   const headerBlock = (
     <View style={[styles.arena, { backgroundColor: arenaTint(color, 0.13), borderColor: withAlpha(tint, 0.28) }]}>
       <FocusLines color={tint} y={40} inner={26} opacity={colors.scheme === 'light' ? 0.2 : 0.13} />
@@ -240,11 +269,11 @@ export default function WorkoutDetailScreen() {
         <Monster
           workoutId={w.id}
           color={color}
-          size={MONSTER}
+          size={portrait}
           mood={style === 'wake' && pokes === 0 ? 'sleep' : 'idle'}
           alive
           hit={pokes}
-          style={{ marginTop: 14 - MONSTER * headroom(w.id, color) }}
+          style={{ marginTop: 14 - portrait * headroom(w.id, color) }}
           accessibilityLabel={`${w.name}: ${card.species}`}
         />
       </Pressable>
@@ -344,20 +373,35 @@ export default function WorkoutDetailScreen() {
     </View>
   );
 
+  const corner = fight ? <Corner athlete={athlete} /> : null;
+  /** Asthma, blood pressure, age: then the warm-up is part of the fight. */
+  const warmFirst = !!athlete && mustWarmUp(athlete.needs);
   const warmupRow = warmup && fight && (
     <Card onPress={() => router.push(`/workout/${warmup.id}`)} style={styles.warmup} accessibilityLabel={`Warm up with ${warmup.name} first`}>
       <MonsterTile workoutId={warmup.id} color={warmup.identityColor} size={44} />
       <View style={styles.flex}>
-        <Text style={styles.warmupTitle}>Cold? Wake up {warmup.name} first</Text>
+        <Text style={styles.warmupTitle}>{warmFirst ? `Wake up ${warmup.name} first. Corner's orders.` : `Cold? Wake up ${warmup.name} first`}</Text>
         <Text style={styles.swapSub}>Warm-up, {minutesLabel(warmup.estimatedMinutesMin, warmup.estimatedMinutesMax)}</Text>
       </View>
       <Icon name="forward" size={16} color={colors.textMuted} />
     </Card>
   );
 
+  const why = athlete ? swapsReason(limits, athlete) : '';
+  const limitsNote = limited.length > 0 && (
+    <View style={styles.fit}>
+      <Icon name="swap" size={16} color={tint} strokeWidth={2.2} />
+      <Text style={styles.fitText}>
+        {fitted ? `${limited.length} ${limited.length === 1 ? 'move' : 'moves'} swapped: ${why}.` : `${limited.length} ${limited.length === 1 ? 'move here is' : 'moves here are'} on your go-easy list.`}
+      </Text>
+      <Button title={fitted ? 'As written' : 'Swap'} variant="secondary" size="sm" onPress={() => setSwaps(fitted ? {} : limits)} accessibilityHint={fitted ? 'Puts the original moves back' : 'Trades them for moves that suit you'} />
+    </View>
+  );
+
   const workoutBlock = (
     <View>
-      <SectionTitle style={styles.sectionHead} right={scaling === 'rx' ? undefined : <Pill label={SCALING_LABELS[scaling]} color={colors.behind} />}>{story ? (story.kind === 'boss' ? 'The boss' : 'The mission') : fight ? 'The fight' : 'The plan'}</SectionTitle>
+      <SectionTitle style={styles.sectionHead} right={scaling === 'rx' || fitted ? undefined : <Pill label={SCALING_LABELS[scaling]} color={colors.behind} />}>{story ? (story.kind === 'boss' ? 'The boss' : 'The mission') : fight ? 'The fight' : 'The plan'}</SectionTitle>
+      {limitsNote}
       <StructurePreview structure={structure} exercises={exercises} swaps={swaps} onExercisePress={(id) => router.push(`/exercise/${id}`)} phases={story?.phases?.map((p) => p.title)} />
       {notes.length > 0 ? (
         <View style={styles.notes} accessibilityLabel="Coaching notes">
@@ -378,7 +422,7 @@ export default function WorkoutDetailScreen() {
         <Icon name="swap" size={18} color={colors.textSecondary} />
         <View style={styles.flex}>
           <Text style={styles.swapName}>Make it easier</Text>
-          <Text style={styles.swapSub}>{scaling === 'rx' ? 'Swap any movement for a kinder one' : `${Object.keys(activeSwaps).length} swapped, saved as ${SCALING_LABELS[scaling].toLowerCase()}`}</Text>
+          <Text style={styles.swapSub}>{scaling === 'rx' ? 'Swap any move for a kinder one' : `${Object.keys(activeSwaps).length} swapped, saved as ${SCALING_LABELS[scaling].toLowerCase()}`}</Text>
         </View>
         <View style={{ transform: [{ rotate: easierOpen ? '-90deg' : '90deg' }] }}>
           <Icon name="forward" size={16} color={colors.textMuted} />
@@ -388,12 +432,14 @@ export default function WorkoutDetailScreen() {
         <>
           <View style={styles.presets}>
             <Chip label="As written" selected={scaling === 'rx'} onPress={() => setSwaps({})} />
-            <Chip label="Easier" selected={scaling === 'scaled'} onPress={() => setSwaps(presetSwaps(scalable, chainOf, 1))} />
-            <Chip label="Easiest" selected={scaling === 'modified'} onPress={() => setSwaps(presetSwaps(scalable, chainOf, 2))} />
+            {limited.length > 0 ? <Chip label="Fits you" selected={sameSwaps(swaps, limits)} onPress={() => setSwaps(limits)} /> : null}
+            {/* Two sets of swaps can be the same one: the first name for it wins. */}
+            <Chip label="Easier" selected={sameSwaps(swaps, preset(1)) && !sameSwaps(swaps, limits)} onPress={() => setSwaps(preset(1))} />
+            <Chip label="Easiest" selected={sameSwaps(swaps, preset(2)) && !sameSwaps(swaps, preset(1)) && !sameSwaps(swaps, limits)} onPress={() => setSwaps(preset(2))} />
           </View>
           {scalable.map((rx) => {
             const chosen = swaps[rx] ?? rx;
-            const level = chainOf(rx).indexOf(chosen);
+            const level = optionsFor(rx).indexOf(chosen);
             return (
               <Pressable
                 key={rx}
@@ -488,26 +534,30 @@ export default function WorkoutDetailScreen() {
           </View>
           <View style={styles.side}>
             {sizeBlock}
+            {warmFirst ? warmupRow : null}
             {actions}
+            {corner}
             {medalBlock}
             {about}
             {muscleBlock}
             {stats}
             {easierBlock}
-            {warmupRow}
+            {warmFirst ? null : warmupRow}
           </View>
         </View>
       ) : (
         <View style={styles.main}>
           {headerBlock}
           {sizeBlock}
+          {warmFirst ? warmupRow : null}
+          {workoutBlock}
+          {easierBlock}
+          {corner}
           {medalBlock}
           {about}
-          {workoutBlock}
+          {warmFirst ? null : warmupRow}
           {muscleBlock}
-          {warmupRow}
           {stats}
-          {easierBlock}
         </View>
       )}
     </Screen>
@@ -542,6 +592,8 @@ const useStyles = makeStyles(() => ({
   size: { flex: 1, alignItems: 'center', paddingVertical: 9, borderRadius: radius.md + 2, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.surface },
   sizeLabel: { fontFamily: fonts.display, fontSize: 17, lineHeight: 21, color: colors.textSecondary },
   sizeMinutes: { ...typography.caption, fontSize: 12, color: colors.textMuted },
+  fit: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 2, marginBottom: spacing.sm + 4 },
+  fitText: { ...typography.callout, color: colors.textSecondary, flex: 1 },
   warmup: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 4 },
   warmupTitle: { ...typography.callout, fontFamily: fonts.semibold, color: colors.text },
   notes: { marginTop: spacing.md, gap: spacing.sm, maxWidth: 620 },

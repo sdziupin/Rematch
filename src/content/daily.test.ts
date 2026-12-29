@@ -106,6 +106,26 @@ test('no band? The day still has a theme', () => {
   assert.ok(wednesday.options.length >= 2);
 });
 
+test('the ones on their feet come to beginners and to anybody with something to go easy on', () => {
+  const STANDING = new Set(WORKOUT_SEEDS.filter((w) => w.collection === 'standing').map((w) => w.id));
+  const year = (prefs: DailyPrefs) => Array.from({ length: 365 }, (_, i) => planDay(plus(day(2027, 1, 4), i), prefs)).filter((p) => p.theme.key !== 'holiday');
+  const met = (prefs: DailyPrefs) => new Set(year(prefs).map((p) => p.workoutId).filter((id) => STANDING.has(id)));
+  const bare: DailyPrefs = { level: 'intermediate', minutes: 15, equipment: ['bodyweight', 'mat'], neck: false };
+  assert.equal(met(bare).size, 0, 'nobody else has to push a wall');
+  assert.equal(met({ ...bare, level: 'beginner' }).size, 7, 'one for every theme');
+  const knees = { ...bare, limits: { areas: ['knees' as const], needs: ['floor' as const] } };
+  assert.equal(met(knees).size, 7);
+  // They bring their own warm-up and cool-down when the day's own would have to be taken apart.
+  for (const p of year(knees)) {
+    if (p.theme.key === 'slow') continue;
+    assert.equal(p.warmupId, 'w-radiator', p.date);
+    assert.ok(['w-slippers', 'w-swivel'].includes(p.cooldownId!), `${p.date}: ${p.cooldownId}`);
+  }
+  assert.deepEqual(helpersFor('w-fridge'), { warmupId: 'w-radiator', cooldownId: 'w-slippers' });
+  assert.equal(helpersFor('w-couch', knees.limits)?.warmupId, 'w-radiator');
+  assert.equal(helpersFor('w-couch')?.cooldownId, 'w-bathtub');
+});
+
 test('a session runs warm-up, workout, cool-down', () => {
   const plan = { workoutId: 'w-mast', warmupId: 'w-plumb', cooldownId: 'w-swivel' };
   const next = (...done: string[]) => nextStage(sessionStages(plan, new Set(done)))?.workoutId ?? null;

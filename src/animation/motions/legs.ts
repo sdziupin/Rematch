@@ -1,5 +1,5 @@
 import { GROUND_Y, STROKE, type Motion } from '../skeleton';
-import { FLOOR, LEG, SEAT, STAND_Y, TORSO, animate, holdBody, key, legRel, offset, onTop, type Body, type Target } from '../poses';
+import { FLOOR, LEG, SEAT, STAND_Y, TORSO, TWICE, animate, bothSides, holdBody, key, legRel, offset, onTop, type Body, type Target } from '../poses';
 
 /** Planted foot: (x, y) is the toe; `foot` 90 = flat, smaller = heel raised. */
 export const toe = (x: number, foot = 90, y = foot >= 85 ? FLOOR : 90): Target => ({ x, y, foot });
@@ -102,16 +102,16 @@ const BOX_H = 16;
 const boxTop = onTop(BOX_H);
 const stepUp = animate(
   'side',
-  2600,
-  [
+  5200,
+  bothSides([
     key(0, standSide(40)),
     key(0.2, { x: 44, y: 60.5, torso: 168, head: 174, armL: [25, 45], armR: [-25, 10], legL: ankle(41), legR: ankle(61, boxTop) }),
     key(0.35, { x: 55, y: 49, torso: 174, head: 178, armL: [-10, 10], armR: [20, 40], legL: [-10, -50], legR: ankle(61, boxTop) }),
     key(0.5, { x: 61, y: boxTop - LEG, torso: 180, head: 180, armL: [5, 9], armR: [-4, 0], legL: ankle(62, boxTop), legR: ankle(61, boxTop) }),
     key(0.65, { x: 55, y: 49, torso: 176, head: 178, armL: [-10, 10], armR: [20, 40], legL: [-25, -35], legR: ankle(61, boxTop) }),
     key(0.8, { x: 46, y: 60.5, torso: 170, head: 174, armL: [20, 40], armR: [-20, 10], legL: ankle(41), legR: ankle(61, boxTop) }),
-  ],
-  { props: [{ kind: 'box', x: 55, width: 26, height: BOX_H }], thumbT: 0.2 },
+  ]),
+  { ...TWICE, props: [{ kind: 'box', x: 55, width: 26, height: BOX_H }], thumbT: 0.1 },
 );
 
 // --- Lunges -----------------------------------------------------------------
@@ -132,12 +132,9 @@ const lungeL = (x: number, extra: Partial<Body> = {}): Body => ({ ...lungeR(x), 
 
 const reverseLunge = animate(
   'side',
-  2400,
-  [
-    key(0, standSide(50, { legR: toe(55), legL: toe(56) })),
-    key(0.5, lungeR(37, { legR: toe(55, 90), legL: toe(18, 38) })),
-  ],
-  { thumbT: 0.5 },
+  4800,
+  bothSides([key(0, standSide(50, { legR: toe(55), legL: toe(56) })), key(0.5, lungeR(37, { legR: toe(55, 90), legL: toe(18, 38) }))]),
+  { ...TWICE, thumbT: 0.25 },
 );
 
 // Walking lunge, in place: the stance foot glides back like on a treadmill.

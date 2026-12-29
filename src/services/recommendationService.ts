@@ -12,6 +12,8 @@ export interface RecommendationInput {
   painRecent: boolean;
   /** Varies the pick from day to day. Defaults to today's date. */
   daySeed?: number;
+  /** How much of a workout the athlete's limits would have to swap, 0 to 1. */
+  swapped?: (workoutId: string) => number;
   /** Candidate pool; defaults to the shipped benchmarks. */
   pool?: Pick<WorkoutSeed, 'id' | 'focus' | 'difficulty' | 'estimatedMinutesMin' | 'estimatedMinutesMax' | 'equipment' | 'kind'>[];
 }
@@ -27,6 +29,8 @@ const levelRank: Record<string, number> = { beginner: 1, intermediate: 2, advanc
 const GOAL_FOCUS: Record<string, string[]> = {
   conditioning: ['conditioning', 'cardio', 'full_body', 'explosive'],
   strength_endurance: ['strength_endurance', 'upper', 'lower', 'full_body'],
+  fat_loss: ['conditioning', 'cardio', 'full_body', 'lower'],
+  mobility: ['low_impact', 'core', 'mobility', 'full_body'],
   general_fitness: ['full_body', 'mixed', 'core', 'cardio'],
   consistency: ['full_body', 'mixed', 'low_impact', 'core'],
 };
@@ -61,6 +65,7 @@ export function recommendWorkout(input: RecommendationInput): Recommendation {
     if (recent.has(w.id)) score += 15;
     if (preferred.includes(w.focus)) score -= 2;
     score += Math.abs((levelRank[w.difficulty] ?? 2) - level) * 1.5;
+    score += (input.swapped?.(w.id) ?? 0) * 12;
     return { w, score };
   });
   scored.sort((a, b) => a.score - b.score || a.w.id.localeCompare(b.w.id));

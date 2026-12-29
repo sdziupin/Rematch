@@ -53,7 +53,7 @@ export function healthOf(state: ActiveWorkoutState, elapsedMs: number): Health {
     round.exercises.forEach((e, ei) => {
       if (round.completed || e.done) done += cost(e);
       else if (ri === state.currentRoundIndex && ei === state.currentExerciseIndex) {
-        const held = state.phase === 'active' || state.phase === 'paused' ? Math.max(0, elapsedMs - (state.stepStartedAtMs ?? 0)) / 1000 : 0;
+        const held = state.phase === 'active' || state.phase === 'switch' || state.phase === 'paused' ? Math.max(0, elapsedMs - (state.stepStartedAtMs ?? 0)) / 1000 : 0;
         done += e.durationSec ? Math.min(cost(e), Math.floor(held / HOLD_SEC_PER_POINT)) : Math.min(cost(e), e.completedReps);
       }
     });

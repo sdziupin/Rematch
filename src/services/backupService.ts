@@ -1,6 +1,6 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import { getDb, withTransaction, type Db } from '../db/client';
-import { versionIdentity } from '../db/contentSync';
+import { NOTHING_ANSWERED, versionIdentity } from '../db/contentSync';
 import { SCHEMA_VERSION } from '../db/migrations';
 import * as schema from '../db/schema';
 import { isBetterScore } from '../domain/rematch';
@@ -252,7 +252,7 @@ export async function restoreBackup(backup: Backup): Promise<{ sessions: number;
   });
 }
 
-/** Wipes personal data (history, PBs, programs, custom workouts) and resets onboarding. */
+/** Wipes personal data (history, PBs, programs, custom workouts, everything the athlete said about themselves) and resets onboarding. */
 export async function resetAllData() {
   const empty: Backup = {
     format: BACKUP_FORMAT,
@@ -262,5 +262,6 @@ export async function resetAllData() {
     data: { profile: [], workouts: [], versions: [], variants: [], sessions: [], events: [], checkpoints: [], results: [], feedback: [], enrollments: [] },
   };
   await restoreBackup(empty);
-  await getDb().update(schema.userProfile).set({ onboardingComplete: false, updatedAt: Date.now() });
+  const now = Date.now();
+  await getDb().update(schema.userProfile).set({ ...NOTHING_ANSWERED, displayName: null, createdAt: now, updatedAt: now });
 }

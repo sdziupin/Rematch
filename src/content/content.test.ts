@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { rulesFor, versionIdentity } from '../db/contentSync';
 import type { PartialKey, WorkoutStructure } from '../domain/types';
+import { limitSwaps, limitedShare, withSwaps } from '../domain/body';
 import { isNeckFriendly } from '../domain/neck';
 import { CHANGEOVER_SEC, hasPace, secondsPerRep } from '../domain/pace';
 import { estimateStructureMinutes, estimateStructureSeconds } from '../engine/workoutEngine';
@@ -10,6 +11,7 @@ import legacyStructures from './__fixtures__/legacy-structures.json';
 import shippedStructures from './__fixtures__/shipped-structures.json';
 import { DAILIES } from './dailies';
 import { BANTER, MONSTER_CARDS, banter, monsterCard } from './monsters';
+import { insideOf, movesOf } from './moves';
 import { EXERCISE_SEEDS, PARTIAL_FRACTIONS, PROGRAM_SEEDS, WORKOUT_SEEDS, isTimeBoxed, scaleStructure } from './seed';
 import { EQUIPMENT, EXERCISE_CATEGORIES, MUSCLES, type EquipmentId } from './types';
 
@@ -273,9 +275,9 @@ test('legacy benchmark structures never change', () => {
   }
 });
 
-test('nothing that shipped by 1.5.0 is a different workout now', () => {
+test('nothing that shipped by 1.6.0 is a different workout now', () => {
   const shipped = Object.entries(shippedStructures as Record<string, string>);
-  assert.equal(shipped.length, 148);
+  assert.equal(shipped.length, 157);
   for (const [id, identity] of shipped) {
     const w = workouts.get(id);
     assert.ok(w, `${id} is missing`);
@@ -409,6 +411,22 @@ test('the combat collection climbs from a first class to an elite strength sessi
   for (const w of main) assert.ok(allSteps(w.structure).some((s) => fight.includes(s.exerciseId)), `${w.id} has no fight move`);
 });
 
+test('the standing collection never lies down, never jumps, and has somebody for every kind of day', () => {
+  const standing = WORKOUT_SEEDS.filter((w) => w.collection === 'standing');
+  assert.deepEqual([...new Set(standing.map(kindOf))].sort(), ['benchmark', 'cooldown', 'flow', 'warmup']);
+  for (const w of standing) {
+    assert.deepEqual(w.equipment, ['bodyweight'], `${w.id}: a chair and a wall is all it takes`);
+    assert.equal(w.difficulty, 'beginner', w.id);
+    // As written for knees, hips, back, ankles, wrists, and for anybody who stays off the floor or steady on their feet.
+    const limits = { areas: ['wrists', 'back', 'hips', 'knees', 'ankles'] as const, needs: ['quiet', 'floor', 'senior', 'pressure', 'dizzy'] as const };
+    assert.equal(limitedShare(w.structure, { areas: [...limits.areas], needs: [...limits.needs] }), 0, w.id);
+    assert.ok(limitedShare(w.structure, { areas: [], needs: ['pregnant'] }) <= 0.34, `${w.id} while pregnant`);
+    if (kindOf(w) !== 'benchmark') assert.ok(isNeckFriendly(w.structure), w.id);
+  }
+  // CUCKOO is a clock: everything comes in dozens.
+  for (const step of allSteps(workouts.get('w-cuckoo')!.structure)) assert.equal((step.reps ?? step.durationSec)! % 12, 0, step.exerciseId);
+});
+
 test('HUNDRED asks for exactly one hundred of everything', () => {
   const totals = new Map<string, number>();
   for (const step of allSteps(workouts.get('w-hundred')!.structure)) totals.set(step.exerciseId, (totals.get(step.exerciseId) ?? 0) + (step.reps ?? 0));
@@ -431,6 +449,20 @@ test('every workout has a monster with a drawing, a name, a taunt and a way to b
     assert.ok(c.species.length > 0 && c.species.length <= 34, `${slug}: species`);
     assert.ok(c.taunt.length > 0 && c.taunt.length <= 64, `${slug}: taunt`);
     assert.ok(c.tip.length >= 20 && c.tip.length <= 130, `${slug}: tip`);
+  }
+});
+
+test('the line under a monster names the moves in it, traded ones included', () => {
+  const { id, structure } = WORKOUT_SEEDS.find((w) => w.slug === 'tempest')!;
+  const line = movesOf(structure);
+  assert.equal(insideOf(id)?.moves, line);
+  assert.equal(new Set(line.split(', ')).size, line.split(', ').length, 'each of them once');
+  const swaps = limitSwaps(structure, { areas: ['knees', 'wrists'], needs: ['quiet'] }, []);
+  assert.ok(Object.keys(swaps).length > 0);
+  const traded = movesOf(withSwaps(structure, swaps)).split(', ');
+  for (const [from, to] of Object.entries(swaps)) {
+    assert.ok(!traded.includes(exercises.get(from)!.name), `${from} was traded`);
+    assert.ok(traded.includes(exercises.get(to)!.name), `${to} came instead`);
   }
 });
 

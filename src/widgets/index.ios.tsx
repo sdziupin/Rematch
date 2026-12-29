@@ -116,7 +116,7 @@ const WorkoutActivity = createLiveActivity<WorkoutActivityProps>('RematchWorkout
       <HStack spacing={12} modifiers={[padding({ all: 16 }), activityBackgroundTint('#09090B')]}>
         <VStack alignment="leading" spacing={3}>
           <Text modifiers={[font({ size: 12, weight: 'bold' }), foregroundStyle(props.color || lime)]}>{props.name}</Text>
-          <Text modifiers={[font({ size: 17, weight: 'semibold' }), foregroundStyle(text)]}>{props.paused ? 'Paused' : props.step}</Text>
+          <Text modifiers={[font({ size: 17, weight: 'semibold' }), foregroundStyle(text)]}>{props.step}</Text>
           <Text modifiers={[font({ size: 13 }), foregroundStyle(muted)]}>{props.detail}</Text>
         </VStack>
         <Spacer />
@@ -132,7 +132,7 @@ const WorkoutActivity = createLiveActivity<WorkoutActivityProps>('RematchWorkout
     expandedLeading: (
       <VStack alignment="leading" spacing={2} modifiers={[padding({ leading: 4 })]}>
         <Text modifiers={[font({ size: 12, weight: 'bold' }), foregroundStyle(props.color || lime)]}>{props.name}</Text>
-        <Text modifiers={[font({ size: 15, weight: 'semibold' }), foregroundStyle(text)]}>{props.paused ? 'Paused' : props.step}</Text>
+        <Text modifiers={[font({ size: 15, weight: 'semibold' }), foregroundStyle(text)]}>{props.step}</Text>
       </VStack>
     ),
     expandedTrailing: <VStack alignment="trailing" modifiers={[padding({ trailing: 4 })]}>{clock(24)}</VStack>,

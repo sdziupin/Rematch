@@ -6,11 +6,13 @@ import { STICKERS, stickerById, type Sticker, type StickerEvidence } from '../co
 import { getDb, withTransaction } from '../db/client';
 import { getMetaValue, setMetaValue } from '../db/repository';
 import * as schema from '../db/schema';
+import { withSwaps } from '../domain/body';
 import { readFacts, readRace, type SessionFacts, type StoredEvent } from '../domain/facts';
 import { createId } from '../domain/id';
 import { betterMedal, hasMedals, medalFor, medalTargets, missingFor, nextMedal, type Medal, type MedalTargets } from '../domain/medals';
 import { isPbEligible, type OpponentCheckpoint } from '../domain/rematch';
 import type { ActiveWorkoutState, PartialKey, ScoreType, WorkoutFormat, WorkoutStructure } from '../domain/types';
+import { limitsFor } from './athleteService';
 import { pickedOn } from './dailyService';
 import { toScore } from './sessionService';
 
@@ -192,12 +194,15 @@ const eventsOf = (type: string) => getDb().select().from(schema.workoutSessionEv
 const record = (sessionId: string, type: string, payload: Record<string, unknown>, at = Date.now()) =>
   getDb().insert(schema.workoutSessionEvents).values({ id: createId(), sessionId, type, payloadJson: JSON.stringify(payload), elapsedActiveMs: 0, createdAt: at });
 
+/** A dare about push-ups is no use to somebody whose push-ups were swapped for something else. */
+const asDone = async <W extends { structure: WorkoutStructure }>(workout: W): Promise<W> => ({ ...workout, structure: withSwaps(workout.structure, (await limitsFor(workout.structure)).swaps) });
+
 /** Remembers what was dared when the day's monster is fought, so midnight or a swap cannot change it. */
 export async function takeDare(sessionId: string, workout: { id: string; kind?: string | null; structure: WorkoutStructure }, at: Date = new Date()): Promise<Dare | null> {
   const date = localDateKey(at);
   if ((await pickedOn(date)) !== workout.id) return null;
   if ((await daresDone()).dates.has(date)) return null;
-  const dare = dareFor(date, workout);
+  const dare = dareFor(date, await asDone(workout));
   await record(sessionId, DARE_TAKEN, { dare: dare.id, date });
   return dare;
 }
@@ -272,7 +277,7 @@ export async function dareToday(workout: { id: string; kind?: string | null; str
     const outcome = finished.has(sessionId) ? await dareOutcome(sessionId) : null;
     if (outcome) return { ...outcome, sessionId, hats };
   }
-  return { dare: dareFor(date, workout), date, state: 'new', sessionId: null, hats };
+  return { dare: dareFor(date, await asDone(workout)), date, state: 'new', sessionId: null, hats };
 }
 
 /** The athlete says the silly one happened. */

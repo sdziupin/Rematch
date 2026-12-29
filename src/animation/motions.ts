@@ -4,6 +4,7 @@ import { CARDIO_MOTIONS } from './motions/cardio';
 import { COMBAT_MOTIONS } from './motions/combat';
 import { CORE_MOTIONS } from './motions/core';
 import { DAILY_MOTIONS } from './motions/daily';
+import { GENTLE_MOTIONS } from './motions/gentle';
 import { LEG_MOTIONS } from './motions/legs';
 import { MOBILITY_MOTIONS } from './motions/mobility';
 import { PULL_MOTIONS } from './motions/pull';
@@ -25,6 +26,7 @@ export const MOTIONS: Record<string, Motion> = {
   ...MOBILITY_MOTIONS,
   ...COMBAT_MOTIONS,
   ...DAILY_MOTIONS,
+  ...GENTLE_MOTIONS,
 };
 
 // Assigned in place: a motion solves its keyframes on first use, and copying it would do that now.

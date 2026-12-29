@@ -5,11 +5,11 @@
 //   node scripts/screenshots.mjs [outDir=docs/screenshots] [--url http://localhost:8080] [--hero-only]
 //                                [--appearance dark|midnight|light] [--accent volt|mint|aqua|orchid|flamingo|mono] [--phone-only]
 //
-// It onboards a fresh browser profile, fights TEMPEST and a week of daily monsters, keeps their
-// dares, then takes on the mission of the day and races TEMPEST again, all with a fake clock, so
-// the history, medals, hats, PBs and splits are real. It photographs every main screen on a phone
+// It answers the questionnaire in a fresh browser profile, fights TEMPEST and a week of daily
+// monsters, keeps their dares, then takes on the mission of the day and races TEMPEST again, all
+// with a fake clock, so the history, medals, hats, PBs and splits are real. It photographs every main screen on a phone
 // and a desktop viewport, then composes the README hero from them. The dates are fixed, so the
-// monsters of the day and their dares are too. Takes about three minutes.
+// monsters of the day and their dares are too. Takes about four minutes.
 // Set CHROMIUM_PATH to use an existing Chromium instead of Playwright's own.
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -79,19 +79,20 @@ async function begin(page, id, countdown) {
   await settle(page, 300);
 }
 
-/** Finishes set after set with the keyboard. `pace(i)` is seconds per set; `pose` is a set to photograph halfway, with some reps counted. */
+/** Finishes set after set with the keyboard. `pace(i)` is seconds per set; `pose` is a set to photograph, halfway or `at` some second, with some reps counted. */
 async function fight(page, pace, pose) {
   for (let i = 0; i < 160 && !page.url().includes('/workout/result'); i++) {
     const ms = Math.round(pace(i) * 1000);
     if (pose?.set === i) {
-      await page.clock.fastForward(ms / 2);
+      const at = pose.at ? pose.at * 1000 : ms / 2;
+      await page.clock.fastForward(at);
       for (let rep = 0; rep < (pose.reps ?? 0); rep++) {
         await page.keyboard.press('ArrowUp');
         await wait(60);
       }
       await wait(1200);
       await shot(page, pose.name);
-      await page.clock.fastForward(ms / 2);
+      await page.clock.fastForward(ms - at);
     } else await page.clock.fastForward(ms);
     await page.keyboard.press('Space');
     // The next press waits until this one is written.
@@ -117,15 +118,36 @@ async function win(page, id, seconds) {
   }
 }
 
+/** The questionnaire, photographed on the way. Training every day keeps the week everybody has. */
+async function answer(page, kind) {
+  await shot(page, `${kind}-onboarding`);
+  await tap(page, /plan my fights/i);
+  await page.getByRole('radio', { name: /get stronger/i }).click();
+  await shot(page, `${kind}-goal`);
+  await tap(page, /^next$/i);
+  await page.getByRole('radio', { name: /now and then/i }).click();
+  await tap(page, /^next$/i);
+  for (const day of ['Tuesday', 'Thursday', 'Saturday', 'Sunday']) await page.getByRole('checkbox', { name: day }).click();
+  await shot(page, `${kind}-week`);
+  await tap(page, /^next$/i);
+  await tap(page, /^next$/i);
+  // Two bandages for the picture. The knee gets better at once: the fights that follow are as written.
+  for (const part of ['Neck', 'Knees']) await page.getByRole('button', { name: part, exact: true }).first().click();
+  await shot(page, `${kind}-body`);
+  await page.getByRole('button', { name: 'Knees', exact: true }).first().click();
+  await tap(page, /^next$/i);
+  await tap(page, /none of these/i);
+  await shot(page, `${kind}-plan`);
+  await tap(page, /meet today/i);
+}
+
 async function capture(kind, viewport, scale) {
   const context = await browser.newContext({ viewport, deviceScaleFactor: scale, colorScheme: appearance === 'light' ? 'light' : 'dark', reducedMotion: 'no-preference' });
   const page = await context.newPage();
   await page.clock.install({ time: START });
   await page.goto(base);
-  await button(page, /first monster/i).waitFor({ timeout: 20000 });
-
-  await shot(page, `${kind}-onboarding`);
-  await tap(page, /first monster/i);
+  await button(page, /plan my fights/i).waitFor({ timeout: 20000 });
+  await answer(page, kind);
 
   // Pick the look the same way a person would: Profile › Appearance.
   if (appearance || accent) {
@@ -149,7 +171,7 @@ async function capture(kind, viewport, scale) {
   await go(page, '/workout/w-raccoon');
   await shot(page, `${kind}-workout`);
   await begin(page, 'w-raccoon', `${kind}-countdown`);
-  await fight(page, () => 38, { set: 2, name: `${kind}-mission` });
+  await fight(page, () => 38, { set: 2, at: 8, name: `${kind}-mission` });
   await shot(page, `${kind}-result`);
 
   // And a rematch: faster early, fading late.
@@ -157,7 +179,15 @@ async function capture(kind, viewport, scale) {
   await fight(page, (i) => [30, 28, 27][i % 3] + Math.floor(i / 3) * 2.6, { set: 7, reps: 9, name: `${kind}-active` });
   await shot(page, `${kind}-rematch`);
 
-  for (const [path, name] of [['/library', 'library'], ['/exercises', 'exercises'], ['/exercise/burpee', 'exercise'], ['/progress', 'progress'], ['/progress?tab=monsters', 'monsters'], ['/progress?tab=rewards', 'rewards'], ['/program/p-first-rematch', 'program'], ['/profile', 'profile']]) {
+  // One side at a time: the clock waits in the middle of the calf stretch.
+  await begin(page, 'w-slippers');
+  const ready = button(page, /i'm ready/i);
+  for (let i = 0; i < 150 && !(await ready.isVisible().catch(() => false)); i++) await page.clock.runFor(1000);
+  await wait(900);
+  await shot(page, `${kind}-sides`);
+  await fight(page, () => 30);
+
+  for (const [path, name] of [['/library', 'library'], ['/library?tab=standing', 'standing'], ['/exercises', 'exercises'], ['/exercise/burpee', 'exercise'], ['/progress', 'progress'], ['/progress?tab=monsters', 'monsters'], ['/progress?tab=rewards', 'rewards'], ['/program/p-first-rematch', 'program'], ['/profile', 'profile']]) {
     await go(page, path);
     await shot(page, `${kind}-${name}`);
   }

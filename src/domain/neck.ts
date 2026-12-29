@@ -21,6 +21,8 @@ const LOADS_THE_NECK = new Set([
   'downward-dog', 'cobra-stretch',
 ]);
 
+export const loadsTheNeck = (exerciseId: string): boolean => LOADS_THE_NECK.has(exerciseId);
+
 export function isNeckFriendly(structure: WorkoutStructure): boolean {
   return structure.rounds.every((r) => r.steps.every((s) => !LOADS_THE_NECK.has(s.exerciseId)));
 }

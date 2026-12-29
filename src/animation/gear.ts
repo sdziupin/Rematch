@@ -58,6 +58,20 @@ function bench(p: Extract<Prop, { kind: 'bench' }>, x: number, ink: number): Sha
   return [...post(x + 4), ...post(x + p.width - 4), ...block(x, top, p.width, 3.4, ['iron', 'ironLight', 'ironShade'], ink)];
 }
 
+/** The kind that lives in every kitchen: four legs, a seat and a back. */
+function chair(p: Extract<Prop, { kind: 'chair' }>, x: number, facing: boolean, ink: number): Shape[] {
+  const top = GROUND_Y - p.height;
+  const right = x + p.width;
+  const leg = (px: number, from: number) => rod([{ x: px, y: from }, { x: px, y: GROUND_Y - 0.9 }], 1.6, 'woodShade', ink);
+  const seat = block(x, top, p.width, 3, ['wood', 'woodLight', 'woodShade'], ink);
+  const back: [Tone, Tone, Tone] = ['wood', 'woodLight', 'woodShade'];
+  if (facing) {
+    const posts = [x + 2, right - 2].flatMap((px) => rod([{ x: px, y: top - 18 }, { x: px, y: top }], 1.6, 'woodShade', ink));
+    return [...posts, ...block(x + 0.6, top - 21, p.width - 1.2, 6.5, back, ink), ...leg(x + 2, top + 3), ...leg(right - 2, top + 3), ...seat];
+  }
+  return [...leg(x + 1.5, top - 16), ...leg(right - 1.8, top + 3), ...block(x, top - 21, 2.8, 8, back, ink), ...seat];
+}
+
 function box(p: Extract<Prop, { kind: 'box' }>, x: number, ink: number, small: boolean): Shape[] {
   const top = GROUND_Y - p.height;
   const out = block(x, top, p.width, p.height, ['wood', 'woodLight', 'woodShade'], ink);
@@ -161,6 +175,9 @@ export function buildGear(c: GearContext): Gear {
         break;
       case 'box':
         out.back.push(...box(p, p.x + dx, ink, small));
+        break;
+      case 'chair':
+        out.back.push(...chair(p, p.x + dx, facing, ink));
         break;
       case 'wall':
         out.back.push(...wall(p.x + dx, c.hipX > p.x + dx));

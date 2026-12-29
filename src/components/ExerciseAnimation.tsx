@@ -3,6 +3,7 @@ import { AppState, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useIsFocused } from 'expo-router';
 import Svg, { Ellipse, Path, Rect } from 'react-native-svg';
 import { costumeTones } from '../animation/costume';
+import type { Shape, Tone } from '../animation/figure';
 import { getMotion } from '../animation/motions';
 import { HAT_RISE } from '../animation/hats';
 import { HERO_ACTS, type HeroAct } from '../animation/motions/hero';
@@ -61,6 +62,22 @@ function useAppActive() {
     return () => sub.remove();
   }, []);
   return active;
+}
+
+/** A drawing's shapes in the colours of the costume. Goes inside an Svg. */
+export function ShapePaths({ shapes, tones }: { shapes: readonly Shape[]; tones: Record<Tone, string> }) {
+  return shapes.map((s, i) => (
+    <Path
+      key={i}
+      d={s.d}
+      fill={s.fill ? tones[s.fill] : 'none'}
+      stroke={s.stroke ? tones[s.stroke] : 'none'}
+      strokeWidth={s.stroke ? (s.width ?? 1) : 0}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      opacity={s.opacity ?? 1}
+    />
+  ));
 }
 
 interface MotionFigureProps {
@@ -169,18 +186,7 @@ export const MotionFigure = memo(function MotionFigure({ motion, size = 160, pla
       <Svg width={size} height={size + lift} viewBox={`${box.x} ${box.y - over} ${box.size} ${box.size + over}`} style={lift ? { marginTop: -lift } : undefined}>
         {background ? <Rect x={box.x} y={box.y} width={box.size} height={box.size} rx={box.size * 0.14} fill={background} /> : null}
         {floor ? <Ellipse cx={stage.cx} cy={stage.cy} rx={stage.rx} ry={stage.ry} fill={tones.stage} /> : null}
-        {shapes.map((s, i) => (
-          <Path
-            key={i}
-            d={s.d}
-            fill={s.fill ? tones[s.fill] : 'none'}
-            stroke={s.stroke ? tones[s.stroke] : 'none'}
-            strokeWidth={s.stroke ? (s.width ?? 1) : 0}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            opacity={s.opacity ?? 1}
-          />
-        ))}
+        <ShapePaths shapes={shapes} tones={tones} />
       </Svg>
     </View>
   );

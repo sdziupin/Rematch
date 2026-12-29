@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 import type { HatId } from '../content/hats';
 import type { Profile } from '../db/repository';
+import { isGoal, parseAthlete, type Athlete, type Goal } from '../domain/athlete';
+import type { SwitchPace } from '../domain/sides';
 import type { AccentId, Appearance } from '../theme/colors';
 
 export type DefaultOpponent = 'best' | 'last';
@@ -29,8 +31,13 @@ export interface Settings {
   liveDemos: boolean;
   /** Seconds added by the "more rest" button. */
   restStepSec: number;
+  /** How long the clock waits while the athlete changes sides. */
+  switchPace: SwitchPace;
   /** Daily workouts stay with movements that are easy on the neck. */
   neckFriendly: boolean;
+  /** What they are training for, and the rest of the questionnaire; null until somebody answers it. */
+  goal: Goal;
+  athlete: Athlete | null;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -51,7 +58,10 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultOpponent: 'best',
   liveDemos: true,
   restStepSec: 15,
+  switchPace: 'normal',
   neckFriendly: true,
+  goal: 'conditioning',
+  athlete: null,
 };
 
 interface SettingsStore extends Settings {
@@ -74,6 +84,8 @@ export const useSettings = create<SettingsStore>((set) => ({
       countdownSec: p?.countdownSec ?? DEFAULT_SETTINGS.countdownSec,
       weekStartsOn: p?.weekStartsOn ?? DEFAULT_SETTINGS.weekStartsOn,
       weeklyGoal: p?.frequencyDays ?? DEFAULT_SETTINGS.weeklyGoal,
+      goal: isGoal(p?.goal) ? p.goal : DEFAULT_SETTINGS.goal,
+      athlete: parseAthlete(p?.restrictions),
       revision: s.revision + 1,
     })),
   update: (patch) => set((s) => ({ ...patch, revision: s.revision + 1 })),

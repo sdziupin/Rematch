@@ -79,7 +79,7 @@ export const STICKERS: readonly Sticker[] = [
   { id: 'full-menu', name: 'Full Menu', how: 'Beat six monsters you could eat.', slug: 'burger', mood: 'laugh', check: (e) => count(e.so.beaten, FOOD) >= 6 },
   { id: 'forecast', name: 'Weather Report', how: 'Beat ten kinds of weather.', slug: 'tempest', mood: 'idle', check: (e) => fight(e) && count(e.so.beaten, weather) >= 10 },
   { id: 'party-crasher', name: 'Party Crasher', how: 'Beat the monster of a special day on that very day.', slug: 'midnight', mood: 'laugh', check: (e) => e.so.party },
-  { id: 'full-week', name: 'All Seven', how: 'Beat the daily monster on every weekday, in any weeks you like.', slug: 'elevator', mood: 'idle', check: (e) => e.so.themes.size >= 7 },
+  { id: 'full-week', name: 'All Seven', how: 'Beat a monster of each day, from Slow Sunday to Boss Saturday.', slug: 'elevator', mood: 'idle', check: (e) => e.so.themes.size >= 7 },
   { id: 'long-haul', name: 'Long Haul', how: 'Stay in one fight for half an hour.', slug: 'mammoth', mood: 'idle', check: (e) => fight(e) && e.activeMs >= 30 * 60_000 },
   { id: 'small', name: 'Small but Real', how: 'Finish a quarter size. It counts.', slug: 'mast-lite', mood: 'laugh', check: (e) => fight(e) && e.workout.partial === 'quarter' },
   { id: 'welcome-back', name: 'Welcome Back', how: 'Train again after two weeks away.', slug: 'snooze', mood: 'laugh', check: (e) => e.finished && (e.so.away ?? 0) >= 14 },

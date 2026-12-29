@@ -10,7 +10,9 @@ import * as schema from '../db/schema';
 import type { PartialKey } from '../domain/types';
 import { completeStep, startWorkout, tick } from '../engine/workoutEngine';
 import { useSettings } from '../store/settingsStore';
-import { addBand, dailyPrefs, getDaily, getTomorrow, getWeek, prefsAhead, setDailySize, swapDaily } from './dailyService';
+import { addBand, dailyPrefs, getDaily, getNextUp, getWeek, prefsAhead, setDailySize, swapDaily } from './dailyService';
+
+const getTomorrow = async (at: Date) => (await getNextUp(at)).plan;
 import { createSession, finishSession, getBeaten, getLastSize, saveFeedback } from './sessionService';
 import { getTrainingStats } from './statsService';
 

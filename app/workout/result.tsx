@@ -28,7 +28,7 @@ import { SCALING_LABELS } from '../../src/domain/scaling';
 import type { PartialKey, ScalingCategory } from '../../src/domain/types';
 import { formatDelta, formatDuration, formatRepDelta, formatScore, relativeDay } from '../../src/domain/utils';
 import { useLayout } from '../../src/hooks/useLayout';
-import { getDaily, getTomorrow } from '../../src/services/dailyService';
+import { getDaily, getNextUp, type NextUp } from '../../src/services/dailyService';
 import { playSound } from '../../src/services/cues';
 import { getActiveProgram } from '../../src/services/programService';
 import { quickStart } from '../../src/services/quickStart';
@@ -54,8 +54,8 @@ const SCORE_ENTER = nativeKeyframe(
 /** What the athlete says, and what the coming days do about it. */
 const INTENSITY = [
   { key: 'too_easy', label: 'Too easy', then: 'Noted. Two of those in a row and the next monster comes in a bigger size.' },
-  { key: 'good', label: 'Just right', then: 'Good. Same amount of trouble tomorrow.' },
-  { key: 'too_hard', label: 'Too hard', then: "Noted. Tomorrow's monster comes in a smaller size." },
+  { key: 'good', label: 'Just right', then: 'Good. Same amount of trouble next time.' },
+  { key: 'too_hard', label: 'Too hard', then: 'Noted. The next monster comes in a smaller size.' },
 ] as const;
 
 const CAN_SHARE = Platform.OS !== 'web' || (typeof navigator !== 'undefined' && 'share' in navigator);
@@ -73,15 +73,14 @@ interface Standing {
   promoted: boolean;
 }
 
-interface Tomorrow {
-  plan: DailyPlan;
+interface Tomorrow extends NextUp {
   workout: WorkoutRow;
 }
 
 async function whoIsTomorrow(): Promise<Tomorrow | null> {
-  const plan = await getTomorrow();
-  const workout = await getWorkoutById(plan.workoutId);
-  return workout ? { plan, workout } : null;
+  const next = await getNextUp();
+  const workout = await getWorkoutById(next.plan.workoutId);
+  return workout ? { ...next, workout } : null;
 }
 
 export default function ResultScreen() {
@@ -494,7 +493,7 @@ export default function ResultScreen() {
     </Card>
   );
 
-  const tomorrowCard = !upNext && tomorrow && <TomorrowCard plan={tomorrow.plan} workout={tomorrow.workout} onOpen={() => router.push(`/workout/${tomorrow.workout.id}`)} />;
+  const tomorrowCard = !upNext && tomorrow && <TomorrowCard plan={tomorrow.plan} when={tomorrow.when} workout={tomorrow.workout} onOpen={() => router.push(`/workout/${tomorrow.workout.id}`)} />;
 
   /** Blocks come in under a fresh score one after another; an old result is simply there. */
   const stagger = (blocks: React.ReactNode[], from: number) =>

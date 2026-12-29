@@ -1,5 +1,5 @@
 import type { Motion, Prop } from '../skeleton';
-import { SEAT, STAND_Y, TORSO, animate, jointsOf, key, loop, neckAt, solveBody, type Body, type Target } from '../poses';
+import { SEAT, STAND_Y, TORSO, TWICE, animate, bothSides, jointsOf, key, loop, neckAt, solveBody, type Body, type Target } from '../poses';
 import { CARDIO_SHAPES } from './cardio';
 import { LEG_SHAPES } from './legs';
 import { PLANK } from './push';
@@ -111,12 +111,12 @@ const dumbbellDeadlift = animate('side', 2400, [key(0, { ...standSide(50), armL:
 
 const dumbbellLunge = animate(
   'side',
-  2600,
-  [
+  5200,
+  bothSides([
     key(0, { ...standSide(50, { legR: toe(55), legL: toe(56) }), armL: [4, 4], armR: [2, 2] }),
     key(0.5, lungeR(37, { legR: toe(55, 90), legL: toe(18, 38), armL: [6, 6], armR: [4, 4] })),
-  ],
-  { props: DB_BOTH, thumbT: 0.5 },
+  ]),
+  { ...TWICE, props: DB_BOTH, thumbT: 0.25 },
 );
 
 // Renegade row: plank on dumbbells, alternate rows.
