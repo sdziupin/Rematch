@@ -45,6 +45,25 @@ async function train(workoutId: string, at: Date, partialKey: PartialKey = 'full
 const now = new Date();
 const daysAgo = (n: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - n, 9);
 
+test('saying the neck is fine never sends home who was already picked, on any weekday', async () => {
+  await freshDb();
+  // The neck-friendly cast and the wider one share nobody on some weekdays, so asking about "today" only fails on those.
+  for (let i = 0; i < 7; i++) {
+    const at = new Date(2026, 11, 28 + i, 9);
+    const first = await getDaily(at);
+    useSettings.getState().update({ neckFriendly: false });
+    assert.equal((await getDaily(at)).plan.workoutId, first.plan.workoutId, at.toDateString());
+
+    // The other way round is about safety: a pick that loads the neck goes home at once.
+    const later = new Date(2027, 0, 4 + i, 9);
+    const wide = await getDaily(later);
+    useSettings.getState().update({ neckFriendly: true });
+    const careful = await getDaily(later);
+    const friendly = planDay(later, careful.prefs);
+    assert.equal(careful.plan.workoutId, friendly.options.includes(wide.plan.workoutId) ? wide.plan.workoutId : friendly.workoutId, later.toDateString());
+  }
+});
+
 test('the day stays put once it is picked, until the athlete changes it', async () => {
   await freshDb();
   const first = await getDaily(now);

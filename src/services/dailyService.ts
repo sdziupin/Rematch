@@ -122,9 +122,11 @@ export async function getDaily(at: Date = new Date()): Promise<Daily> {
   const beaten = !!pick && done.has(pick.workoutId);
   let plan = planDay(at, prefs);
   const fits = (id: string) => plan.options.includes(id) || (!!pick?.extra && !!plan.extra?.includes(id));
+  // Saying the neck is fine widens the choice from tomorrow on; whoever was picked while it was on stays today.
+  const fromNeckFriendlyDay = (id: string) => !prefs.neck && planDay(at, { ...prefs, neck: true }).options.includes(id);
   // What hurt during today's monster softens the days after it, not the one it was beaten on.
   if (beaten && !fits(pick.workoutId)) plan = planDay(at, { ...prefs, painAt: null });
-  if (pick && (beaten || fits(pick.workoutId))) {
+  if (pick && (beaten || fits(pick.workoutId) || fromNeckFriendlyDay(pick.workoutId))) {
     plan = { ...plan, workoutId: pick.workoutId, partialKey: pick.partialKey ?? dailySize(pick.workoutId, prefs) };
   } else {
     await savePick({ date: plan.date, workoutId: plan.workoutId });
