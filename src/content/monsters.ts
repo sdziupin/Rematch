@@ -1,3 +1,5 @@
+import { isCoachWorkoutId } from '../domain/coach';
+
 /** Who you are up against. One card per workout, by slug; the drawings live in src/monsters. */
 export interface MonsterCard {
   /** What it is, in a few words. */
@@ -189,6 +191,9 @@ const HOMEMADE: MonsterCard[] = [
   card('Experiment number one', 'It worked on paper, right?', 'Write down how it felt right after. That is how the next version gets better.'),
 ];
 
+/** For workouts the coach sent: somebody else made these, so nobody says "you made me". */
+export const COACH_CARD: MonsterCard = card('Sent by your coach', 'Your coach sent me. Good luck.', 'Your coach put every move here for a reason. Start slower than you want to.');
+
 const hash = (text: string) => {
   let h = 2166136261;
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
@@ -196,6 +201,7 @@ const hash = (text: string) => {
 };
 
 export function monsterCard(workoutId: string): MonsterCard {
+  if (isCoachWorkoutId(workoutId)) return COACH_CARD;
   return MONSTER_CARDS[workoutId.replace(/^w-/, '')] ?? HOMEMADE[hash(workoutId) % HOMEMADE.length];
 }
 

@@ -12,6 +12,7 @@ import {
   configureCoach,
   disconnectCoach,
   getCoachConnection,
+  getLostCoach,
   getCoachWorkoutInfo,
   listCoachWorkouts,
   markCoachWorkoutSeen,
@@ -368,6 +369,9 @@ test('a token the coach no longer accepts is forgotten, the workouts are not', a
   assert.equal(await getCoachConnection(), null);
   assert.ok(await loadWorkoutPlan('coach-1'));
   assert.equal((await listCoachWorkouts()).length, 1);
+  assert.ok(await getLostCoach(), 'remembered, so that Profile can say so');
+  await pair();
+  assert.equal(await getLostCoach(), null);
 });
 
 test('Retry-After is respected, even when forced', async () => {

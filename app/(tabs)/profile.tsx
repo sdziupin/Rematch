@@ -1,10 +1,12 @@
 import React, { useCallback, useState } from 'react';
-import { Platform, Switch, Text, View } from 'react-native';
+import { Platform, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import Constants from 'expo-constants';
 import { Button } from '../../src/components/Button';
+import { CoachSection } from '../../src/components/CoachSection';
 import { confirmAction, showToast } from '../../src/components/Dialogs';
 import { Icon } from '../../src/components/Icon';
+import { Setting } from '../../src/components/Setting';
 import { Wordmark } from '../../src/components/Wordmark';
 import { Card, ChipRow, Grid, Screen, ScreenHeader, SectionTitle } from '../../src/components/ui';
 import { AppearancePicker } from '../../src/components/AppearancePicker';
@@ -16,6 +18,7 @@ import { SWITCH_PACES, type SwitchPace } from '../../src/domain/sides';
 import { useLayout } from '../../src/hooks/useLayout';
 import { answersFrom, startOver } from '../../src/services/athleteService';
 import { BackupError, backupFileName, createBackup, parseBackup, restoreBackup, serializeBackup } from '../../src/services/backupService';
+import { getCoachConnection, type CoachConnection } from '../../src/services/coachService';
 import { haptic, playSound, prepareAudio, speak } from '../../src/services/cues';
 import { saveDeviceSettings } from '../../src/services/deviceSettings';
 import { HEALTH_PROVIDER, connectHealth, disconnectHealth, getHealthAvailability, isHealthSupported, openHealthApp, refreshHealthSnapshot, syncRecentSessionsToHealth } from '../../src/services/healthService';
@@ -35,6 +38,7 @@ export default function ProfileScreen() {
   const router = useRouter();
   const { isWide } = useLayout();
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [coach, setCoach] = useState<CoachConnection | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const storage = getDriverInfo();
   const healthSync = useSettings((s) => s.healthSync);
@@ -47,6 +51,7 @@ export default function ProfileScreen() {
   const switchPace = useSettings((s) => s.switchPace);
   const athlete = useSettings((s) => s.athlete);
   const weekStartsOn = useSettings((s) => s.weekStartsOn);
+  const revision = useSettings((s) => s.revision);
   const healthSupported = isHealthSupported();
 
   const refresh = useCallback(async () => {
@@ -59,6 +64,14 @@ export default function ProfileScreen() {
     useCallback(() => {
       void refresh();
     }, [refresh]),
+  );
+
+  const refreshCoach = useCallback(async () => setCoach(await getCoachConnection()), []);
+  useFocusEffect(
+    useCallback(() => {
+      void refreshCoach();
+      // `revision` reloads after a restore or a sync that brought something.
+    }, [refreshCoach, revision]),
   );
 
   const save = async (patch: Parameters<typeof updateProfile>[0]) => {
@@ -312,7 +325,7 @@ export default function ProfileScreen() {
       <Card style={styles.group}>
         <View style={[styles.field, styles.storage]}>
           <Icon name="info" size={17} color={colors.textMuted} />
-          <Text style={styles.hint}>Stored {storage?.description ?? 'on this device'}. No account, no server. Export a backup to move it.</Text>
+          <Text style={styles.hint}>Stored {storage?.description ?? 'on this device'}. {coach ? 'Your coach gets a copy of your training.' : 'No account, no server.'} Export a backup to move it.</Text>
         </View>
         <View style={[styles.field, styles.fieldLast, styles.row]}>
           <Button title="Export" icon="download" variant="secondary" onPress={exportData} loading={busy === 'export'} style={styles.flex} />
@@ -347,6 +360,7 @@ export default function ProfileScreen() {
           <View style={styles.second}>
             {behaviour}
             {connected}
+            <CoachSection connection={coach} onChange={refreshCoach} />
             {data}
           </View>
         </Grid>
@@ -356,6 +370,7 @@ export default function ProfileScreen() {
           {behaviour}
           {connected}
           {appearance}
+          <CoachSection connection={coach} onChange={refreshCoach} />
           {data}
           {about}
         </View>
@@ -374,28 +389,6 @@ function Field({ label, last, children }: { label: string; last?: boolean; child
   );
 }
 
-function Setting({ label, hint, value, onChange }: { label: string; hint?: string; value: boolean; onChange: (v: boolean) => void }) {
-  const styles = useStyles();
-  return (
-    <View style={[styles.field, styles.setting]}>
-      <View style={styles.flex}>
-        <Text style={styles.settingLabel}>{label}</Text>
-        {hint ? <Text style={styles.hint}>{hint}</Text> : null}
-      </View>
-      <Switch
-        value={value}
-        onValueChange={onChange}
-        trackColor={{ true: colors.accent, false: colors.surfaceHover }}
-        ios_backgroundColor={colors.surfaceHover}
-        thumbColor={value ? colors.onAccent : colors.scheme === 'light' ? '#FFFFFF' : colors.textSecondary}
-        // In the browser the knob is taller than its track, so it has to stand out from the card as well.
-        {...(Platform.OS === 'web' ? { activeThumbColor: colors.text } : null)}
-        accessibilityLabel={label}
-      />
-    </View>
-  );
-}
-
 const useStyles = makeStyles(() => ({
   flex: { flex: 1 },
   first: { marginTop: 0 },
@@ -407,7 +400,6 @@ const useStyles = makeStyles(() => ({
   label: { ...typography.overline, color: colors.textMuted },
   pitch: { gap: spacing.xs, padding: spacing.md + 2 },
   pitchButton: { marginTop: spacing.sm + 4 },
-  setting: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   settingLabel: { ...typography.bodyStrong, color: colors.text },
   hint: { ...typography.caption, color: colors.textSecondary, flex: 1, marginTop: 1 },
   storage: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm + 2 },

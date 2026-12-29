@@ -10,7 +10,7 @@ import { CAST } from '../monsters/cast';
 import legacyStructures from './__fixtures__/legacy-structures.json';
 import shippedStructures from './__fixtures__/shipped-structures.json';
 import { DAILIES } from './dailies';
-import { BANTER, MONSTER_CARDS, banter, monsterCard } from './monsters';
+import { BANTER, COACH_CARD, MONSTER_CARDS, banter, monsterCard } from './monsters';
 import { insideOf, movesOf } from './moves';
 import { EXERCISE_SEEDS, PARTIAL_FRACTIONS, PROGRAM_SEEDS, WORKOUT_SEEDS, isTimeBoxed, scaleStructure } from './seed';
 import { EQUIPMENT, EXERCISE_CATEGORIES, MUSCLES, type EquipmentId } from './types';
@@ -464,6 +464,12 @@ test('the line under a monster names the moves in it, traded ones included', () 
     assert.ok(!traded.includes(exercises.get(from)!.name), `${from} was traded`);
     assert.ok(traded.includes(exercises.get(to)!.name), `${to} came instead`);
   }
+});
+
+test('a workout from the coach never says the athlete made it', () => {
+  for (const id of ['coach-1', 'coach-2', 'coach-0b7c']) assert.deepEqual(monsterCard(id), COACH_CARD);
+  assert.notDeepEqual(monsterCard('c-abc'), COACH_CARD);
+  assert.doesNotMatch(Object.values(COACH_CARD).join(' '), /you (made|wrote|built)|your own/i);
 });
 
 test('custom workouts get a card of their own that never changes', () => {

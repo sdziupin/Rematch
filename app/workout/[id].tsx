@@ -6,6 +6,7 @@ import { arenaTint, Bubble, FocusLines } from '../../src/components/Arena';
 import { Button } from '../../src/components/Button';
 import { BodyMap, TrendChart } from '../../src/components/charts';
 import { Corner } from '../../src/components/Corner';
+import { COACH_CARD, meantFor } from '../../src/components/coachText';
 import { confirmAction, showToast } from '../../src/components/Dialogs';
 import { ExerciseAnimation } from '../../src/components/ExerciseAnimation';
 import { Icon } from '../../src/components/Icon';
@@ -25,6 +26,7 @@ import type { ExerciseRow, PersonalBestRow, ResultRow, WorkoutRow } from '../../
 import { mustWarmUp } from '../../src/domain/athlete';
 import { battleStyle } from '../../src/domain/battle';
 import { isTooMuch, swapsReason } from '../../src/domain/body';
+import { isCoachWorkoutId } from '../../src/domain/coach';
 import { hasMedals, medalTargets, nextMedal } from '../../src/domain/medals';
 import { muscleLoad, workOf } from '../../src/domain/stats';
 import { categoryForSwaps, easierChain, presetSwaps, SCALING_LABELS } from '../../src/domain/scaling';
@@ -33,6 +35,7 @@ import { formatDuration, formatScore, minutesLabel, titleCase } from '../../src/
 import { minutesRange, structureLabel } from '../../src/engine/workoutEngine';
 import { useLayout } from '../../src/hooks/useLayout';
 import { haptic, playSound } from '../../src/services/cues';
+import { getCoachWorkoutInfo, markCoachWorkoutSeen, removeCoachWorkout, type CoachWorkoutInfo } from '../../src/services/coachService';
 import { archiveCustomWorkout } from '../../src/services/customWorkoutService';
 import { difficultyLabel } from '../../src/services/recommendationService';
 import { confirmDare, dareToday, getMedalCase, type DareToday, type MedalCase } from '../../src/services/rewardService';
@@ -82,6 +85,8 @@ export default function WorkoutDetailScreen() {
   const [warmup, setWarmup] = useState<WorkoutRow | null>(null);
   const [medals, setMedals] = useState<MedalCase | null>(null);
   const [dare, setDare] = useState<DareToday | null>(null);
+  /** Set when the coach made this one: the notes and the day it is meant for. */
+  const [coachInfo, setCoachInfo] = useState<CoachWorkoutInfo | null>(null);
   const [confirming, setConfirming] = useState(false);
   /** Nobody can look at a monster for long without poking it. */
   const [pokes, setPokes] = useState(0);
@@ -150,6 +155,13 @@ export default function WorkoutDetailScreen() {
       void loadScores();
     }, [loadScores]),
   );
+  useFocusEffect(
+    useCallback(() => {
+      if (!isCoachWorkoutId(params.id)) return setCoachInfo(null);
+      void getCoachWorkoutInfo(params.id).then(setCoachInfo);
+      void markCoachWorkoutSeen(params.id);
+    }, [params.id]),
+  );
   useEffect(() => {
     const helper = helpersFor(params.id, athlete ?? undefined);
     if (helper) getWorkoutById(helper.warmupId).then(setWarmup);
@@ -175,9 +187,10 @@ export default function WorkoutDetailScreen() {
   if (!plan) return <Screen>{null}</Screen>;
 
   const w = plan.workout;
+  const fromCoach = isCoachWorkoutId(w.id);
   const color = w.identityColor;
   const tint = readable(color);
-  const card = monsterCard(w.id);
+  const card = fromCoach ? COACH_CARD : monsterCard(w.id);
   const story = storyOf(w.id);
   const style = battleStyle(w.kind);
   const fight = style === 'fight';
@@ -247,12 +260,22 @@ export default function WorkoutDetailScreen() {
     });
   };
 
+  const leave = () => (router.canGoBack() ? router.back() : router.replace('/library'));
+
   const onArchive = async () => {
     const ok = await confirmAction({ title: `Delete ${w.name}?`, message: 'It disappears from your library. Your results stay in your history.', confirmLabel: 'Delete', destructive: true });
     if (!ok) return;
     await archiveCustomWorkout(w.id);
     showToast('Workout deleted');
     router.back();
+  };
+
+  const onRemove = async () => {
+    const ok = await confirmAction({ title: `Remove ${w.name}?`, message: 'It disappears from your library. Your history and bests stay.', confirmLabel: 'Remove', destructive: true });
+    if (!ok) return;
+    await removeCoachWorkout(w.id);
+    showToast('Workout removed');
+    leave();
   };
 
   const trendValues = trend.filter((t) => t.variantId === plan.variant.id && t.scaling === scaling).map((t) => t.value);
@@ -288,7 +311,7 @@ export default function WorkoutDetailScreen() {
         {(equipment.length ? equipment : []).map((e) => (
           <Pill key={e} label={EQUIPMENT_LABELS[e] ?? e} />
         ))}
-        {w.source === 'custom' ? <Pill label="Custom" /> : null}
+        {w.source === 'custom' ? <Pill label={fromCoach ? 'Coach' : 'Custom'} /> : null}
         {neckFriendly && insideOf(w.id)?.loadsNeck ? <Pill label="Loads the neck" color={colors.behind} /> : null}
         {wins > 0 ? <Pill label={fight ? `Beaten ${wins}×` : `Done ${wins}×`} color={colors.pb} /> : null}
       </View>
@@ -339,6 +362,15 @@ export default function WorkoutDetailScreen() {
     <View style={styles.about}>
       {dare ? <DareLine today={dare} busy={confirming} onConfirm={() => void swear()} style={styles.dare} /> : null}
       {story || w.description ? <Text style={styles.description}>{story?.brief ?? w.description}</Text> : null}
+      {coachInfo && (coachInfo.notes.length > 0 || coachInfo.suggestedDay) ? (
+        <View style={styles.coach}>
+          <Text style={styles.tipTitle} accessibilityRole="header">
+            From your coach
+          </Text>
+          {coachInfo.suggestedDay ? <Text style={styles.coachDay}>{meantFor(coachInfo.suggestedDay)}</Text> : null}
+          <Notes items={coachInfo.notes} color={tint} />
+        </View>
+      ) : null}
       <Card accent={tint} style={styles.tip}>
         <View style={[styles.tipIcon, { backgroundColor: withAlpha(tint, 0.16) }]}>
           <Icon name="target" size={18} color={tint} strokeWidth={2.2} />
@@ -405,12 +437,7 @@ export default function WorkoutDetailScreen() {
       <StructurePreview structure={structure} exercises={exercises} swaps={swaps} onExercisePress={(id) => router.push(`/exercise/${id}`)} phases={story?.phases?.map((p) => p.title)} />
       {notes.length > 0 ? (
         <View style={styles.notes} accessibilityLabel="Coaching notes">
-          {notes.map((n) => (
-            <View key={n} style={styles.noteRow}>
-              <View style={[styles.noteDot, { backgroundColor: tint }]} />
-              <Text style={styles.note}>{n}</Text>
-            </View>
-          ))}
+          <Notes items={notes} color={tint} />
         </View>
       ) : null}
     </View>
@@ -516,9 +543,11 @@ export default function WorkoutDetailScreen() {
     >
       <ScreenHeader
         title=""
-        onBack={() => (router.canGoBack() ? router.back() : router.replace('/library'))}
+        onBack={leave}
         right={
-          w.source === 'custom' ? (
+          fromCoach ? (
+            w.archived ? undefined : <Button title="Remove" icon="trash" variant="ghost" size="sm" onPress={() => void onRemove()} />
+          ) : w.source === 'custom' ? (
             <View style={styles.row}>
               <Button title="Edit" icon="edit" variant="ghost" size="sm" onPress={() => router.push({ pathname: '/builder', params: { id: w.id } })} />
               <Button title="Delete" icon="trash" variant="ghost" size="sm" onPress={onArchive} />
@@ -564,6 +593,16 @@ export default function WorkoutDetailScreen() {
   );
 }
 
+function Notes({ items, color }: { items: readonly string[]; color: string }) {
+  const styles = useStyles();
+  return items.map((n, i) => (
+    <View key={i} style={styles.noteRow}>
+      <View style={[styles.noteDot, { backgroundColor: color }]} />
+      <Text style={styles.note}>{n}</Text>
+    </View>
+  ));
+}
+
 const useStyles = makeStyles(() => ({
   flex: { flex: 1 },
   pressed: { opacity: 0.7 },
@@ -597,6 +636,8 @@ const useStyles = makeStyles(() => ({
   warmup: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 4 },
   warmupTitle: { ...typography.callout, fontFamily: fonts.semibold, color: colors.text },
   notes: { marginTop: spacing.md, gap: spacing.sm, maxWidth: 620 },
+  coach: { gap: spacing.sm, maxWidth: 620 },
+  coachDay: { ...typography.callout, color: colors.textSecondary, marginTop: -4 },
   noteRow: { flexDirection: 'row', gap: spacing.sm + 2 },
   noteDot: { width: 5, height: 5, borderRadius: 3, marginTop: 8 },
   note: { ...typography.callout, color: colors.textSecondary, flex: 1 },

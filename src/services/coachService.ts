@@ -108,6 +108,8 @@ const DEVICE_NAMES: Record<CoachPlatform, string> = { ios: 'iPhone', android: 'A
 
 const CONNECTION_KEY = 'coach.connection';
 const WORKOUTS_KEY = 'coach.workouts';
+/** The host that stopped accepting this phone, until the athlete connects again or lets go. */
+const LOST_KEY = 'coach.lost';
 
 interface StoredConnection {
   origin: string;
@@ -241,19 +243,23 @@ function acksOf(map: WorkoutMap): CoachWorkoutAck[] {
     });
 }
 
+/** A note for the screens. Failing to write it must not get in the way of connecting or forgetting. */
+const setLostHost = (host: string | null) => setMetaValue(LOST_KEY, host).catch(() => console.warn('[rematch] the lost coach could not be noted'));
+
 /** Forgets the connection and its token, each even if the other fails. Only inside `locked`. */
-async function clearConnection(): Promise<void> {
+async function clearConnection(lostHost: string | null = null): Promise<void> {
   try {
     await setMetaValue(CONNECTION_KEY, null);
   } finally {
     await deps.tokens.delete().catch(() => console.warn('[rematch] coach token could not be deleted'));
   }
+  await setLostHost(lostHost);
 }
 
-async function dropConnection(deviceId?: string): Promise<void> {
+async function dropConnection(deviceId?: string, lostHost: string | null = null): Promise<void> {
   await locked(async () => {
     if (deviceId !== undefined && (await readConnection())?.deviceId !== deviceId) return;
-    await clearConnection();
+    await clearConnection(lostHost);
   });
 }
 
@@ -622,7 +628,7 @@ async function settleFailure(connection: StoredConnection, error: unknown): Prom
   if (error instanceof Disconnected) return { ok: false, reason: 'not-connected' };
   if (!(error instanceof CoachError)) throw error;
   const { reason, detail, retryAfterMs } = error;
-  if (reason === 'unauthorized') await dropConnection(connection.deviceId);
+  if (reason === 'unauthorized') await dropConnection(connection.deviceId, hostOf(connection.origin));
   else await updateConnection(connection.deviceId, () => ({ lastError: reason, due: true, ...(retryAfterMs !== undefined ? { retryAt: deps.now() + retryAfterMs } : {}) }));
   return { ok: false, reason, ...(detail ? { message: detail } : {}) };
 }
@@ -735,11 +741,18 @@ async function quietly<T>(what: string, fallback: T, work: () => Promise<T>): Pr
   }
 }
 
+const hostOf = (origin: string) => origin.replace(/^https:\/\//, '');
+
+/** The host of a coach that no longer accepts this phone. Null while connected, and after disconnecting on purpose. */
+export function getLostCoach(): Promise<string | null> {
+  return quietly('reading the lost connection', null, () => getMetaValue(LOST_KEY));
+}
+
 export async function getCoachConnection(): Promise<CoachConnection | null> {
   const c = await quietly('reading the connection', null, readConnection);
   if (!c) return null;
   const { origin, deviceId, pairedAt, lastSyncAt, lastError, shareHealth } = c;
-  return { origin, host: origin.replace(/^https:\/\//, ''), deviceId, pairedAt, lastSyncAt, lastError, shareHealth };
+  return { origin, host: hostOf(origin), deviceId, pairedAt, lastSyncAt, lastError, shareHealth };
 }
 
 async function goodbye(origin: string, token: string): Promise<void> {
@@ -791,6 +804,7 @@ async function runPairing(link: { origin: string; code: string }, shareHealth: b
         await undo.catch(() => console.warn('[rematch] coach token could not be put back'));
         throw error;
       }
+      await setLostHost(null);
       return before && oldToken ? { origin: before.origin, token: oldToken } : null;
     });
   } catch (error) {

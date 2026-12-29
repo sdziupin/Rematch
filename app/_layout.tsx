@@ -151,6 +151,7 @@ export default function RootLayout() {
         <Stack.Screen name="exercise/[id]" />
         <Stack.Screen name="program/[id]" />
         <Stack.Screen name="builder" />
+        <Stack.Screen name="coach" />
       </Stack>
       <DialogHost />
       <Glances />
