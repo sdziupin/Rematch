@@ -12,7 +12,7 @@ import { LiveDot, PressableScale, Rise } from '../../src/components/motion';
 import { Card, ProgressBar, Screen, SectionTitle } from '../../src/components/ui';
 import { WeekStrip } from '../../src/components/WeekStrip';
 import { Wordmark } from '../../src/components/Wordmark';
-import { planDay, type DailyPlan, type StageKey } from '../../src/content/daily';
+import { localDateKey, planDay, type DailyPlan, type StageKey } from '../../src/content/daily';
 import { WORKOUT_SEEDS } from '../../src/content/seed';
 import { getMetaValue, listWorkouts, loadWorkoutPlan, setMetaValue } from '../../src/db/repository';
 import type { WorkoutRow } from '../../src/db/schema';
@@ -25,6 +25,7 @@ import { mustWarmUp } from '../../src/domain/athlete';
 import { Corner } from '../../src/components/Corner';
 import { swapsReason } from '../../src/domain/body';
 import { limitsFor } from '../../src/services/athleteService';
+import { listCoachWorkouts } from '../../src/services/coachService';
 import { addBand, getDaily, getNextUp, getWeek, isExtra, setDailySize, setExtra, swapDaily, type Daily, type NextUp, type WeekDay } from '../../src/services/dailyService';
 import { getActiveProgram, type ActiveProgram } from '../../src/services/programService';
 import { haptic, playSound } from '../../src/services/cues';
@@ -58,6 +59,8 @@ interface Loaded {
   training: TrainingStats;
   program: ActiveProgram | null;
   pbs: Awaited<ReturnType<typeof getRecentPbs>>;
+  /** What the coach wants done today and is not done yet. */
+  fromCoach: WorkoutRow | null;
   inProgress: string | null;
   bandPrompt: boolean;
   planPrompt: boolean;
@@ -79,7 +82,7 @@ export default function TodayScreen() {
 
   const load = useCallback(async (): Promise<Loaded> => {
     const now = new Date();
-    const [daily, rows, stats, beaten, activeProgram, pbs, training, active, prompt, planPrompt] = await Promise.all([
+    const [daily, rows, stats, beaten, activeProgram, pbs, training, active, prompt, planPrompt, coachWorkouts] = await Promise.all([
       getDaily(now),
       listWorkouts(),
       getWorkoutStatsMap(),
@@ -90,8 +93,15 @@ export default function TodayScreen() {
       getActiveSession(),
       getMetaValue(BAND_PROMPT),
       getMetaValue(PLAN_PROMPT),
+      listCoachWorkouts(),
     ]);
     const workouts = new Map(rows.map((w) => [w.id, w]));
+    const today = localDateKey(now);
+    const doneToday = (id: string) => {
+      const won = beaten.get(id);
+      return !!won && localDateKey(new Date(won.lastAt)) === today;
+    };
+    const wanted = coachWorkouts.find((c) => c.suggestedDay === today && workouts.has(c.workoutId) && !doneToday(c.workoutId));
     const { workoutId, partialKey } = daily.plan;
     const [plan, medals] = await Promise.all([loadWorkoutPlan(workoutId), getMedalCase(workoutId).catch(() => null)]);
     return {
@@ -108,6 +118,7 @@ export default function TodayScreen() {
       training,
       program: activeProgram && !activeProgram.progress.complete ? activeProgram : null,
       pbs,
+      fromCoach: wanted ? workouts.get(wanted.workoutId)! : null,
       inProgress: active ? workouts.get(active.workoutId)?.name ?? 'Workout' : null,
       bandPrompt: prompt === null && !daily.prefs.equipment.includes('band') && BAND_DAYS.has(daily.plan.theme.key),
       planPrompt: planPrompt === null && !daily.prefs.week,
@@ -227,6 +238,20 @@ export default function TodayScreen() {
         <Text style={styles.resumeText}>Resume</Text>
       </View>
     </Card>
+  );
+
+  const { fromCoach } = data;
+  // One low row: the day's start button stays in view under it.
+  const coachRow = fromCoach && (
+    <PressableScale onPress={() => open(fromCoach.id)} hitSlop={6} scaleTo={0.985} accessibilityRole="button" accessibilityLabel={`From your coach: ${fromCoach.name}. Open.`} style={styles.coach}>
+      <Text style={styles.coachLabel}>From your coach</Text>
+      <Text style={styles.coachName} numberOfLines={1}>
+        {fromCoach.name}
+      </Text>
+      <View style={styles.coachOpen}>
+        <Text style={styles.coachOpenText}>Open</Text>
+      </View>
+    </PressableScale>
   );
 
   const dayCard = workout && (
@@ -392,16 +417,25 @@ export default function TodayScreen() {
 
   const strip = <WeekStrip days={week} workouts={workouts} dared={data.dared} onOpen={(id) => open(id)} />;
 
+  const top = coachRow ? (
+    <View style={styles.top}>
+      {coachRow}
+      {strip}
+    </View>
+  ) : (
+    strip
+  );
+
   return (
     <Screen>
       {header}
       {isWide ? (
         <View style={styles.columns}>
-          <View style={styles.main}>{stagger([resumeCard, dayCard], 1)}</View>
+          <View style={styles.main}>{stagger([resumeCard, coachRow, dayCard], 1)}</View>
           <View style={styles.side}>{stagger([strip, advice, tomorrowCard, planCard, weekCard, programCard, bandCard, extras, pbStrip], 2)}</View>
         </View>
       ) : (
-        <View style={styles.stack}>{stagger([resumeCard, strip, dayCard, advice, tomorrowCard, planCard, weekCard, programCard, bandCard, extras, pbStrip], 1)}</View>
+        <View style={styles.stack}>{stagger([resumeCard, top, dayCard, advice, tomorrowCard, planCard, weekCard, programCard, bandCard, extras, pbStrip], 1)}</View>
       )}
     </Screen>
   );
@@ -461,6 +495,13 @@ const useStyles = makeStyles(() => ({
   main: { flex: 1, gap: spacing.md },
   side: { width: 360, gap: spacing.md },
   bar: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  /** The row takes part of its room from the gaps around the week. */
+  top: { gap: 6, marginVertical: -spacing.sm },
+  coach: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, height: 32, paddingLeft: 12, paddingRight: 3, backgroundColor: colors.surface, borderRadius: radius.full, borderWidth: 1, borderColor: colors.border },
+  coachLabel: { ...typography.caption, color: colors.textSecondary },
+  coachName: { ...typography.callout, fontFamily: fonts.semibold, color: colors.text, flex: 1 },
+  coachOpen: { height: 24, justifyContent: 'center', paddingHorizontal: 12, backgroundColor: colors.surfaceRaised, borderRadius: radius.full },
+  coachOpenText: { ...typography.caption, fontFamily: fonts.semibold, color: colors.text },
   ringText: { fontFamily: fonts.display, fontSize: 18, lineHeight: 22, letterSpacing: -0.5, color: colors.text, fontVariant: ['tabular-nums'] },
   ringOf: { color: colors.textMuted, fontSize: 13 },
   label: { ...typography.overline, color: colors.textMuted, marginBottom: 3 },

@@ -7,7 +7,7 @@
 <p align="center">
   Every workout is a monster, and a new one waits every day.<br/>
   Knock it out, then come back and race your own recorded splits.<br/>
-  iOS, Android and the web. Offline, no account.
+  iOS, Android and the web. Works offline, no account.
 </p>
 
 <p align="center">
@@ -102,7 +102,7 @@ On wide screens the tab bar becomes a sidebar and every screen gets a two-column
 |---|---|
 | **Monsters** | 157 original creatures, one for every workout, and a new face for each one you build. They breathe, blink, flinch when you finish a movement, talk back while you rest (poke one, it has opinions) and end up flat on the floor. A tip on every page says how to beat it. Each knockout fills the collection and moves you up eight ranks, from Civilian to Slightly Bored. |
 | **Monster of the day** | A workout for every day, forever. Each weekday has a theme (Strong Monday, Turbo Tuesday, Tall Wednesday, Fight Thursday, Flex Friday, Boss Saturday, Slow Sunday), holidays bring their own monster, and everyone comes back for a rematch a few weeks later. Some days it is a mission, with a scene for every movement: steal the cheese, catch the delivery van, reach inbox zero. Some Saturdays it is a boss that changes its mind in phases. It fits your level, equipment and usual session length, gets harder or easier with how the last sessions felt, and turns gentle after something hurt. Do it full, ¾ or ½, or swap it for another monster. Warm-up and cool-down included. |
-| **A plan of your own** | Six short questions instead of a form: what you are after, how much you moved lately, which days and how many minutes, what is lying around, what to go easy on, and whatever else matters (no jumping, no floor, a baby on the way, a long break). They give you your own week with real days off, fights in a size to match, and a coach that remembers why you started. Skip any of it, change any answer later in Profile. It stays on the device. |
+| **A plan of your own** | Six short questions instead of a form: what you are after, how much you moved lately, which days and how many minutes, what is lying around, what to go easy on, and whatever else matters (no jumping, no floor, a baby on the way, a long break). They give you your own week with real days off, fights in a size to match, and a coach that remembers why you started. Skip any of it, change any answer later in Profile. It stays on the device unless you connect a coach of your own. |
 | **Kind to what hurts** | Tap a joint and the hero gets a bandage there. Every movement knows what it loads, so a fight trades the ones you want to spare for ones that leave it alone, says which and why, and files the result fairly. One tap brings back the original. |
 | **Both sides** | One-sided movements stop in the middle. In a hold the clock waits while you change over; in a set of reps the count stops at half. The hero turns around, the voice says which leg is next, and ten more seconds are one tap away. How long the pause is, is up to you. |
 | **Daily dare** | One small extra with every monster of the day. The app judges the honest ones (last round the fastest, no pause, a medal of any colour) and takes your word for the silly ones (narrate a set like a wildlife documentary). Kept dares unlock 12 hats, from a headband all the way to hair, and your hero wears the one you pick everywhere, exercise demos included. |
@@ -118,16 +118,17 @@ On wide screens the tab bar becomes a sidebar and every screen gets a two-column
 | **Exercise library** | 146 movements, each demonstrated by an original anime-style hero in your accent colour, on the left and on the right where it matters, with coaching cues, common mistakes, a muscle map and easier or harder progressions. |
 | **Programs** | Eight multi-week plans. The monster at the very end is one you met in the first week, so the last session is a rematch against the person who started. |
 | **On your feet** | A collection for a chair, a wall and grumpy knees: one monster for every kind of day, from FRIDGE to CUCKOO, with a warm-up and a cool-down. Nobody lies down and nobody jumps. The daily plan sends them to beginners and to anybody with something to go easy on. |
-| **Easy on the neck** | On until you say your neck is fine: the daily plan leaves out overhead work, sit-ups, punches and hard jumps, lists mark the neck-friendly workouts, and a workout that does load the neck says so. KEEL, MAST and BEACON, with easier versions, warm-up and cool-down, have their own tab. |
+| **Easy on the neck** | On until you say your neck is fine: the daily plan leaves out overhead work, sit-ups, punches and hard jumps, lists mark the neck-friendly workouts, and a workout that does load the neck says so. Turning it off keeps the monster already picked for today; the wider choice starts tomorrow. KEEL, MAST and BEACON, with easier versions, warm-up and cool-down, have their own tab. |
 | **Combat collection** | Strength built from fight moves, in its own tab: nine sessions from DOJO to KAIJU (horse stances, knuckle and explosive push-ups, uppercut squats, kicks, dumbbells and pull-ups), with a warm-up, a cool-down and the four-week FIGHT CAMP. |
 | **Builder** | Make your own benchmarks in any format, ladders and pyramids included. They race, version and track bests like the built-in ones. |
 | **Make it yours** | Four themes (Automatic, Graphite, Midnight for OLED, Daylight) and six accents, applied instantly. Choose who the Rematch button races, turn the live movement demos off, set the extra-rest step. |
 | **Progress** | Weekly goal and streaks, an 18-week calendar, a 30-day muscle map, first, latest and best for every benchmark, and full history. |
 | **Built for training** | Countdown beeps, punches, critical hits and a knockout that mix with your music, an optional voice coach, haptics, keep-awake, big touch targets, pause and resume. Motion is short and purposeful (springs under your finger, rings that glide, a burst for a new best) and steps aside when the phone asks for reduced motion. |
-| **Health sync** | Apple Health on iPhone, Health Connect on Android (so Google Fit, Fitbit and others see it too). Each finished workout is saved once with the right workout type, its pauses and an energy estimate from your weight; deleting a result removes it again. Recent sessions catch up on their own, and heart rate from your watch shows on every result. Opt-in from Profile. |
+| **Health sync** | Apple Health on iPhone, Health Connect on Android (so Google Fit, Fitbit and others see it too). Each finished workout is saved once with the right workout type, its pauses and an energy estimate from your weight, shown on the result; deleting a result removes it again. Recent sessions catch up on their own, and heart rate from your watch shows on every result. It reads too: a Health card on Progress shows today's steps, active energy and exercise minutes, seven days of active energy, your latest weight, resting heart rate and last night's sleep, and this week's training from every app and device, where a workout recorded twice, by REMATCH and a watch, counts once. Opt-in from Profile; if you connected before 1.7.0, the card asks once before it reads anything. |
+| **Coach sync** | Pair with your own coach, a server that speaks [REMATCH's small protocol](./src/domain/coachWire.ts) (written for Polyth's personal-coach package): point the phone's camera at its QR code, open its `rematch://coach` link or paste the link in Profile. The app shows the host and asks before anything is sent, and accepts only https. The coach gets finished workouts with scores and how they felt, personal bests, your plan answers and limits, a training summary and the exercises it may build with, never your display name. Health data (daily totals, latest readings and other apps' workouts without their source names) goes only after a separate switch, off by default. Workouts the coach makes are checked before they are saved, sit under Coach in the Workouts tab with its notes and the day they are meant for, and show on Today that day; the coach can update or withdraw them, while your history and bests stay. Syncs when you open or return to the app (at most every 15 minutes), a few seconds after a finished workout or its feedback, and on Sync now. The access token lives in the Keychain or Keystore (the browser's storage on the web), never in the database or a backup; Disconnect and Erase everything forget the coach. |
 | **On iPhone** | Home and Lock Screen widgets for this week's goal and your last race. A Live Activity with the clock and the delta on the Lock Screen and in the Dynamic Island. Rest alerts when the phone is in your pocket, and training reminders on days the week still needs you. All opt-in from Profile. |
 | **Web app** | Responsive layout, keyboard shortcuts, installable as a PWA, works offline after the first visit. |
-| **Your data** | Sessions survive app kills and reloads. Export everything as one JSON file and restore it anywhere. |
+| **Your data** | Sessions survive app kills and reloads. Export everything as one JSON file and restore it anywhere. There is no account and no server of the app's own: data leaves the phone only for a coach you connect, and for the health store when Health sync is on. |
 
 ## Content
 
@@ -214,7 +215,7 @@ The opponent never moves at a smooth, invented pace. The race UI only moves on r
 ```mermaid
 flowchart TB
     UI["Expo Router screens (iOS · Android · web)"] --> STORE["Zustand: active workout + settings"]
-    UI --> SVC["Services: sessions, stats, programs, backup, recommendations"]
+    UI --> SVC["Services: sessions, stats, programs, backup, recommendations, coach"]
     STORE --> ENGINE["Workout engine (pure)"]
     ENGINE --> EVENTS["Checkpoints + events"]
     EVENTS --> RACE["Rematch comparator"]
@@ -225,6 +226,7 @@ flowchart TB
     CONTENT["Bundled content"] --> SYNC["Versioned content sync"]
     SYNC --> ORM
     ANIM["Pose engine + motions"] --> UI
+    SVC -. "opt-in, HTTPS" .-> COACH["Your coach server"]
 ```
 
 - **Local first.** Nothing between Start and Finish depends on a network.
@@ -237,7 +239,7 @@ flowchart TB
 
 ### Stack
 
-React Native 0.86 and React 19 on Expo SDK 57, Expo Router, TypeScript 6, Zustand, expo-sqlite with Drizzle ORM, react-native-svg for animations and charts, expo-audio, expo-speech, expo-haptics and expo-keep-awake for cues, expo-notifications, expo-widgets with @expo/ui for widgets and the Live Activity, and a small local Expo module for health data: Swift for HealthKit, Kotlin for Health Connect (`androidx.health.connect:connect-client`, which needs Android 8.0+; `plugins/withHealthConnect.js` sets minSdk 26). Tests run on Node's test runner via `tsx` against real SQLite (`node:sqlite`).
+React Native 0.86 and React 19 on Expo SDK 57, Expo Router, TypeScript 6, Zustand, expo-sqlite with Drizzle ORM, react-native-svg for animations and charts, expo-audio, expo-speech, expo-haptics and expo-keep-awake for cues, expo-secure-store for the coach token, expo-notifications, expo-widgets with @expo/ui for widgets and the Live Activity, and a small local Expo module for health data: Swift for HealthKit, Kotlin for Health Connect (`androidx.health.connect:connect-client`, which needs Android 8.0+; `plugins/withHealthConnect.js` sets minSdk 26). Tests run on Node's test runner via `tsx` against real SQLite (`node:sqlite`).
 
 ## Getting started
 
@@ -275,7 +277,7 @@ Secrets: `IOS_DIST_P12_BASE64`, `IOS_DIST_P12_PASSWORD` (Apple Distribution cert
 ### Checks
 
 ```bash
-npm test           # 848 tests: engine, race, scoring, medals, dares, stats, daily plan, DB lifecycle, migrations, backup, content, animations, monsters, Health, widgets, reminders
+npm test           # 903 tests: engine, race, scoring, medals, dares, stats, daily plan, DB lifecycle, migrations, backup, content, animations, monsters, Health, coach sync, widgets, reminders
 npm run typecheck
 ```
 
@@ -306,21 +308,21 @@ Both Playwright scripts accept `CHROMIUM_PATH` to use an existing Chromium.
 app/                 Expo Router screens
   (tabs)/            Today, Workouts, Exercises, Progress, Profile
   workout/           Detail, live workout, recovery, result
-  exercise/ program/ opponent/  builder.tsx  challenge.tsx  onboarding.tsx
+  exercise/ program/ opponent/  builder.tsx  challenge.tsx  onboarding.tsx  coach.tsx
 src/
   animation/         Skeleton and pose solver, the drawn hero (figure, cape, hats, gear, effects), motions for every exercise
-  components/        UI kit, charts, race UI, dialogs, wordmark
+  components/        UI kit, charts, race UI, dialogs, wordmark, HealthCard.tsx
   content/           Exercises, workouts, programs, the daily plan, missions, dares, hats, stickers, what the monsters say (+ validation tests)
   db/                Schema, migrations, async driver, content sync
-  domain/            Athlete profile and limits, sides, timer, rematch comparator, scoring, medals, critical hits, battle health, ranks, stats, scaling, Health and widget data
+  domain/            Athlete profile and limits, sides, timer, rematch comparator, scoring, medals, critical hits, battle health, ranks, stats, scaling, Health and widget data (healthView.ts), coach (coach.ts, coachWire.ts)
   engine/            Deterministic workout state machine
   monsters/          Drawing kit, faces and the cast
-  services/          Sessions, rewards, stats, programs, backup, cues, recommendations, Health, notifications, theme
+  services/          Sessions, rewards, stats, programs, backup, cues, recommendations, Health, notifications, theme, coach (coachService.ts)
   store/             Zustand stores
   theme/             Themes, accents, type and spacing tokens, theme store
   widgets/           iOS widget and Live Activity layouts (expo-widgets)
 modules/
-  rematch-health/    Local Expo module: HealthKit (Swift) and Health Connect (Kotlin): access, saving, deleting, weight, heart rate
+  rematch-health/    Local Expo module: HealthKit (Swift) and Health Connect (Kotlin): access, saving, deleting, weight, heart rate, daily activity, vitals, workouts from all sources
 plugins/             Expo config plugin for Health Connect (minSdk)
 public/              Web shell: manifest, icons, service worker
 assets/              App icons and cue sounds

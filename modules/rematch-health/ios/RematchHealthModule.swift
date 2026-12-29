@@ -41,12 +41,19 @@ public class RematchHealthModule: Module {
       if let energy = HKQuantityType.quantityType(forIdentifier: .activeEnergyBurned) {
         share.insert(energy)
       }
-      var read: Set<HKObjectType> = []
-      if let mass = HKQuantityType.quantityType(forIdentifier: .bodyMass) {
-        read.insert(mass)
+      var read: Set<HKObjectType> = [HKObjectType.workoutType()]
+      let quantities: [HKQuantityTypeIdentifier] = [
+        .bodyMass, .heartRate, .restingHeartRate,
+        .stepCount, .activeEnergyBurned, .appleExerciseTime,
+        .distanceWalkingRunning, .distanceCycling, .distanceSwimming,
+      ]
+      for identifier in quantities {
+        if let type = HKQuantityType.quantityType(forIdentifier: identifier) {
+          read.insert(type)
+        }
       }
-      if let heartRate = HKQuantityType.quantityType(forIdentifier: .heartRate) {
-        read.insert(heartRate)
+      if let sleep = HKObjectType.categoryType(forIdentifier: .sleepAnalysis) {
+        read.insert(sleep)
       }
       self.store.requestAuthorization(toShare: share, read: read) { _, error in
         if let error = error {
@@ -76,6 +83,21 @@ public class RematchHealthModule: Module {
     /// data (HealthKit also reports "no data" when reading isn't allowed).
     AsyncFunction("getHeartRate") { (start: Double, end: Double, promise: Promise) in
       self.heartRate(from: start, to: end, promise: promise)
+    }
+
+    /// Steps, active energy and exercise minutes of the last `days` calendar days, oldest first, today last.
+    AsyncFunction("getDailyActivity") { (days: Int, promise: Promise) in
+      self.dailyActivity(days: days, promise: promise)
+    }
+
+    /// Latest weight, resting heart rate and night of sleep; each is null when there is nothing to read.
+    AsyncFunction("getVitals") { (promise: Promise) in
+      self.vitals(promise: promise)
+    }
+
+    /// Workouts of every app that started in [start, end) (epoch ms), newest first.
+    AsyncFunction("getWorkouts") { (start: Double, end: Double, promise: Promise) in
+      self.workouts(from: start, to: end, promise: promise)
     }
 
     AsyncFunction("saveWorkout") { (workout: WorkoutRecord, promise: Promise) in
@@ -149,6 +171,270 @@ public class RematchHealthModule: Module {
       ])
     }
     store.execute(query)
+  }
+
+  // MARK: - Daily activity
+
+  private func dailyActivity(days: Int, promise: Promise) {
+    let calendar = Calendar.current
+    let now = Date()
+    let today = calendar.startOfDay(for: now)
+    let count = min(max(days, 1), 90)
+    let starts: [Date] = (0..<count).reversed().map { offset in
+      let day = calendar.date(byAdding: .day, value: -offset, to: today) ?? today
+      return calendar.startOfDay(for: day)
+    }
+    let from = starts.first ?? today
+
+    dailyTotals(.stepCount, unit: .count(), from: from, to: now, calendar: calendar) { steps in
+      self.dailyTotals(.activeEnergyBurned, unit: .kilocalorie(), from: from, to: now, calendar: calendar) { energy in
+        self.dailyTotals(.appleExerciseTime, unit: .minute(), from: from, to: now, calendar: calendar) { exercise in
+          var result: [[String: Any]] = []
+          for start in starts {
+            result.append([
+              "start": Self.epochMs(start),
+              "steps": Self.orNull(steps[start]),
+              "activeKcal": Self.orNull(energy[start]),
+              "exerciseMin": Self.orNull(exercise[start]),
+            ])
+          }
+          promise.resolve(result)
+        }
+      }
+    }
+  }
+
+  /// Rounded sums per calendar day, keyed by the day's local midnight. HealthKit counts overlapping sources once.
+  /// Days without data are missing; an error (which includes "not allowed") gives no days at all.
+  private func dailyTotals(
+    _ identifier: HKQuantityTypeIdentifier,
+    unit: HKUnit,
+    from start: Date,
+    to end: Date,
+    calendar: Calendar,
+    completion: @escaping ([Date: Int]) -> Void
+  ) {
+    guard HKHealthStore.isHealthDataAvailable(),
+          let type = HKQuantityType.quantityType(forIdentifier: identifier) else {
+      completion([:])
+      return
+    }
+    let query = HKStatisticsCollectionQuery(
+      quantityType: type,
+      quantitySamplePredicate: HKQuery.predicateForSamples(withStart: start, end: end, options: []),
+      options: .cumulativeSum,
+      anchorDate: start,
+      intervalComponents: DateComponents(day: 1)
+    )
+    query.initialResultsHandler = { _, collection, _ in
+      var totals: [Date: Int] = [:]
+      for statistics in collection?.statistics() ?? [] {
+        if let sum = statistics.sumQuantity() {
+          totals[calendar.startOfDay(for: statistics.startDate)] = Int(sum.doubleValue(for: unit).rounded())
+        }
+      }
+      completion(totals)
+    }
+    store.execute(query)
+  }
+
+  // MARK: - Vitals
+
+  private func vitals(promise: Promise) {
+    let bpm = HKUnit.count().unitDivided(by: .minute())
+    latestSample(of: .bodyMass) { mass in
+      self.latestSample(of: .restingHeartRate) { resting in
+        self.lastNight { sleepMinutes, sleepEnd in
+          let kg = mass.map { ($0.quantity.doubleValue(for: .gramUnit(with: .kilo)) * 10).rounded() / 10 }
+          let restingBpm = resting.map { Int($0.quantity.doubleValue(for: bpm).rounded()) }
+          let result: [String: Any] = [
+            "bodyMassKg": Self.orNull(kg),
+            "bodyMassAt": Self.orNull(mass.map { Self.epochMs($0.endDate) }),
+            "restingBpm": Self.orNull(restingBpm),
+            "restingBpmAt": Self.orNull(resting.map { Self.epochMs($0.endDate) }),
+            "sleepMin": Self.orNull(sleepMinutes),
+            "sleepEndedAt": Self.orNull(sleepEnd.map { Self.epochMs($0) }),
+          ]
+          promise.resolve(result)
+        }
+      }
+    }
+  }
+
+  private func latestSample(of identifier: HKQuantityTypeIdentifier, completion: @escaping (HKQuantitySample?) -> Void) {
+    guard HKHealthStore.isHealthDataAvailable(),
+          let type = HKQuantityType.quantityType(forIdentifier: identifier) else {
+      completion(nil)
+      return
+    }
+    let newest = NSSortDescriptor(key: HKSampleSortIdentifierEndDate, ascending: false)
+    let query = HKSampleQuery(sampleType: type, predicate: nil, limit: 1, sortDescriptors: [newest]) { _, samples, _ in
+      completion(samples?.first as? HKQuantitySample)
+    }
+    store.execute(query)
+  }
+
+  /// Whole minutes asleep between 18:00 yesterday and now, and when that sleep ended. A watch and an app may both
+  /// record the same night, so overlapping intervals count once.
+  private func lastNight(completion: @escaping (Int?, Date?) -> Void) {
+    let calendar = Calendar.current
+    let now = Date()
+    guard HKHealthStore.isHealthDataAvailable(),
+          let type = HKObjectType.categoryType(forIdentifier: .sleepAnalysis),
+          let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
+          let from = calendar.date(bySettingHour: 18, minute: 0, second: 0, of: yesterday) else {
+      completion(nil, nil)
+      return
+    }
+    let asleep: Set<Int> = [
+      HKCategoryValueSleepAnalysis.asleepUnspecified.rawValue,
+      HKCategoryValueSleepAnalysis.asleepCore.rawValue,
+      HKCategoryValueSleepAnalysis.asleepDeep.rawValue,
+      HKCategoryValueSleepAnalysis.asleepREM.rawValue,
+    ]
+    let oldest = NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)
+    let query = HKSampleQuery(
+      sampleType: type,
+      predicate: HKQuery.predicateForSamples(withStart: from, end: now, options: []),
+      limit: HKObjectQueryNoLimit,
+      sortDescriptors: [oldest]
+    ) { _, samples, _ in
+      var seconds: TimeInterval = 0
+      // Everything up to here is counted; samples come sorted by start, so only the part after it is new.
+      var countedTo: Date?
+      for sample in samples ?? [] {
+        guard let category = sample as? HKCategorySample, asleep.contains(category.value) else { continue }
+        let start = max(category.startDate, countedTo ?? from)
+        let end = min(category.endDate, now)
+        guard end > start else { continue }
+        seconds += end.timeIntervalSince(start)
+        countedTo = end
+      }
+      guard let sleepEnd = countedTo else {
+        completion(nil, nil)
+        return
+      }
+      completion(Int((seconds / 60).rounded()), sleepEnd)
+    }
+    store.execute(query)
+  }
+
+  // MARK: - Workouts
+
+  private func workouts(from startMs: Double, to endMs: Double, promise: Promise) {
+    let start = Date(timeIntervalSince1970: startMs / 1000)
+    let end = Date(timeIntervalSince1970: endMs / 1000)
+    guard HKHealthStore.isHealthDataAvailable(), end > start else {
+      let none: [[String: Any]] = []
+      promise.resolve(none)
+      return
+    }
+    let newest = NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: false)
+    let query = HKSampleQuery(
+      sampleType: HKObjectType.workoutType(),
+      predicate: HKQuery.predicateForSamples(withStart: start, end: end, options: .strictStartDate),
+      limit: 200,
+      sortDescriptors: [newest]
+    ) { _, samples, _ in
+      var result: [[String: Any]] = []
+      for sample in samples ?? [] {
+        guard let workout = sample as? HKWorkout, workout.startDate >= start, workout.startDate < end else { continue }
+        result.append(Self.describe(workout))
+      }
+      promise.resolve(result)
+    }
+    store.execute(query)
+  }
+
+  private static func describe(_ workout: HKWorkout) -> [String: Any] {
+    let source = workout.sourceRevision.source
+    let distance = total(of: .distanceWalkingRunning, in: workout, unit: .meter())
+      ?? total(of: .distanceCycling, in: workout, unit: .meter())
+      ?? total(of: .distanceSwimming, in: workout, unit: .meter())
+    return [
+      "id": workout.uuid.uuidString,
+      "start": epochMs(workout.startDate),
+      "end": epochMs(workout.endDate),
+      "activeMs": (workout.duration * 1000).rounded(),
+      "kind": kind(of: workout.workoutActivityType),
+      "energyKcal": orNull(total(of: .activeEnergyBurned, in: workout, unit: .kilocalorie())),
+      "distanceM": orNull(distance),
+      "source": source.name,
+      "own": source.bundleIdentifier == Bundle.main.bundleIdentifier,
+    ]
+  }
+
+  private static func total(of identifier: HKQuantityTypeIdentifier, in workout: HKWorkout, unit: HKUnit) -> Double? {
+    guard let type = HKQuantityType.quantityType(forIdentifier: identifier) else { return nil }
+    return workout.statistics(for: type)?.sumQuantity()?.doubleValue(for: unit)
+  }
+
+  /// HealthKit activity type → HealthWorkoutKind. Keep in step with workoutKind() in RematchHealthModule.kt.
+  ///
+  /// | kind     | HealthKit types                                                                              |
+  /// |----------|----------------------------------------------------------------------------------------------|
+  /// | strength | traditional and functional strength training, core training                                   |
+  /// | hiit     | high intensity interval training, cross training                                             |
+  /// | run      | running, wheelchair run pace                                                                 |
+  /// | walk     | walking, hiking, wheelchair walk pace                                                        |
+  /// | ride     | cycling, hand cycling                                                                        |
+  /// | swim     | swimming                                                                                     |
+  /// | combat   | boxing, kickboxing, martial arts, wrestling, fencing                                         |
+  /// | mobility | yoga, pilates, flexibility, mind and body, tai chi, cooldown, preparation and recovery       |
+  /// | cardio   | mixed cardio, elliptical, rowing, stairs, step training, jump rope, dance, fitness gaming    |
+  /// | sport    | team, racket, ball, winter, water and outdoor sports, gymnastics, track and field            |
+  /// | other    | barre, play, multisport and its transitions, other, anything newer                           |
+  private static func kind(of type: HKWorkoutActivityType) -> String {
+    if #available(iOS 17.0, *), type == .underwaterDiving {
+      return "sport"
+    }
+    switch type {
+    case .traditionalStrengthTraining, .functionalStrengthTraining, .coreTraining:
+      return "strength"
+    case .highIntensityIntervalTraining, .crossTraining:
+      return "hiit"
+    case .running, .wheelchairRunPace:
+      return "run"
+    case .walking, .hiking, .wheelchairWalkPace:
+      return "walk"
+    case .cycling, .handCycling:
+      return "ride"
+    case .swimming:
+      return "swim"
+    case .boxing, .kickboxing, .martialArts, .wrestling, .fencing:
+      return "combat"
+    case .yoga, .pilates, .flexibility, .mindAndBody, .taiChi, .cooldown, .preparationAndRecovery:
+      return "mobility"
+    // `dance`, `danceInspiredTraining` and `mixedMetabolicCardioTraining` are deprecated, but old workouts have them.
+    case .mixedCardio, .mixedMetabolicCardioTraining, .elliptical, .rowing, .stairClimbing, .stairs, .stepTraining,
+         .jumpRope, .dance, .danceInspiredTraining, .cardioDance, .socialDance, .fitnessGaming:
+      return "cardio"
+    case .americanFootball, .australianFootball, .baseball, .basketball, .cricket, .discSports, .handball, .hockey,
+         .lacrosse, .rugby, .soccer, .softball, .volleyball:
+      return "sport"
+    case .badminton, .pickleball, .racquetball, .squash, .tableTennis, .tennis, .bowling, .golf:
+      return "sport"
+    case .crossCountrySkiing, .curling, .downhillSkiing, .skatingSports, .snowboarding, .snowSports:
+      return "sport"
+    case .paddleSports, .sailing, .surfingSports, .waterFitness, .waterPolo, .waterSports:
+      return "sport"
+    case .archery, .climbing, .equestrianSports, .fishing, .hunting, .gymnastics, .trackAndField:
+      return "sport"
+    default:
+      return "other"
+    }
+  }
+
+  // MARK: - Values for JavaScript
+
+  private static func epochMs(_ date: Date) -> Double {
+    (date.timeIntervalSince1970 * 1000).rounded()
+  }
+
+  /// Inside a dictionary a missing value has to be NSNull to reach JavaScript as null.
+  private static func orNull<T>(_ value: T?) -> Any {
+    guard let value = value else { return NSNull() }
+    return value
   }
 
   // MARK: - Saving

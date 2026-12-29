@@ -73,8 +73,10 @@ class HealthPermissionsRationaleActivity : Activity() {
     const val BODY =
       "REMATCH writes each workout you finish to Health Connect: when it started and ended, the kind of " +
         "workout, its pauses, its name and your notes, together with an estimate of the active energy you burned.\n\n" +
-        "It reads your weight only to estimate those calories, and your heart rate only to show it on the " +
-        "result screen of a workout.\n\n" +
+        "It reads your weight to estimate those calories and to show it in the app, and your heart rate only to " +
+        "show it on the result screen of a workout.\n\n" +
+        "It reads your steps, active and total calories, exercise sessions, distance, resting heart rate and sleep " +
+        "only to show your activity and recovery in the app.\n\n" +
         "Nothing REMATCH reads from or writes to Health Connect leaves your device. You can change or withdraw " +
         "these permissions at any time in Health Connect."
     const val CLOSE = "Close"

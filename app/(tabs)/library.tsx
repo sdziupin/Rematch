@@ -11,6 +11,7 @@ import { monsterCard } from '../../src/content/monsters';
 import { insideOf } from '../../src/content/moves';
 import { WORKOUT_SEEDS } from '../../src/content/seed';
 import { limitedShare } from '../../src/domain/body';
+import { isCoachWorkoutId } from '../../src/domain/coach';
 import { STORIES } from '../../src/content/stories';
 import type { ProgramSeed, WorkoutCollection } from '../../src/content/types';
 import { getProfile, listWorkouts, parseJsonArray, profileEquipment } from '../../src/db/repository';
@@ -18,6 +19,7 @@ import type { WorkoutRow } from '../../src/db/schema';
 import type { WorkoutStructure } from '../../src/domain/types';
 import { formatLabel } from '../../src/engine/workoutEngine';
 import { useLayout } from '../../src/hooks/useLayout';
+import { listCoachWorkouts } from '../../src/services/coachService';
 import { getActiveEnrollment, listPrograms } from '../../src/services/programService';
 import { difficultyLabel } from '../../src/services/recommendationService';
 import { getGrudges, getMedals, type Grudge, type MedalCase } from '../../src/services/rewardService';
@@ -25,9 +27,9 @@ import { getBeaten, getWorkoutStatsMap, type Beaten } from '../../src/services/s
 import { useSettings } from '../../src/store/settingsStore';
 import { colors, makeStyles, radius, spacing, typography } from '../../src/theme';
 
-const TABS = ['benchmarks', 'standing', 'neck', 'combat', 'prep', 'programs', 'mine'] as const;
+const TABS = ['benchmarks', 'standing', 'neck', 'combat', 'prep', 'programs', 'coach', 'mine'] as const;
 type Tab = (typeof TABS)[number];
-const TAB_LABEL: Record<Tab, string> = { benchmarks: 'All', standing: 'On your feet', neck: 'Neck', combat: 'Combat', prep: 'Mobility', programs: 'Programs', mine: 'Mine' };
+const TAB_LABEL: Record<Tab, string> = { benchmarks: 'All', standing: 'On your feet', neck: 'Neck', combat: 'Combat', prep: 'Mobility', programs: 'Programs', coach: 'Coach', mine: 'Mine' };
 
 const collectionIds = (collection: WorkoutCollection) => WORKOUT_SEEDS.filter((w) => w.collection === collection).map((w) => w.id);
 /** Tabs that show one themed collection with its own warm-ups and cool-downs. */
@@ -66,6 +68,9 @@ const DIFFICULTIES = ['all', 'beginner', 'intermediate', 'advanced', 'elite'] as
 const DURATIONS = ['any', '≤10', '10–20', '20+'] as const;
 
 const needsNothing = (w: WorkoutRow) => parseJsonArray(w.equipmentJson).every((e) => e === 'bodyweight' || e === 'mat');
+const isCoach = (w: WorkoutRow) => isCoachWorkoutId(w.id);
+/** Built here, by the athlete. */
+const isMine = (w: WorkoutRow) => w.source === 'custom' && !isCoach(w);
 const middle = (w: WorkoutRow) => (w.estimatedMinutesMin + w.estimatedMinutesMax) / 2;
 
 /** One tap for the questions people actually ask. */
@@ -85,8 +90,13 @@ export default function LibraryScreen() {
   const neckFriendly = useSettings((s) => s.neckFriendly);
   const athlete = useSettings((s) => s.athlete);
   const limited = !!athlete && athlete.areas.length + athlete.needs.length > 0;
-  const [tab, setTab] = useState<Tab>((TABS as readonly string[]).includes(params.tab ?? '') ? (params.tab as Tab) : 'benchmarks');
+  const [chosenTab, setTab] = useState<Tab>((TABS as readonly string[]).includes(params.tab ?? '') ? (params.tab as Tab) : 'benchmarks');
   const [workouts, setWorkouts] = useState<WorkoutRow[]>([]);
+  /** What the coach sent and nobody has opened yet. */
+  const [unseen, setUnseen] = useState<Set<string>>(new Set());
+  // The coach's tab exists only while there is something in it.
+  const hasCoach = workouts.some(isCoach);
+  const tab: Tab = chosenTab === 'coach' && !hasCoach && workouts.length > 0 ? 'benchmarks' : chosenTab;
   const [stats, setStats] = useState<Awaited<ReturnType<typeof getWorkoutStatsMap>>>({});
   const [beaten, setBeaten] = useState<Map<string, Beaten>>(new Map());
   const [medals, setMedals] = useState<Map<string, MedalCase>>(new Map());
@@ -104,8 +114,9 @@ export default function LibraryScreen() {
   useFocusEffect(
     useCallback(() => {
       (async () => {
-        const [rows, s, b, profile, enrollment] = await Promise.all([listWorkouts(), getWorkoutStatsMap(), getBeaten(), getProfile(), getActiveEnrollment()]);
+        const [rows, s, b, profile, enrollment, fromCoach] = await Promise.all([listWorkouts(), getWorkoutStatsMap(), getBeaten(), getProfile(), getActiveEnrollment(), listCoachWorkouts()]);
         setWorkouts(rows);
+        setUnseen(new Set(fromCoach.filter((c) => !c.seen).map((c) => c.workoutId)));
         setStats(s);
         setBeaten(b);
         setOwned(profileEquipment(profile));
@@ -126,13 +137,14 @@ export default function LibraryScreen() {
   const collection = tab in COLLECTIONS ? COLLECTIONS[tab as WorkoutCollection] : null;
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    // Your own workouts have no quick chips, so the ones picked elsewhere do not hide them.
-    const chips: readonly QuickKey[] = tab === 'mine' ? [] : quick;
+    // Your own workouts and the coach's have no quick chips, so the ones picked elsewhere do not hide them.
+    const chips: readonly QuickKey[] = tab === 'mine' || tab === 'coach' ? [] : quick;
     return workouts.filter((w) => {
       const kind = w.kind ?? 'benchmark';
       if (tab === 'benchmarks' && (kind !== 'benchmark' || w.source === 'custom')) return false;
       if (collection && !collection.ids.includes(w.id)) return false;
-      if (tab === 'mine' && w.source !== 'custom') return false;
+      if (tab === 'mine' && !isMine(w)) return false;
+      if (tab === 'coach' && !isCoach(w)) return false;
       if (tab === 'prep' && kind === 'benchmark') return false;
       // Movements and monsters are searchable too: "wall sit", "walrus".
       if (q && !`${w.name} ${w.focus} ${w.description ?? ''} ${insideOf(w.id)?.moves ?? ''} ${monsterCard(w.id).species}`.toLowerCase().includes(q)) return false;
@@ -154,7 +166,7 @@ export default function LibraryScreen() {
     const byPath = (a: WorkoutRow, b: WorkoutRow) => collection!.ids.indexOf(a.id) - collection!.ids.indexOf(b.id);
     const cuts = tab === 'benchmarks' ? LEVELS.map((l) => ({ ...l, of: (w: WorkoutRow) => w.difficulty === l.key })) : KINDS.map((k) => ({ ...k, of: (w: WorkoutRow) => (w.kind ?? 'benchmark') === k.key }));
     return cuts
-      .map((c) => ({ key: c.key, title: tab === 'mine' ? undefined : c.title, line: c.line, data: filtered.filter(c.of).sort(collection?.path ? byPath : byLength) }))
+      .map((c) => ({ key: c.key, title: tab === 'mine' || tab === 'coach' ? undefined : c.title, line: c.line, data: filtered.filter(c.of).sort(collection?.path ? byPath : byLength) }))
       .filter((c) => c.data.length > 0);
   }, [filtered, tab, collection]);
 
@@ -169,7 +181,7 @@ export default function LibraryScreen() {
   };
   const toggleQuick = (key: QuickKey) => setQuick((q) => (q.includes(key) ? q.filter((k) => k !== key) : [...q, key]));
   const beatenHere = filtered.filter((w) => beaten.has(w.id)).length;
-  const noneBuilt = tab === 'mine' && !workouts.some((w) => w.source === 'custom');
+  const noneBuilt = tab === 'mine' && !workouts.some(isMine);
   const onTab = (next: Tab) => {
     setTab(next);
     // Keeps the link honest: coming back to a tab by its link works a second time too.
@@ -207,7 +219,8 @@ export default function LibraryScreen() {
         subtitle="Every monster has a weak spot."
         right={isWide ? <Button title="Build your own" icon="plus" variant="secondary" size="sm" onPress={() => router.push('/builder')} /> : undefined}
       />
-      <Segmented options={TABS.map((t) => ({ key: t, label: TAB_LABEL[t] }))} value={tab} onChange={onTab} scroll={!isWide} />
+      {/* The browser does not report a tab that only moved aside, so a tab more or less measures the bar anew. */}
+      <Segmented key={hasCoach ? 'coach' : 'plain'} options={TABS.filter((t) => t !== 'coach' || hasCoach).map((t) => ({ key: t, label: TAB_LABEL[t] }))} value={tab} onChange={onTab} scroll={!isWide} />
 
       {tab === 'programs' ? (
         <View style={styles.section}>
@@ -223,7 +236,7 @@ export default function LibraryScreen() {
             <SearchField value={query} onChange={setQuery} label="Search workouts" />
             <FilterButton open={showFilters} count={activeFilters} onPress={() => setShowFilters((v) => !v)} />
           </View>
-          {tab !== 'mine' ? (
+          {tab !== 'mine' && tab !== 'coach' ? (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.quick, { paddingHorizontal: gutter }]} style={[styles.quickRow, { marginHorizontal: -gutter }]} keyboardShouldPersistTaps="handled">
               {limited ? <Chip label="Fits you as it is" selected={quick.includes('fits')} onPress={() => toggleQuick('fits')} /> : null}
               {QUICK.map((f) => (
@@ -288,11 +301,11 @@ export default function LibraryScreen() {
           beaten={beaten.has(w.id)}
           medal={medals.get(w.id)?.best}
           mark={markOf(w)}
-          tag={w.source === 'custom' && tab !== 'mine' ? 'Mine' : undefined}
+          tag={isCoach(w) ? (unseen.has(w.id) ? 'New' : undefined) : w.source === 'custom' && tab !== 'mine' ? 'Mine' : undefined}
           onPress={() => router.push(`/workout/${w.id}`)}
         />
       )}
-      footer={!isWide && tab !== 'programs' && !noneBuilt ? <Button title="Build your own workout" icon="plus" variant="secondary" onPress={() => router.push('/builder')} /> : null}
+      footer={!isWide && tab !== 'programs' && tab !== 'coach' && !noneBuilt ? <Button title="Build your own workout" icon="plus" variant="secondary" onPress={() => router.push('/builder')} /> : null}
     />
   );
 }

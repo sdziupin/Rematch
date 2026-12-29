@@ -1,7 +1,9 @@
 import { eq } from 'drizzle-orm';
 import { withTransaction } from '../db/client';
-import { ensureWorkoutVersion } from '../db/contentSync';
+import { ensureWorkoutVersion, hashString } from '../db/contentSync';
+import { getExercisesByIds, parseJsonArray } from '../db/repository';
 import * as schema from '../db/schema';
+import type { CoachWorkout } from '../domain/coachWire';
 import { createId } from '../domain/id';
 import type { Difficulty, WorkoutFormat, WorkoutStructure } from '../domain/types';
 import { DEATH_BY_DEFAULTS, TABATA_DEFAULTS, isTimedIntervals, minutesRange } from '../engine/workoutEngine';
@@ -142,6 +144,20 @@ export async function saveCustomWorkout(input: CustomWorkoutInput, equipment: st
     await ensureWorkoutVersion(tx, id, input.structure, ts);
   });
   return id;
+}
+
+/**
+ * Saves a workout the coach sent, already checked, as a custom one under the coach's id. It gets a
+ * symbol and a colour that stay the same through its revisions, and the equipment its movements use.
+ */
+export async function saveCoachWorkout(workout: CoachWorkout): Promise<string> {
+  const { id, name, difficulty, description, structure } = workout;
+  const used = await getExercisesByIds(structure.rounds.flatMap((r) => r.steps.map((s) => s.exerciseId)));
+  const equipment = [...new Set([...used.values()].flatMap((e) => parseJsonArray(e.equipmentJson)))].filter((e) => e !== 'bodyweight').sort();
+  const look = parseInt(hashString(id).slice(0, 8), 16);
+  const symbol = CUSTOM_SYMBOLS[look % CUSTOM_SYMBOLS.length];
+  const identityColor = CUSTOM_COLORS[Math.floor(look / CUSTOM_SYMBOLS.length) % CUSTOM_COLORS.length];
+  return saveCustomWorkout({ id, name, symbol, identityColor, difficulty, description, structure }, equipment.length ? equipment : ['bodyweight']);
 }
 
 /** Hides a custom workout. Its history and PBs are kept. */

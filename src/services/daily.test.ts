@@ -10,7 +10,7 @@ import * as schema from '../db/schema';
 import type { PartialKey } from '../domain/types';
 import { completeStep, startWorkout, tick } from '../engine/workoutEngine';
 import { useSettings } from '../store/settingsStore';
-import { addBand, dailyPrefs, getDaily, getNextUp, getWeek, prefsAhead, setDailySize, swapDaily } from './dailyService';
+import { addBand, dailyPrefs, getDaily, getNextUp, getWeek, isExtra, prefsAhead, setDailySize, setExtra, swapDaily } from './dailyService';
 
 const getTomorrow = async (at: Date) => (await getNextUp(at)).plan;
 import { createSession, finishSession, getBeaten, getLastSize, saveFeedback } from './sessionService';
@@ -44,6 +44,72 @@ async function train(workoutId: string, at: Date, partialKey: PartialKey = 'full
 
 const now = new Date();
 const daysAgo = (n: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - n, 9);
+
+test('saying the neck is fine never sends home who was already picked, on any weekday', async () => {
+  await freshDb();
+  // The neck-friendly cast and the wider one share nobody on some weekdays, so asking about "today" only fails on those.
+  for (let i = 0; i < 7; i++) {
+    const at = new Date(2026, 11, 28 + i, 9);
+    const first = await getDaily(at);
+    useSettings.getState().update({ neckFriendly: false });
+    assert.equal((await getDaily(at)).plan.workoutId, first.plan.workoutId, at.toDateString());
+
+    // The other way round is about safety: a pick that loads the neck goes home at once.
+    const later = new Date(2027, 0, 4 + i, 9);
+    const wide = await getDaily(later);
+    useSettings.getState().update({ neckFriendly: true });
+    const careful = await getDaily(later);
+    const friendly = planDay(later, careful.prefs);
+    assert.equal(careful.plan.workoutId, friendly.options.includes(wide.plan.workoutId) ? wide.plan.workoutId : friendly.workoutId, later.toDateString());
+  }
+});
+
+test('a pick made after the neck was declared fine follows the plan like any other', async () => {
+  await freshDb();
+  useSettings.getState().update({ neckFriendly: false });
+  for (let i = 0; i < 14; i++) {
+    const at = new Date(2026, 11, 28 + i, 9);
+    await updateProfile({ level: 'intermediate' });
+    const first = await getDaily(at);
+    await updateProfile({ level: 'beginner' });
+    const after = await getDaily(at);
+    const fresh = planDay(at, after.prefs);
+    assert.equal(after.plan.workoutId, fresh.options.includes(first.plan.workoutId) ? first.plan.workoutId : fresh.workoutId, at.toDateString());
+  }
+  useSettings.getState().update({ neckFriendly: true });
+});
+
+test('a fight asked for on a day off stays a fight when the neck is declared fine', async () => {
+  await freshDb();
+  const saturday = new Date(2026, 11, 5, 9);
+  await updateProfile({ level: 'beginner', restrictions: JSON.stringify({ v: 1, days: [1, 3, 5], areas: [], needs: [], at: saturday.getTime() - 60 * 86_400_000 }) });
+  const rest = await getDaily(saturday);
+  assert.ok(rest.plan.off && rest.plan.extra?.length, 'a day off that offers a fight');
+  // Some of them are only offered while the setting is on, so every one of them gets asked for in turn.
+  for (const id of rest.plan.extra!) {
+    useSettings.getState().update({ neckFriendly: true });
+    let fight = await getDaily(saturday);
+    if (!isExtra(fight.plan)) {
+      await setExtra(fight, true);
+      fight = await getDaily(saturday);
+    }
+    for (let n = 0; fight.plan.workoutId !== id && n < rest.plan.extra!.length; n++) {
+      await swapDaily(fight);
+      fight = await getDaily(saturday);
+    }
+    assert.equal(fight.plan.workoutId, id);
+    useSettings.getState().update({ neckFriendly: false });
+    const still = await getDaily(saturday);
+    assert.equal(still.plan.workoutId, id);
+    assert.ok(isExtra(still.plan), id);
+    // Another size is still the same monster, picked under the same setting.
+    await setDailySize(still, 'half');
+    const half = await getDaily(saturday);
+    assert.equal(half.plan.workoutId, id);
+    assert.equal(half.plan.partialKey, 'half');
+  }
+  useSettings.getState().update({ neckFriendly: true });
+});
 
 test('the day stays put once it is picked, until the athlete changes it', async () => {
   await freshDb();

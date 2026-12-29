@@ -1,11 +1,21 @@
 import { asc, eq, like } from 'drizzle-orm';
 import { Linking, Platform } from 'react-native';
-import { RematchHealth, type HealthAuthorization, type HealthAvailability, type HeartRateSummary } from '../../modules/rematch-health';
+import {
+  RematchHealth,
+  type HealthAuthorization,
+  type HealthAvailability,
+  type HealthDay,
+  type HealthVitals,
+  type HealthWorkoutSample,
+  type HeartRateSummary,
+} from '../../modules/rematch-health';
 import { getDb } from '../db/client';
 import { getMetaValue, setMetaValue } from '../db/repository';
 import * as schema from '../db/schema';
-import { buildHealthWorkout, selectBackfill, sessionWindow, workoutNotes } from '../domain/health';
+import { buildHealthWorkout, selectBackfill, sessionWindow, workoutNotes, type HealthWorkoutDraft } from '../domain/health';
+import { hasHealthData } from '../domain/healthView';
 import { SCALING_LABELS } from '../domain/scaling';
+import { startOfDay } from '../domain/stats';
 import type { ActiveWorkoutState, ScalingCategory } from '../domain/types';
 import { formatScore } from '../domain/utils';
 import { useSettings } from '../store/settingsStore';
@@ -79,16 +89,140 @@ export async function connectHealth(): Promise<HealthAuthorization> {
   }
   const status = await RematchHealth.requestAuthorization();
   await saveDeviceSettings({ healthSync: status === 'authorized' });
-  if (status === 'authorized') void syncRecentSessionsToHealth().catch((error) => console.warn('[rematch] Health catch-up failed', error));
+  if (status === 'authorized') {
+    await setMetaValue(SCOPE_KEY, String(HEALTH_READ_SCOPE));
+    void syncRecentSessionsToHealth().catch((error) => console.warn('[rematch] Health catch-up failed', error));
+  }
   return status;
 }
 
 export async function disconnectHealth() {
   await saveDeviceSettings({ healthSync: false });
+  await setMetaValue(SNAPSHOT_KEY, null);
+  await setMetaValue(SCOPE_KEY, null);
 }
+
+// ---------------------------------------------------------------- reading
+
+export interface HealthSnapshot {
+  fetchedAt: number;
+  days: HealthDay[];
+  vitals: HealthVitals | null;
+  workouts: HealthWorkoutSample[];
+}
+
+/** 2 = the read types asked for since 1.7.0. Raise it when more are added, and people are asked once more. */
+export const HEALTH_READ_SCOPE = 2;
+
+/** 'needsAccess': syncing is on, but from before REMATCH asked to read what the card shows. */
+export type HealthReadState = 'unsupported' | 'off' | 'needsAccess' | 'ready';
+
+const SCOPE_KEY = 'health.scope';
+const SNAPSHOT_KEY = 'health.snapshot';
+const SNAPSHOT_DAYS = 28;
+const SNAPSHOT_MAX_AGE_MS = 10 * 60_000;
+
+export async function healthReadState(): Promise<HealthReadState> {
+  if (!isHealthSupported()) return 'unsupported';
+  if (!(await canWrite())) return 'off';
+  return Number(await getMetaValue(SCOPE_KEY)) >= HEALTH_READ_SCOPE ? 'ready' : 'needsAccess';
+}
+
+/** Asks for the read types added since access was first given; the platform shows only those. */
+export async function allowHealthReads(): Promise<boolean> {
+  if (!RematchHealth || getHealthAvailability() !== 'available') return false;
+  try {
+    await RematchHealth.requestAuthorization();
+    await setMetaValue(SCOPE_KEY, String(HEALTH_READ_SCOPE));
+    return (await healthReadState()) === 'ready';
+  } catch (error) {
+    console.warn('[rematch] Health access request failed', error);
+    return false;
+  }
+}
+
+export async function getCachedHealthSnapshot(): Promise<HealthSnapshot | null> {
+  try {
+    const raw = await getMetaValue(SNAPSHOT_KEY);
+    const s = raw ? (JSON.parse(raw) as HealthSnapshot) : null;
+    return s && typeof s.fetchedAt === 'number' && Array.isArray(s.days) && Array.isArray(s.workouts) ? s : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Young enough to show as it is. Yesterday's never is: it has no today in it. Nor is an empty
+ * one: access may have been given a moment ago.
+ */
+function isCurrent(snapshot: HealthSnapshot, now: number, maxAgeMs: number): boolean {
+  const age = now - snapshot.fetchedAt;
+  return hasHealthData(snapshot) && age >= 0 && age < maxAgeMs && startOfDay(snapshot.fetchedAt) === startOfDay(now);
+}
+
+/**
+ * Reads the last four weeks from the health store and keeps them for the next visit. A part
+ * that could not be read keeps its cached value. Null unless reading is allowed; never throws.
+ */
+export async function refreshHealthSnapshot(options: { maxAgeMs?: number } = {}): Promise<HealthSnapshot | null> {
+  try {
+    if (!RematchHealth || (await healthReadState()) !== 'ready') return null;
+    const native = RematchHealth;
+    const cached = await getCachedHealthSnapshot();
+    const now = Date.now();
+    if (cached && isCurrent(cached, now, options.maxAgeMs ?? SNAPSHOT_MAX_AGE_MS)) return cached;
+
+    // Async wrappers: a call that throws at once counts as a failed part as well.
+    const [days, vitals, workouts] = await Promise.allSettled([
+      (async () => native.getDailyActivity(SNAPSHOT_DAYS))(),
+      (async () => native.getVitals())(),
+      (async () => native.getWorkouts(now - SNAPSHOT_DAYS * 86_400_000, now))(),
+    ]);
+    const failed = [days, vitals, workouts].filter((part) => part.status === 'rejected');
+    for (const part of failed) console.warn('[rematch] Health read failed', part.reason);
+    if (failed.length === 3) return cached;
+    // Turned off while reading: nothing may be left behind.
+    if (!useSettings.getState().healthSync) return null;
+
+    const snapshot: HealthSnapshot = {
+      fetchedAt: now,
+      days: days.status === 'fulfilled' ? days.value : cached?.days ?? [],
+      vitals: vitals.status === 'fulfilled' ? vitals.value : cached?.vitals ?? null,
+      workouts: workouts.status === 'fulfilled' ? workouts.value : cached?.workouts ?? [],
+    };
+    await setMetaValue(SNAPSHOT_KEY, JSON.stringify(snapshot)).catch((error) => console.warn('[rematch] Health snapshot was not kept', error));
+    return snapshot;
+  } catch (error) {
+    console.warn('[rematch] Health refresh failed', error);
+    return null;
+  }
+}
+
+// ---------------------------------------------------------------- writing
 
 const SAVED_PREFIX = 'health.saved.';
 const savedKey = (sessionId: string) => `${SAVED_PREFIX}${sessionId}`;
+
+interface SavedRecord {
+  /** The platform's record id; '' when it gave none. */
+  id: string;
+  /** The energy handed over with the workout; null when there was none, or for records from before it was kept. */
+  kcal: number | null;
+}
+
+/** Null when the session was never written. Records used to be the bare platform id, or 'saved' without one. */
+async function readSaved(sessionId: string): Promise<SavedRecord | null> {
+  const raw = await getMetaValue(savedKey(sessionId));
+  if (!raw) return null;
+  if (!raw.startsWith('{')) return { id: raw === 'saved' ? '' : raw, kcal: null };
+  try {
+    const { id, kcal } = JSON.parse(raw) as Partial<SavedRecord>;
+    return { id: typeof id === 'string' ? id : '', kcal: typeof kcal === 'number' ? kcal : null };
+  } catch {
+    return { id: '', kcal: null };
+  }
+}
+
 const heartKey = (sessionId: string) => `health.hr.${sessionId}`;
 const inFlight = new Set<string>();
 
@@ -107,38 +241,44 @@ function exerciseIdsOf(stateJson: string | null | undefined): string[] {
   }
 }
 
+/** The workout a session becomes in the health store. Also where its energy on the result screen comes from, so the two agree. */
+async function draftFor(sessionId: string, bodyMassKg: number | null): Promise<HealthWorkoutDraft | null> {
+  const db = getDb();
+  const session = (await db.select().from(schema.workoutSessions).where(eq(schema.workoutSessions.id, sessionId)).limit(1))[0];
+  const result = (await db.select().from(schema.workoutResults).where(eq(schema.workoutResults.sessionId, sessionId)).limit(1))[0];
+  if (!session || !result) return null;
+  const workout = (await db.select().from(schema.workouts).where(eq(schema.workouts.id, result.workoutId)).limit(1))[0] ?? null;
+  const events = await db
+    .select({ type: schema.workoutSessionEvents.type, createdAt: schema.workoutSessionEvents.createdAt })
+    .from(schema.workoutSessionEvents)
+    .where(eq(schema.workoutSessionEvents.sessionId, sessionId))
+    .orderBy(asc(schema.workoutSessionEvents.createdAt));
+
+  return buildHealthWorkout({
+    sessionId,
+    startedAt: session.startedAt,
+    pausedAccumulatedMs: session.pausedAccumulatedMs,
+    result,
+    workout: workout ? { name: workout.name, focus: workout.focus, kind: workout.kind, format: workout.format, exerciseIds: exerciseIdsOf(session.currentStateJson) } : null,
+    events,
+    bodyMassKg,
+    notes: workoutNotes({
+      scoreLabel: result.isAbandoned ? 'unfinished' : formatScore(result),
+      scaling: SCALING_LABELS[result.scalingCategory as ScalingCategory] ?? null,
+    }),
+  });
+}
+
 async function exportOne(sessionId: string, bodyMassKg: number | null): Promise<'saved' | 'skipped'> {
   if (!RematchHealth || inFlight.has(sessionId)) return 'skipped';
   if (await getMetaValue(savedKey(sessionId))) return 'skipped';
   inFlight.add(sessionId);
   try {
-    const db = getDb();
-    const session = (await db.select().from(schema.workoutSessions).where(eq(schema.workoutSessions.id, sessionId)).limit(1))[0];
-    const result = (await db.select().from(schema.workoutResults).where(eq(schema.workoutResults.sessionId, sessionId)).limit(1))[0];
-    if (!session || !result) return 'skipped';
-    const workout = (await db.select().from(schema.workouts).where(eq(schema.workouts.id, result.workoutId)).limit(1))[0] ?? null;
-    const events = await db
-      .select({ type: schema.workoutSessionEvents.type, createdAt: schema.workoutSessionEvents.createdAt })
-      .from(schema.workoutSessionEvents)
-      .where(eq(schema.workoutSessionEvents.sessionId, sessionId))
-      .orderBy(asc(schema.workoutSessionEvents.createdAt));
-
-    const draft = buildHealthWorkout({
-      sessionId,
-      startedAt: session.startedAt,
-      pausedAccumulatedMs: session.pausedAccumulatedMs,
-      result,
-      workout: workout ? { name: workout.name, focus: workout.focus, kind: workout.kind, format: workout.format, exerciseIds: exerciseIdsOf(session.currentStateJson) } : null,
-      events,
-      bodyMassKg,
-      notes: workoutNotes({
-        scoreLabel: result.isAbandoned ? 'unfinished' : formatScore(result),
-        scaling: SCALING_LABELS[result.scalingCategory as ScalingCategory] ?? null,
-      }),
-    });
+    const draft = await draftFor(sessionId, bodyMassKg);
     if (!draft) return 'skipped';
     const id = await RematchHealth.saveWorkout(draft);
-    await setMetaValue(savedKey(sessionId), id || 'saved');
+    const record: SavedRecord = { id, kcal: draft.energyKcal };
+    await setMetaValue(savedKey(sessionId), JSON.stringify(record));
     return 'saved';
   } finally {
     inFlight.delete(sessionId);
@@ -197,13 +337,13 @@ export async function syncRecentSessionsToHealth(options: { days?: number; limit
 
 /** Takes a deleted result back out of the health store, if REMATCH put it there. */
 export async function removeSessionFromHealth(sessionId: string): Promise<boolean> {
-  const id = await getMetaValue(savedKey(sessionId));
+  const saved = await readSaved(sessionId);
   await setMetaValue(heartKey(sessionId), null).catch(() => undefined);
-  if (!id) return false;
+  if (!saved) return false;
   await setMetaValue(savedKey(sessionId), null);
   if (!RematchHealth || getHealthAvailability() !== 'available') return false;
   try {
-    return await RematchHealth.deleteWorkout(id === 'saved' ? '' : id, sessionId);
+    return await RematchHealth.deleteWorkout(saved.id, sessionId);
   } catch (error) {
     console.warn('[rematch] Health delete failed', error);
     return false;
@@ -236,4 +376,18 @@ export async function getSessionHeartRate(sessionId: string): Promise<HeartRateS
     return summary;
   }
   return null;
+}
+
+/**
+ * The active energy of a session, in kcal: what was handed to the health store, or an estimate
+ * where that isn't known. Null while syncing is off or without a plausible weight.
+ */
+export async function getSessionEnergy(sessionId: string): Promise<number | null> {
+  if (!RematchHealth || !useSettings.getState().healthSync) return null;
+  const saved = await readSaved(sessionId);
+  if (saved && saved.kcal !== null) return saved.kcal;
+  // The weight the export reads comes first, so an export still under way ends up with the same number.
+  const fresh = await RematchHealth.getBodyMassKg().catch(() => null);
+  const bodyMassKg = fresh ?? (await getCachedHealthSnapshot())?.vitals?.bodyMassKg ?? null;
+  return (await draftFor(sessionId, bodyMassKg))?.energyKcal ?? null;
 }

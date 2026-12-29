@@ -20,6 +20,8 @@ interface Pick {
   partialKey?: PartialKey;
   /** Asked for on a day off. A plan that turns today into one sends everybody else home. */
   extra?: boolean;
+  /** Whether "easy on the neck" was on when this was picked. Picks from before 1.7.0 don't say. */
+  neck?: boolean;
 }
 
 async function readPick(date: string): Promise<Pick | null> {
@@ -122,12 +124,18 @@ export async function getDaily(at: Date = new Date()): Promise<Daily> {
   const beaten = !!pick && done.has(pick.workoutId);
   let plan = planDay(at, prefs);
   const fits = (id: string) => plan.options.includes(id) || (!!pick?.extra && !!plan.extra?.includes(id));
+  // Saying the neck is fine widens the choice from tomorrow on; whoever was picked while it was on stays today.
+  // Everything else that changed since (limits, equipment, pain) still counts: only the neck setting is put back.
+  const careful = pick?.neck && !prefs.neck ? planDay(at, { ...prefs, neck: true }) : null;
+  const fromNeckFriendlyDay = (id: string) => !!careful && (careful.options.includes(id) || (!!pick?.extra && !!careful.extra?.includes(id)));
   // What hurt during today's monster softens the days after it, not the one it was beaten on.
   if (beaten && !fits(pick.workoutId)) plan = planDay(at, { ...prefs, painAt: null });
-  if (pick && (beaten || fits(pick.workoutId))) {
-    plan = { ...plan, workoutId: pick.workoutId, partialKey: pick.partialKey ?? dailySize(pick.workoutId, prefs) };
+  if (pick && (beaten || fits(pick.workoutId) || fromNeckFriendlyDay(pick.workoutId))) {
+    // A fight asked for on a day off stays a fight, even when the wider cast would have offered somebody else.
+    const extra = pick.extra && !fits(pick.workoutId) && !beaten ? [pick.workoutId, ...(plan.extra ?? [])] : plan.extra;
+    plan = { ...plan, extra, workoutId: pick.workoutId, partialKey: pick.partialKey ?? dailySize(pick.workoutId, prefs) };
   } else {
-    await savePick({ date: plan.date, workoutId: plan.workoutId });
+    await savePick({ date: plan.date, workoutId: plan.workoutId, neck: prefs.neck });
   }
   const stages = sessionStages(plan, done);
   return { plan, prefs, stages, next: nextStage(stages) };
@@ -137,7 +145,7 @@ export async function getDaily(at: Date = new Date()): Promise<Daily> {
 export async function swapDaily(daily: Daily): Promise<void> {
   const { workoutId, date } = daily.plan;
   const list = isExtra(daily.plan) ? daily.plan.extra! : daily.plan.options;
-  await savePick({ date, workoutId: list[(list.indexOf(workoutId) + 1) % list.length], extra: isExtra(daily.plan) });
+  await savePick({ date, workoutId: list[(list.indexOf(workoutId) + 1) % list.length], extra: isExtra(daily.plan), neck: daily.prefs.neck });
 }
 
 /** A day off on which the athlete asked for a fight anyway. */
@@ -146,11 +154,13 @@ export const isExtra = (plan: DailyPlan): boolean => !!plan.extra?.includes(plan
 /** Turns a day off into a fight, or back again. */
 export async function setExtra(daily: Daily, fight: boolean): Promise<void> {
   const [first] = fight ? (daily.plan.extra ?? []) : daily.plan.options;
-  if (first) await savePick({ date: daily.plan.date, workoutId: first, extra: fight });
+  if (first) await savePick({ date: daily.plan.date, workoutId: first, extra: fight, neck: daily.prefs.neck });
 }
 
 export async function setDailySize(daily: Daily, partialKey: PartialKey): Promise<void> {
-  await savePick({ date: daily.plan.date, workoutId: daily.plan.workoutId, partialKey, extra: isExtra(daily.plan) });
+  // The same monster in another size: it keeps the neck setting it was picked under.
+  const neck = (await readPick(daily.plan.date))?.neck ?? daily.prefs.neck;
+  await savePick({ date: daily.plan.date, workoutId: daily.plan.workoutId, partialKey, extra: isExtra(daily.plan), neck });
 }
 
 export async function addBand(): Promise<void> {
