@@ -29,6 +29,7 @@ import { SCALING_LABELS } from '../../src/domain/scaling';
 import type { PartialKey, ScalingCategory } from '../../src/domain/types';
 import { formatDelta, formatDuration, formatRepDelta, formatScore, relativeDay } from '../../src/domain/utils';
 import { useLayout } from '../../src/hooks/useLayout';
+import { syncWithCoachSoon } from '../../src/services/coachService';
 import { getDaily, getNextUp, type NextUp } from '../../src/services/dailyService';
 import { playSound } from '../../src/services/cues';
 import { getActiveProgram } from '../../src/services/programService';
@@ -249,6 +250,7 @@ export default function ResultScreen() {
   const submitFeedback = async (key: string | null, painReported = pain, text = note) => {
     if (key) setIntensity(key);
     await saveFeedback(result.sessionId, key ?? intensity ?? undefined, undefined, painReported, text.trim() || undefined);
+    void syncWithCoachSoon();
     // How today felt decides who comes next, on this screen and in the reminders.
     if (tomorrow) setTomorrow(await whoIsTomorrow());
     useSettings.getState().touch();

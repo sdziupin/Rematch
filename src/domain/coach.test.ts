@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkCoachWorkout, coachBests, coachCatalog, coachHealth, coachLimits, coachProfile, isCoachWorkoutId, parseCoachLink, type BestSource } from './coach';
+import { WORKOUT_SEEDS } from '../content/seed';
+import { buildRounds } from '../engine/workoutEngine';
+import { COACH_WORKOUT_MAX, checkCoachWorkout, coachBests, coachCatalog, coachHealth, coachLimits, coachProfile, expandedSteps, isCoachWorkoutId, longestMinutes, parseCoachLink, type BestSource } from './coach';
 
 const link = (origin: string, rest = '&c=abc-123') => `rematch://coach?v=1&u=${encodeURIComponent(origin)}${rest}`;
 
@@ -77,6 +79,27 @@ test('a coach workout is saved only inside the agreed bounds', () => {
   }
   assert.equal(check({}), null, 'nothing to answer about');
   assert.equal(checkCoachWorkout(workout(), { ...context, problems: () => ['Too odd.'] })?.ok, false, 'the builder has the last word');
+});
+
+test('a coach workout is measured as the engine unrolls it', () => {
+  for (const { id, structure } of WORKOUT_SEEDS) {
+    assert.equal(expandedSteps(structure), buildRounds(structure).reduce((n, r) => n + r.exercises.length, 0), id);
+    assert.ok(expandedSteps(structure) * 4 <= COACH_WORKOUT_MAX.steps && longestMinutes(structure) * 2 <= COACH_WORKOUT_MAX.minutes, `${id} is far from the limit`);
+  }
+  const check = (structure: object, rounds: number, steps: number, step: object = { reps: 1 }) =>
+    checkCoachWorkout(workout({}, { rounds: Array.from({ length: rounds }, () => ({ steps: Array.from({ length: steps }, () => ({ exerciseId: 'push-up', ...step })) })), ...structure }), context);
+  const reason = (r: ReturnType<typeof check>) => (r && !r.ok ? r.reason : 'accepted');
+  assert.match(reason(check({ format: 'tabata', intervalWorkSec: 5, intervalRounds: 60 }, 60, 20)), /steps/);
+  assert.match(reason(check({ format: 'death_by', intervalWorkSec: 60, intervalRounds: 60 }, 1, 7)), /steps/);
+  assert.match(reason(check({ format: 'emom', intervalWorkSec: 60, intervalRounds: 60 }, 1, 7)), /steps/);
+  assert.match(reason(check({ format: 'fixed_rounds' }, 21, 20)), /steps/);
+  assert.equal(reason(check({ format: 'fixed_rounds' }, 20, 20)), 'accepted');
+  assert.match(reason(check({ format: 'intervals', intervalWorkSec: 300, intervalRounds: 60 }, 1, 1)), /minutes/);
+  assert.match(reason(check({ format: 'tabata', intervalWorkSec: 3600, intervalRounds: 8 }, 1, 1)), /minutes/);
+  assert.match(reason(check({ format: 'death_by', intervalWorkSec: 3600, intervalRounds: 60 }, 1, 1)), /minutes/);
+  assert.match(reason(check({ format: 'emom', intervalWorkSec: 3600, intervalRounds: 60 }, 1, 1)), /minutes/);
+  assert.match(reason(check({ format: 'ladder' }, 10, 10, { reps: 1000 })), /minutes/);
+  assert.equal(reason(check({ format: 'chipper', timeCapSec: 1200 }, 1, 20, { reps: 1000 })), 'accepted', 'the cap ends it');
 });
 
 test('a coach workout keeps only the fields the app knows', () => {

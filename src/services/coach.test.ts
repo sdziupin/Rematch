@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { configureDatabase, getDb } from '../db/client';
+import { configureDatabase, execRaw, getDb } from '../db/client';
 import { syncContent } from '../db/contentSync';
 import { openNodeDriver } from '../db/nodeDriver';
 import { getMetaValue, getWorkoutById, loadWorkoutPlan, setMetaValue, updateProfile } from '../db/repository';
@@ -19,6 +19,7 @@ import {
   removeCoachWorkout,
   setCoachShareHealth,
   syncWithCoach,
+  syncWithCoachSoon,
 } from './coachService';
 import { archiveCustomWorkout } from './customWorkoutService';
 import type { HealthSnapshot } from './healthService';
@@ -35,7 +36,14 @@ interface Call {
   text: string;
   body: CoachSyncRequest;
 }
-type Reply = Partial<CoachSyncResponse> | Response | Error;
+type Reply = Partial<CoachSyncResponse> | Response | Error | (() => Promise<Response>);
+
+/** What stands in for fetch. No call may ever follow a redirect. */
+const answering = (reply: (url: string, init: RequestInit) => Promise<Response>) =>
+  (async (url: string, init: RequestInit) => {
+    assert.equal(init.redirect, 'error', url);
+    return reply(url, init);
+  }) as unknown as typeof fetch;
 
 /** A fresh database, an empty token store, a clock and a coach that answers what it is told to. */
 async function setup() {
@@ -47,6 +55,7 @@ async function setup() {
     calls: [] as Call[],
     /** Answers to the next /sync calls; after that the coach has nothing new. */
     replies: [] as Reply[],
+    pairing: async (): Promise<Response> => Response.json({ token: TOKEN, deviceId: 'd_1' }),
     health: null as HealthSnapshot | null,
     syncs: () => world.calls.filter((c) => c.path === '/sync').map((c) => c.body),
     last: () => world.syncs().at(-1)!,
@@ -60,23 +69,40 @@ async function setup() {
     },
     health: async () => world.health,
     app: { version: '9.9.9', platform: 'ios' },
-    fetch: (async (url: string, init: RequestInit) => {
+    soonMs: 5,
+    fetch: answering(async (url, init) => {
       assert.ok(url.startsWith(ORIGIN + COACH_API_PATH), url);
       const path = url.slice((ORIGIN + COACH_API_PATH).length);
       const text = String(init.body ?? '');
       world.calls.push({ method: init.method!, path, auth: new Headers(init.headers).get('Authorization'), text, body: text ? JSON.parse(text) : null });
-      if (path === '/pair') return Response.json({ token: TOKEN, deviceId: 'd_1' });
+      if (path === '/pair') return world.pairing();
       if (path === '/device') return new Response(null, { status: 204 });
       const reply = world.replies.shift() ?? {};
       if (reply instanceof Error) throw reply;
       if (reply instanceof Response) return reply;
+      if (typeof reply === 'function') return reply();
       return Response.json({ accepted: true, seq: world.last().seq, needCatalog: false, workouts: [], withdrawn: [], ...reply });
-    }) as typeof fetch,
+    }),
   });
   return world;
 }
 
 const pair = (shareHealth = false) => pairWithCoach({ origin: ORIGIN, code: 'code' }, { shareHealth });
+/** The token as the phone would send it, taken out of its wrapping. */
+const tokenIn = (world: { token: string | null }) => world.token && (JSON.parse(world.token) as { token: string }).token;
+/** An answer that waits to be given. */
+function held() {
+  let give!: (r: Response) => void;
+  let asked!: () => void;
+  const answer = new Promise<Response>((resolve) => (give = resolve));
+  const waiting = new Promise<void>((resolve) => (asked = resolve));
+  return { reply: () => (asked(), answer), waiting, give };
+}
+const fine = (patch: object = {}) => Response.json({ accepted: true, seq: 1, needCatalog: false, workouts: [], withdrawn: [], ...patch });
+const eventually = async (what: () => boolean) => {
+  for (let i = 0; i < 200 && !what(); i++) await new Promise((r) => setTimeout(r, 10));
+  assert.ok(what());
+};
 const status = (code: number, headers?: Record<string, string>) => Response.json({ error: 'x', message: 'why' }, { status: code, headers });
 
 async function play(workoutId: string, stepMs: number, abandonAfter = Infinity) {
@@ -115,7 +141,7 @@ test('pairing keeps the token out of the database and the first sync carries eve
   const result = await pair();
   assert.deepEqual(result, { ok: true, skipped: false, installed: [], updated: [], archived: [], rejected: [] });
 
-  assert.equal(world.token, TOKEN);
+  assert.equal(tokenIn(world), TOKEN);
   assert.equal((await allMeta()).includes(TOKEN), false);
   assert.equal(serializeBackup(await createBackup()).includes(TOKEN), false);
   assert.deepEqual(JSON.parse(world.calls[0].text), { code: 'code', device: { name: 'iPhone', platform: 'ios', appVersion: '9.9.9' } });
@@ -144,7 +170,7 @@ test('a code that no longer works, or an unsafe address, changes nothing', async
   const world = await setup();
   assert.deepEqual(await pairWithCoach({ origin: 'http://coach.example.com', code: 'code' }, { shareHealth: false }), { ok: false, reason: 'invalid' });
   assert.equal(world.calls.length, 0);
-  configureCoach({ fetch: (async () => status(404)) as typeof fetch });
+  configureCoach({ fetch: answering(async () => status(404)) });
   assert.deepEqual(await pair(), { ok: false, reason: 'not-found', message: 'why' });
   assert.equal(await getCoachConnection(), null);
   assert.equal(world.token, null);
@@ -238,7 +264,7 @@ test('a change made while a sync is running reaches the coach with the next one'
   let answer!: (r: Response) => void;
   const asked = new Promise<void>((resolve) => {
     const usual = Response.json({ accepted: true, seq: 1, needCatalog: false, workouts: [], withdrawn: [] });
-    configureCoach({ fetch: (() => (resolve(), new Promise<Response>((r) => (answer = () => r(usual))))) as unknown as typeof fetch });
+    configureCoach({ fetch: answering(() => (resolve(), new Promise<Response>((r) => (answer = () => r(usual))))) });
   });
   const slow = syncWithCoach({ force: true });
   await asked;
@@ -247,10 +273,10 @@ test('a change made while a sync is running reaches the coach with the next one'
   assert.equal((await slow).ok, true);
   let acks: unknown;
   configureCoach({
-    fetch: (async (_: string, init: RequestInit) => {
+    fetch: answering(async (_, init) => {
       acks = JSON.parse(String(init.body)).coachWorkouts;
       return Response.json({ accepted: true, seq: 1, needCatalog: false, workouts: [], withdrawn: [] });
-    }) as typeof fetch,
+    }),
   });
   const next = await syncWithCoach();
   assert.ok(next.ok && !next.skipped);
@@ -370,7 +396,7 @@ test('without a network or a healthy coach, the next trigger tries again', async
   assert.equal(!down.ok && down.reason, 'server');
   const odd = await syncWithCoach();
   assert.equal(!odd.ok && odd.reason, 'server');
-  assert.equal(world.token, TOKEN);
+  assert.equal(tokenIn(world), TOKEN);
   assert.equal((await syncWithCoach()).ok, true);
   assert.equal((await getCoachConnection())?.lastError, null);
 });
@@ -410,10 +436,10 @@ test('erasing everything forgets the coach, also while a sync is running', async
   let asked!: () => void;
   const waiting = new Promise<void>((resolve) => (asked = resolve));
   configureCoach({
-    fetch: (() => {
+    fetch: answering(() => {
       asked();
       return new Promise<Response>((resolve) => (answer = resolve));
-    }) as unknown as typeof fetch,
+    }),
   });
   const late = syncWithCoach({ force: true });
   await waiting;
@@ -426,4 +452,252 @@ test('erasing everything forgets the coach, also while a sync is running', async
   for (const key of ['coach.connection', 'coach.workouts', 'health.snapshot', 'health.scope']) assert.equal(await getMetaValue(key), null, key);
   assert.equal(await getWorkoutById('coach-1'), null);
   assert.equal(await getWorkoutById('coach-late'), null, 'a late reply installs nothing');
+});
+
+for (const [what, stop] of [['erasing everything', resetAllData], ['disconnecting', disconnectCoach]] as const) {
+  test(`${what} while pairing leaves nothing behind and sends nothing more`, async () => {
+    const world = await setup();
+    const h = held();
+    world.pairing = h.reply;
+    const late = pair();
+    await h.waiting;
+    await stop();
+    h.give(Response.json({ token: TOKEN, deviceId: 'd_1' }));
+    assert.deepEqual(await late, { ok: false, reason: 'not-connected' });
+    assert.equal(world.token, null);
+    assert.equal(await getCoachConnection(), null);
+    assert.deepEqual(world.calls.map((c) => c.path), ['/pair', '/device'], 'the new token is handed back');
+  });
+
+  test(`${what} while a sync is running stops the retry that would follow`, async () => {
+    const world = await setup();
+    await play('w-ridge', 10_000);
+    await pair();
+    const h = held();
+    world.replies.push(h.reply);
+    const late = syncWithCoach({ force: true });
+    await h.waiting;
+    await stop();
+    const sent = world.syncs().length;
+    h.give(status(413));
+    assert.deepEqual(await late, { ok: false, reason: 'not-connected' });
+    assert.equal(world.syncs().length, sent);
+    assert.equal(world.token, null);
+    assert.equal(await getCoachConnection(), null);
+  });
+}
+
+test('disconnecting is over here before the coach has answered', async () => {
+  const world = await setup();
+  await pair();
+  const usual = held();
+  const other = 'https://other.example.com';
+  const seen: string[] = [];
+  configureCoach({
+    fetch: answering(async (url, init) => {
+      seen.push(`${init.method} ${url.replace(COACH_API_PATH, '')} ${new Headers(init.headers).get('Authorization')}`);
+      if (url.endsWith('/device')) return usual.reply();
+      return url.endsWith('/pair') ? Response.json({ token: 'second', deviceId: 'd_1' }) : fine();
+    }),
+  });
+  const goodbye = disconnectCoach();
+  await usual.waiting;
+  assert.equal(world.token, null);
+  assert.equal((await syncWithCoach({ force: true })).ok, false);
+  assert.deepEqual(seen, [`DELETE ${ORIGIN}/device Bearer ${TOKEN}`]);
+  assert.equal((await pairWithCoach({ origin: other, code: 'code' }, { shareHealth: false })).ok, true);
+  usual.give(new Response(null, { status: 204 }));
+  await goodbye;
+  assert.equal((await getCoachConnection())?.origin, other, 'the new connection is not the one that ended');
+  assert.equal(tokenIn(world), 'second');
+});
+
+test('a connection that cannot be stored leaves the old one with its own token', async () => {
+  const world = await setup();
+  await pair();
+  const before = await getCoachConnection();
+  const sent: string[] = [];
+  configureCoach({
+    tokens: {
+      get: async () => world.token,
+      set: async (t) => {
+        world.token = t;
+        // The token is in; now the database refuses the connection.
+        if (t.includes('second')) await execRaw("CREATE TRIGGER full_disk BEFORE UPDATE ON app_meta BEGIN SELECT RAISE(ABORT, 'full'); END");
+      },
+      delete: async () => void (world.token = null),
+    },
+    fetch: answering(async (url, init) => {
+      sent.push(`${url.replace(COACH_API_PATH, '')} ${new Headers(init.headers).get('Authorization')}`);
+      return url.endsWith('/pair') ? Response.json({ token: 'second', deviceId: 'd_2' }) : fine();
+    }),
+  });
+  const result = await pairWithCoach({ origin: 'https://other.example.com', code: 'code' }, { shareHealth: false });
+  assert.equal(!result.ok && result.reason, 'invalid');
+  await execRaw('DROP TRIGGER full_disk');
+  assert.deepEqual(await getCoachConnection(), before);
+  assert.equal(tokenIn(world), TOKEN);
+  assert.equal((await syncWithCoach({ force: true })).ok, true);
+  assert.deepEqual(sent, ['https://other.example.com/pair null', 'https://other.example.com/device Bearer second', `${ORIGIN}/sync Bearer ${TOKEN}`]);
+
+  world.token = JSON.stringify({ origin: 'https://other.example.com', deviceId: 'd_1', token: 'second' });
+  assert.deepEqual(await syncWithCoach({ force: true }), { ok: false, reason: 'unauthorized' });
+  assert.equal(sent.length, 3, 'a token of another address is never sent');
+});
+
+test('opting out while a request is in flight takes health out of the next one', async () => {
+  const world = await setup();
+  await play('w-tempest', 20_000);
+  await play('w-tempest', 18_000);
+  world.health = {
+    fetchedAt: world.now,
+    days: [{ start: world.now - 3_600_000, steps: 8000, activeKcal: 400, exerciseMin: 30 }],
+    vitals: { bodyMassKg: 80, bodyMassAt: 1, restingBpm: 55, restingBpmAt: 2, sleepMin: 420, sleepEndedAt: 3 },
+    workouts: [],
+  };
+  await pair(true);
+  assert.ok(world.last().stats!.health);
+  const h = held();
+  world.replies.push(h.reply);
+  const running = syncWithCoach({ force: true });
+  await h.waiting;
+  assert.ok(world.last().stats!.health);
+  await setCoachShareHealth(false);
+  h.give(status(413));
+  assert.equal((await running).ok, true);
+  assert.equal(world.syncs().length, 3);
+  assert.equal(world.last().stats!.sessions.length, 1);
+  assert.equal(/"health"|kcal/.test(world.calls.at(-1)!.text), false);
+});
+
+test('an acknowledgement that fails waits for the next sync', async () => {
+  const world = await setup();
+  world.replies.push({ workouts: [coachWorkout()] }, status(503));
+  const result = await pair();
+  assert.deepEqual(result.ok && result.installed, ['coach-1']);
+  assert.equal((await getCoachConnection())?.lastError, 'server');
+  assert.equal(world.syncs().length, 2);
+  const next = await syncWithCoach();
+  assert.ok(next.ok && !next.skipped);
+  assert.deepEqual(world.last().coachWorkouts, [{ id: 'coach-1', revision: 1, state: 'installed' }]);
+
+  world.replies.push({ workouts: [coachWorkout({ revision: 2 })] }, status(401));
+  assert.equal((await syncWithCoach({ force: true })).ok, false);
+  assert.equal(world.token, null);
+});
+
+test('one reply brings a limited number of things', async () => {
+  const world = await setup();
+  const many = Array.from({ length: 25 }, (_, i) => coachWorkout({ id: `coach-n${i}` }));
+  const gone = ['w-tempest', ...Array.from({ length: 5000 }, (_, i) => `coach-gone${i}`)];
+  world.replies.push({ workouts: many, withdrawn: gone });
+  const result = await pair();
+  assert.ok(result.ok);
+  assert.equal(result.installed.length, 20);
+  assert.equal(result.archived.length, 60);
+  assert.equal(Object.keys(JSON.parse((await getMetaValue('coach.workouts'))!)).length, 80);
+});
+
+test('an answer that is not the coach speaking counts as no answer', async () => {
+  const world = await setup();
+  const page = () => new Response('<!doctype html><title>Polyth</title>', { status: 200, headers: { 'Content-Type': 'text/html' } });
+  world.pairing = async () => page();
+  assert.deepEqual(await pair(), { ok: false, reason: 'server' });
+  assert.equal(world.token, null);
+  assert.equal(await getCoachConnection(), null);
+
+  world.pairing = async () => Response.json({ token: TOKEN, deviceId: 'd_1' });
+  world.replies.push({ workouts: [coachWorkout()] });
+  await pair();
+  const before = await getCoachConnection();
+  const workouts = await getMetaValue('coach.workouts');
+  const late = coachWorkout({ id: 'coach-late' });
+  const odd: Response[] = [
+    page(),
+    new Response(null, { status: 200 }),
+    Response.json([]),
+    Response.json({ workouts: [late], withdrawn: ['coach-1'] }),
+    fine({ workouts: [late], seq: '1' }),
+    fine({ workouts: [late], withdrawn: {} }),
+    fine({ workouts: [late], padding: 'x'.repeat(1024 * 1024) }),
+    new Response(JSON.stringify({ accepted: true, seq: 1, needCatalog: false, workouts: [late], withdrawn: [] }), { headers: { 'Content-Length': '99999999' } }),
+  ];
+  for (const [i, reply] of odd.entries()) {
+    world.replies.push(reply);
+    assert.deepEqual(await syncWithCoach({ force: true }), { ok: false, reason: 'server' }, `reply ${i}`);
+    assert.deepEqual(await getCoachConnection(), { ...before, lastError: 'server' });
+  }
+  assert.equal(tokenIn(world), TOKEN);
+  assert.equal(await getMetaValue('coach.workouts'), workouts);
+  assert.equal((await syncWithCoach()).ok, true);
+  assert.equal(world.last().catalog, undefined, 'the catalogue is still known to be there');
+});
+
+test('a coach that keeps refusing the snapshot is asked every 15 minutes, with a higher number', async () => {
+  const world = await setup();
+  const ahead = world.now + 3_600_000;
+  world.replies.push({ accepted: false, seq: ahead });
+  await pair();
+  for (let i = 0; i < 3; i++) {
+    const result = await syncWithCoach();
+    assert.ok(result.ok && result.skipped);
+  }
+  assert.equal(world.syncs().length, 1);
+  world.now += 15 * MINUTE;
+  await syncWithCoach();
+  assert.equal(world.syncs().length, 2);
+  assert.equal(world.last().seq, ahead + 1);
+});
+
+test('a pause agreed to under a wrong clock does not outlast the correction', async () => {
+  const world = await setup();
+  await pair();
+  const year = 365 * 24 * 60 * MINUTE;
+  world.now += year;
+  world.replies.push(status(429, { 'Retry-After': '120' }));
+  await syncWithCoach({ force: true });
+  world.now -= year;
+  assert.equal((await syncWithCoach({ force: true })).ok, true);
+});
+
+test('a finished workout and what was said about it do not wait 15 minutes', async () => {
+  const world = await setup();
+  await syncWithCoachSoon();
+  await pair();
+  const { sessionId } = await play('w-ridge', 10_000);
+  await Promise.all([syncWithCoachSoon(), syncWithCoachSoon()]);
+  await eventually(() => world.syncs().length === 2);
+  assert.equal(world.last().stats!.sessions[0].id, sessionId);
+
+  // Said while the sync about the workout is still out.
+  const h = held();
+  world.replies.push(h.reply);
+  const running = syncWithCoach({ force: true });
+  await h.waiting;
+  await saveFeedback(sessionId, 'hard', undefined, true, 'left knee');
+  await syncWithCoachSoon();
+  h.give(fine());
+  await running;
+  await eventually(() => world.syncs().length === 4);
+  assert.deepEqual(world.last().stats!.sessions[0].feedback, { intensity: 'hard', technique: null, pain: true, note: 'left knee' });
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(world.syncs().length, 4, 'calls close together make one sync');
+});
+
+test('withdrawing a workout the phone never had does not lock its id', async () => {
+  const world = await setup();
+  world.replies.push({ withdrawn: ['coach-1'] });
+  await pair();
+  assert.deepEqual(world.last().coachWorkouts, [{ id: 'coach-1', revision: 1, state: 'archived' }]);
+  world.replies.push({ workouts: [coachWorkout()] });
+  const result = await syncWithCoach({ force: true });
+  assert.deepEqual(result.ok && result.installed, ['coach-1']);
+  assert.deepEqual(world.last().coachWorkouts, [{ id: 'coach-1', revision: 1, state: 'installed' }]);
+
+  // One that was here and was taken away stays away until there is a new revision.
+  world.replies.push({ withdrawn: ['coach-1'] });
+  await syncWithCoach({ force: true });
+  world.replies.push({ workouts: [coachWorkout()] });
+  await syncWithCoach({ force: true });
+  assert.deepEqual(await listCoachWorkouts(), []);
 });

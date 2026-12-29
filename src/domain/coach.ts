@@ -13,6 +13,7 @@ import {
 } from './coachWire';
 import { MIN_ABANDONED_MS, estimateActiveKcal, healthActivityFor } from './health';
 import type { ActiveWorkoutState, Difficulty, PartialKey, ScalingCategory, ScoreType, WorkoutExerciseStep, WorkoutFormat, WorkoutStructure } from './types';
+import { DEATH_BY_DEFAULTS, TABATA_DEFAULTS, minutesRange } from '../engine/workoutEngine';
 
 /**
  * The pure half of coach sync: reading a pairing link, turning what the phone knows into the wire
@@ -126,6 +127,38 @@ function cleanStructure(raw: unknown, exerciseIds: ReadonlySet<string>): Workout
   };
 }
 
+/**
+ * How large a workout may get once the engine has unrolled its intervals and windows, which the
+ * bounds on the single fields don't limit. The largest built-in one has 41 steps and takes 30 minutes.
+ */
+export const COACH_WORKOUT_MAX = { steps: 400, minutes: 120 } as const;
+
+/** Steps the engine will create, counted without creating them. An AMRAP counts one pass. */
+export function expandedSteps(structure: WorkoutStructure): number {
+  const perRound = structure.rounds.map((r) => r.steps.length);
+  const steps = perRound.reduce((sum, n) => sum + n, 0);
+  switch (structure.format) {
+    case 'tabata':
+      return steps * (structure.intervalRounds ?? TABATA_DEFAULTS.intervals);
+    case 'death_by':
+      return steps * (structure.intervalRounds ?? DEATH_BY_DEFAULTS.maxWindows);
+    case 'intervals':
+      return structure.intervalRounds ?? steps;
+    case 'emom':
+      return Array.from({ length: structure.intervalRounds ?? perRound.length }, (_, i) => perRound[i % perRound.length]).reduce((sum, n) => sum + n, 0);
+    default:
+      return steps;
+  }
+}
+
+/** The longest it should take, in minutes. A Death by counts every window, a time cap ends whatever obeys one. */
+export function longestMinutes(structure: WorkoutStructure): number {
+  if (structure.format === 'death_by') return ((structure.intervalRounds ?? DEATH_BY_DEFAULTS.maxWindows) * (structure.intervalWorkSec ?? DEATH_BY_DEFAULTS.windowSec)) / 60;
+  const { max } = minutesRange(structure);
+  const capped = structure.format === 'fixed_rounds' || structure.format === 'chipper' || structure.format === 'ladder';
+  return capped && structure.timeCapSec ? Math.min(max, structure.timeCapSec / 60) : max;
+}
+
 export type CoachWorkoutCheck = { ok: true; workout: CoachWorkout } | { ok: false; id: string; revision: number; reason: string };
 
 /**
@@ -146,6 +179,9 @@ export function checkCoachWorkout(raw: unknown, context: { exerciseIds: Readonly
     const structure = cleanStructure(raw.structure, context.exerciseIds);
     const problem = context.problems(structure, name)[0];
     if (problem) throw new Refused(problem);
+    // The steps first: working out the time unrolls the workout.
+    if (expandedSteps(structure) > COACH_WORKOUT_MAX.steps) throw new Refused(`The workout has more than ${COACH_WORKOUT_MAX.steps} steps in all.`);
+    if (longestMinutes(structure) > COACH_WORKOUT_MAX.minutes) throw new Refused(`The workout takes more than ${COACH_WORKOUT_MAX.minutes} minutes.`);
     const notes = Array.isArray(raw.notes) ? raw.notes.filter((n): n is string => typeof n === 'string' && !!n.trim()) : [];
     return {
       ok: true,

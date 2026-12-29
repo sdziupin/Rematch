@@ -1,5 +1,5 @@
 import { syncWorkoutActivity } from '../widgets';
-import { syncWithCoach } from './coachService';
+import { syncWithCoachSoon } from './coachService';
 import { refreshGlances } from './glanceService';
 import { exportSessionToHealth } from './healthService';
 import { cancelRestAlerts } from './notificationService';
@@ -10,5 +10,5 @@ export function afterSessionEnded(sessionId: string) {
   void syncWorkoutActivity(null);
   void exportSessionToHealth(sessionId).catch((error) => console.warn('[rematch] Health export failed', error));
   void refreshGlances();
-  void syncWithCoach();
+  void syncWithCoachSoon();
 }

@@ -68,6 +68,8 @@ export interface CoachDeps {
   /** The health snapshot to share when the athlete allows it (healthService needs native modules, tests don't have them). */
   health?: () => Promise<HealthSnapshot | null>;
   app?: { version: string; platform: CoachPlatform };
+  /** How long `syncWithCoachSoon` waits for more news. */
+  soonMs?: number;
 }
 
 function memoryTokens(): CoachTokenStore {
@@ -85,6 +87,7 @@ const deps: Required<CoachDeps> = {
   now: () => Date.now(),
   health: async () => null,
   app: { version: '0.0.0', platform: 'web' },
+  soonMs: 5000,
 };
 
 /** Wires what depends on the platform. The app does it once at startup, tests once per case. */
@@ -96,6 +99,8 @@ const AUTO_SYNC_MS = 15 * 60_000;
 const REQUEST_TIMEOUT_MS = 30_000;
 const GOODBYE_TIMEOUT_MS = 8_000;
 const MAX_RETRY_AFTER_MS = 24 * 3_600_000;
+/** What one reply may bring. The coach repeats whatever was not acknowledged, so the rest comes later. */
+const REPLY_MAX = { chars: 1024 * 1024, workouts: 20, withdrawn: 60 } as const;
 /** Generic on purpose: a phone is often named after its owner. */
 const DEVICE_NAMES: Record<CoachPlatform, string> = { ios: 'iPhone', android: 'Android phone', web: 'Browser' };
 
@@ -130,6 +135,8 @@ interface StoredWorkout {
   installedAt: number;
   seen: boolean;
   state: CoachWorkoutInfo['state'];
+  /** Withdrawn before it was ever installed: its revision says nothing about what this phone has seen. */
+  neverInstalled?: boolean;
   error?: string;
   /** A newer revision that could not be used; the older one stays as it is. */
   refused?: { revision: number; error: string };
@@ -161,6 +168,27 @@ async function readConnection(): Promise<StoredConnection | null> {
   return c && typeof c.origin === 'string' && typeof c.deviceId === 'string' ? c : null;
 }
 
+/**
+ * Goes up the moment the athlete disconnects or erases everything. Whatever was under way for an
+ * earlier one may neither store a connection nor send anything more.
+ */
+let generation = 0;
+
+/** The token is kept with the address and the device it was issued for, and is of no use to any other connection. */
+const sealToken = (origin: string, deviceId: string, token: string) => JSON.stringify({ origin, deviceId, token });
+
+/** The token of this very connection, or null. Rejects when the token store can't be read. */
+async function tokenOf(connection: Pick<StoredConnection, 'origin' | 'deviceId'>): Promise<string | null> {
+  const raw = await deps.tokens.get();
+  if (!raw) return null;
+  try {
+    const sealed = JSON.parse(raw) as { origin?: unknown; deviceId?: unknown; token?: unknown } | null;
+    return sealed?.origin === connection.origin && sealed.deviceId === connection.deviceId && typeof sealed.token === 'string' ? sealed.token : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Changes the connection, unless it has been replaced or forgotten since. */
 function updateConnection(deviceId: string, change: (current: StoredConnection) => Partial<StoredConnection>): Promise<StoredConnection | null> {
   return locked(async () => {
@@ -190,7 +218,7 @@ function currentWorkouts(): Promise<WorkoutMap> {
       const isArchived = archived.get(id);
       if (w.state === 'installed' && isArchived === undefined) map.delete(id);
       else if (w.state === 'installed' && isArchived) map.set(id, { ...w, revision: knownRevision(w), refused: undefined, state: 'archived', changedAt: deps.now() });
-      else if (w.state === 'archived' && isArchived === false) map.set(id, { ...w, state: 'installed', changedAt: deps.now() });
+      else if (w.state === 'archived' && isArchived === false) map.set(id, { ...w, state: 'installed', neverInstalled: undefined, changedAt: deps.now() });
       else continue;
       changed = true;
     }
@@ -199,24 +227,33 @@ function currentWorkouts(): Promise<WorkoutMap> {
   });
 }
 
-const knownRevision = (w: StoredWorkout) => Math.max(w.revision, w.refused?.revision ?? 0);
+/** At least 1, the lowest the server takes. */
+const knownRevision = (w: StoredWorkout) => Math.max(1, w.revision, w.refused?.revision ?? 0);
+const wasInstalled = (w: StoredWorkout | undefined): boolean => !!w && w.state !== 'rejected' && !w.neverInstalled;
 
 function acksOf(map: WorkoutMap): CoachWorkoutAck[] {
   return [...map]
     .sort(([, a], [, b]) => b.changedAt - a.changedAt)
     .slice(0, COACH_LIMITS.acks)
     .map(([id, w]) => {
-      if (w.refused) return { id, revision: w.refused.revision, state: 'rejected', error: w.refused.error };
+      if (w.refused) return { id, revision: Math.max(1, w.refused.revision), state: 'rejected', error: w.refused.error };
       return { id, revision: knownRevision(w), state: w.state, ...(w.state === 'rejected' && w.error ? { error: w.error } : {}) };
     });
 }
 
-/** Deletes the connection first: without it a token is of no use to anybody here. */
+/** Forgets the connection and its token, each even if the other fails. Only inside `locked`. */
+async function clearConnection(): Promise<void> {
+  try {
+    await setMetaValue(CONNECTION_KEY, null);
+  } finally {
+    await deps.tokens.delete().catch(() => console.warn('[rematch] coach token could not be deleted'));
+  }
+}
+
 async function dropConnection(deviceId?: string): Promise<void> {
   await locked(async () => {
     if (deviceId !== undefined && (await readConnection())?.deviceId !== deviceId) return;
-    await setMetaValue(CONNECTION_KEY, null);
-    await deps.tokens.delete().catch(() => console.warn('[rematch] coach token could not be deleted'));
+    await clearConnection();
   });
 }
 
@@ -232,6 +269,9 @@ class CoachError extends Error {
     super(reason);
   }
 }
+
+/** The athlete disconnected or erased everything while something was under way. */
+class Disconnected extends Error {}
 
 function retryAfter(header: string | null): number {
   const seconds = Number(header);
@@ -270,7 +310,12 @@ async function call(origin: string, method: 'POST' | 'DELETE', path: string, opt
       credentials: 'omit',
       signal: abort.signal,
     });
-    const text = await response.text();
+    let text = Number(response.headers.get('Content-Length')) > REPLY_MAX.chars ? null : await response.text();
+    if (text === null || text.length > REPLY_MAX.chars) {
+      abort.abort();
+      if (response.ok) throw new CoachError('server', response.status);
+      text = '';
+    }
     let body: unknown = null;
     try {
       body = text ? JSON.parse(text) : null;
@@ -405,8 +450,20 @@ function whereAndWhen(): { timeZone: string; locale: string } {
 
 const withSessions = (body: CoachSyncRequest, count: number): CoachSyncRequest => (body.stats ? { ...body, stats: { ...body.stats, sessions: body.stats.sessions.slice(0, count) } } : body);
 
-/** Sends one /sync, with fewer sessions when they don't fit. */
-async function postSync(connection: StoredConnection, token: string, request: CoachSyncRequest): Promise<CoachSyncResponse> {
+function withoutHealth(body: CoachSyncRequest): CoachSyncRequest {
+  if (!body.stats) return body;
+  const { health: _health, ...stats } = body.stats;
+  return { ...body, stats: { ...stats, sessions: stats.sessions.map(({ kcal: _kcal, ...session }) => session) } };
+}
+
+/** The connection as it is now, after every change already asked for. Null when it is no longer the same one. */
+async function stillConnected(connection: StoredConnection, since: number): Promise<StoredConnection | null> {
+  const current = await locked(readConnection);
+  return since === generation && current?.deviceId === connection.deviceId && current.origin === connection.origin ? current : null;
+}
+
+/** Sends one /sync, with fewer sessions when they don't fit. `since` is the generation the exchange began in. */
+async function postSync(connection: StoredConnection, since: number, token: string, request: CoachSyncRequest): Promise<CoachSyncResponse> {
   let body = request;
   let json = JSON.stringify(body);
   const halve = () => {
@@ -414,7 +471,16 @@ async function postSync(connection: StoredConnection, token: string, request: Co
     json = JSON.stringify(body);
   };
   while (body.stats?.sessions.length && utf8Bytes(json) > COACH_LIMITS.bodyBytes) halve();
-  const send = () => call(connection.origin, 'POST', '/sync', { token, json });
+  const send = async () => {
+    // Every time, because the athlete may have changed their mind while the last request was out.
+    const current = await stillConnected(connection, since);
+    if (!current) throw new Disconnected();
+    if (!current.shareHealth) {
+      body = withoutHealth(body);
+      json = JSON.stringify(body);
+    }
+    return call(current.origin, 'POST', '/sync', { token, json });
+  };
   let reply: unknown;
   try {
     reply = await send();
@@ -424,8 +490,11 @@ async function postSync(connection: StoredConnection, token: string, request: Co
     reply = await send();
   }
   const r = reply as Partial<CoachSyncResponse> | null;
-  if (!r || typeof r !== 'object' || !Array.isArray(r.workouts) || !Array.isArray(r.withdrawn)) throw new CoachError('server');
-  return { accepted: r.accepted !== false, seq: Number.isSafeInteger(r.seq) ? r.seq! : 0, needCatalog: r.needCatalog === true, workouts: r.workouts, withdrawn: r.withdrawn };
+  // Something else answered, a web page for instance: as good as no answer.
+  if (!r || typeof r.accepted !== 'boolean' || typeof r.needCatalog !== 'boolean' || typeof r.seq !== 'number' || !Number.isSafeInteger(r.seq) || !Array.isArray(r.workouts) || !Array.isArray(r.withdrawn)) {
+    throw new CoachError('server');
+  }
+  return { accepted: r.accepted, seq: r.seq, needCatalog: r.needCatalog, workouts: r.workouts, withdrawn: r.withdrawn };
 }
 
 // ---------------------------------------------------------------- what the coach sends
@@ -445,74 +514,90 @@ function whileConnected(deviceId: string, work: (map: WorkoutMap) => Promise<voi
 }
 
 async function applyReply(deviceId: string, reply: CoachSyncResponse): Promise<Changes> {
+  const workouts = reply.workouts.slice(0, REPLY_MAX.workouts);
+  // Only the coach's own workouts are the coach's to take away.
+  const withdrawn = [...new Set(reply.withdrawn.filter((id) => typeof id === 'string' && isCoachWorkoutId(id) && id.length <= 200))].slice(0, REPLY_MAX.withdrawn);
   const changes = noChanges();
-  const exerciseIds = reply.workouts.length ? new Set((await listExercises()).map((e) => e.id)) : new Set<string>();
-  for (const raw of reply.workouts) {
-    const check = checkCoachWorkout(raw, { exerciseIds, problems: validateStructure, now: deps.now() });
-    if (!check) continue;
-    const id = check.ok ? check.workout.id : check.id;
-    const revision = check.ok ? check.workout.revision : check.revision;
-    try {
-      await whileConnected(deviceId, async (map) => {
-        const now = deps.now();
-        const known = map.get(id);
-        if (known && revision <= knownRevision(known)) {
-          // Already dealt with; the server just hasn't heard, so it is acknowledged first next time.
-          map.set(id, { ...known, changedAt: now });
-          return;
+  if (!workouts.length && !withdrawn.length) return changes;
+  const exerciseIds = workouts.length ? new Set((await listExercises()).map((e) => e.id)) : new Set<string>();
+  try {
+    await whileConnected(deviceId, async (map) => {
+      for (const raw of workouts) {
+        try {
+          await applyWorkout(map, raw, exerciseIds, changes);
+        } catch {
+          // Not saved and not acknowledged, so the server sends it again.
+          console.warn('[rematch] a coach workout could not be saved');
         }
-        if (!check.ok) {
-          const error = check.reason.slice(0, 200);
-          map.set(
-            id,
-            known && known.state !== 'rejected'
-              ? { ...known, refused: { revision, error }, changedAt: now }
-              : { revision, notes: [], suggestedDay: null, publishedAt: now, installedAt: now, seen: true, state: 'rejected', error, changedAt: now },
-          );
-          changes.rejected.push(id);
-          return;
+      }
+      for (const id of withdrawn) {
+        try {
+          await applyWithdrawal(map, id, changes);
+        } catch {
+          console.warn('[rematch] a coach workout could not be archived');
         }
-        const { workout } = check;
-        await saveCoachWorkout(workout);
-        map.set(id, {
-          revision,
-          notes: workout.notes,
-          suggestedDay: workout.suggestedDay,
-          publishedAt: workout.publishedAt,
-          installedAt: now,
-          seen: false,
-          state: 'installed',
-          changedAt: now,
-        });
-        (known && known.state !== 'rejected' ? changes.updated : changes.installed).push(id);
-      });
-    } catch {
-      // Not saved and not acknowledged, so the server sends it again.
-      console.warn('[rematch] a coach workout could not be saved');
-    }
-  }
-  for (const id of reply.withdrawn) {
-    // Only the coach's own workouts are the coach's to take away.
-    if (typeof id !== 'string' || !isCoachWorkoutId(id) || id.length > 200) continue;
-    try {
-      await whileConnected(deviceId, async (map) => {
-        const now = deps.now();
-        const known = map.get(id);
-        await archiveCustomWorkout(id);
-        map.set(id, {
-          ...(known ?? { notes: [], suggestedDay: null, publishedAt: now, installedAt: now, seen: true }),
-          revision: known ? knownRevision(known) : 1,
-          refused: undefined,
-          state: 'archived',
-          changedAt: now,
-        });
-        if (known?.state !== 'archived') changes.archived.push(id);
-      });
-    } catch {
-      console.warn('[rematch] a coach workout could not be archived');
-    }
+      }
+    });
+  } catch {
+    // Nothing was noted, so nothing is acknowledged and the server sends it all again.
+    console.warn('[rematch] the coach workouts could not be noted');
+    return noChanges();
   }
   return changes;
+}
+
+async function applyWorkout(map: WorkoutMap, raw: unknown, exerciseIds: ReadonlySet<string>, changes: Changes): Promise<void> {
+  const now = deps.now();
+  const check = checkCoachWorkout(raw, { exerciseIds, problems: validateStructure, now });
+  if (!check) return;
+  const id = check.ok ? check.workout.id : check.id;
+  const revision = check.ok ? check.workout.revision : check.revision;
+  const known = map.get(id);
+  // One that never made it onto this phone is welcome under any number, once it can be used.
+  if (known && revision <= knownRevision(known) && (wasInstalled(known) || (!check.ok && known.state === 'rejected'))) {
+    // Already dealt with; the server just hasn't heard, so it is acknowledged first next time.
+    map.set(id, { ...known, changedAt: now });
+    return;
+  }
+  if (!check.ok) {
+    const error = check.reason.slice(0, 200);
+    map.set(
+      id,
+      known && wasInstalled(known)
+        ? { ...known, refused: { revision, error }, changedAt: now }
+        : { revision, notes: [], suggestedDay: null, publishedAt: now, installedAt: now, seen: true, state: 'rejected', error, changedAt: now },
+    );
+    changes.rejected.push(id);
+    return;
+  }
+  const { workout } = check;
+  await saveCoachWorkout(workout);
+  map.set(id, {
+    revision,
+    notes: workout.notes,
+    suggestedDay: workout.suggestedDay,
+    publishedAt: workout.publishedAt,
+    installedAt: now,
+    seen: false,
+    state: 'installed',
+    changedAt: now,
+  });
+  (wasInstalled(known) ? changes.updated : changes.installed).push(id);
+}
+
+async function applyWithdrawal(map: WorkoutMap, id: string, changes: Changes): Promise<void> {
+  const now = deps.now();
+  const known = map.get(id);
+  await archiveCustomWorkout(id);
+  map.set(id, {
+    ...(known ?? { notes: [], suggestedDay: null, publishedAt: now, installedAt: now, seen: true }),
+    revision: known ? knownRevision(known) : 1,
+    refused: undefined,
+    state: 'archived',
+    ...(wasInstalled(known) ? {} : { neverInstalled: true }),
+    changedAt: now,
+  });
+  if (known?.state !== 'archived') changes.archived.push(id);
 }
 
 // ---------------------------------------------------------------- sync
@@ -534,6 +619,7 @@ function exclusively(work: () => Promise<CoachSyncResult>): Promise<CoachSyncRes
 
 /** Remembers what went wrong and turns it into a result. */
 async function settleFailure(connection: StoredConnection, error: unknown): Promise<CoachSyncResult> {
+  if (error instanceof Disconnected) return { ok: false, reason: 'not-connected' };
   if (!(error instanceof CoachError)) throw error;
   const { reason, detail, retryAfterMs } = error;
   if (reason === 'unauthorized') await dropConnection(connection.deviceId);
@@ -542,20 +628,22 @@ async function settleFailure(connection: StoredConnection, error: unknown): Prom
 }
 
 async function runSync(force: boolean): Promise<CoachSyncResult> {
+  const since = generation;
   const connection = await readConnection();
   if (!connection) return { ok: false, reason: 'not-connected' };
   const now = deps.now();
-  if (connection.retryAt !== null && now < connection.retryAt) return { ok: false, reason: 'rate-limited' };
+  // Further ahead than was ever agreed to: the clock has been set back since.
+  if (connection.retryAt !== null && now < connection.retryAt && connection.retryAt - now <= MAX_RETRY_AFTER_MS) return { ok: false, reason: 'rate-limited' };
   const isRecent = (at: number | null) => at !== null && now >= at && now - at < AUTO_SYNC_MS;
   if (!force) {
-    if (!connection.due && isRecent(connection.lastSyncAt)) return { ok: true, skipped: true, ...noChanges() };
+    if (!connection.due && isRecent(connection.lastAttemptAt)) return { ok: true, skipped: true, ...noChanges() };
     // A refused request is not worth repeating every time the app is opened.
     if (connection.lastError === 'invalid' && isRecent(connection.lastAttemptAt)) return { ok: false, reason: 'invalid' };
   }
 
   let token: string | null;
   try {
-    token = await deps.tokens.get();
+    token = await tokenOf(connection);
   } catch {
     // The keychain is locked or busy. The token may well still be there.
     return { ok: false, reason: 'offline' };
@@ -563,23 +651,19 @@ async function runSync(force: boolean): Promise<CoachSyncResult> {
   // This happens on a phone set up from another one's backup: the token stays behind, by design.
   if (!token) return settleFailure(connection, new CoachError('unauthorized'));
 
-  const { catalog, version: catalogVersion } = await buildCatalog();
+  // Before the snapshot is made, so that news arriving meanwhile is due again. `lastSeq` covers the replies as well.
   const seq = Math.max(now, (connection.lastSeq ?? 0) + 1);
-  const base = { seq, app: { version: deps.app.version, catalogVersion }, ...whereAndWhen() };
-  const needsCatalog = connection.catalogVersion !== catalogVersion;
-  const stats = await buildStats(connection.shareHealth, now);
-  const coachWorkouts = acksOf(await currentWorkouts());
-  // Disconnected, erased or changed its mind about health data while this was being put together.
   const latest = await updateConnection(connection.deviceId, () => ({ lastAttemptAt: now, lastSeq: seq, due: false }));
   if (!latest) return { ok: false, reason: 'not-connected' };
-  if (!latest.shareHealth) {
-    delete stats.health;
-    for (const session of stats.sessions) delete session.kcal;
-  }
+  const { catalog, version: catalogVersion } = await buildCatalog();
+  const base = { seq, app: { version: deps.app.version, catalogVersion }, ...whereAndWhen() };
+  const needsCatalog = connection.catalogVersion !== catalogVersion;
+  const stats = await buildStats(latest.shareHealth, now);
+  const coachWorkouts = acksOf(await currentWorkouts());
 
   let reply: CoachSyncResponse;
   try {
-    reply = await postSync(connection, token, { ...base, ...(needsCatalog ? { catalog } : {}), stats, coachWorkouts });
+    reply = await postSync(connection, since, token, { ...base, ...(needsCatalog ? { catalog } : {}), stats, coachWorkouts });
   } catch (error) {
     return settleFailure(connection, error);
   }
@@ -590,8 +674,6 @@ async function runSync(force: boolean): Promise<CoachSyncResult> {
     retryAt: null,
     catalogVersion: reply.needCatalog ? null : catalogVersion,
     lastSeq: Math.max(c.lastSeq, reply.seq),
-    // Still due when the snapshot was refused as old, or something changed since it was made.
-    due: c.due || !reply.accepted,
   }));
   if (!synced) return { ok: false, reason: 'not-connected' };
   if (!anyChange(changes)) return { ok: true, skipped: false, ...changes };
@@ -599,15 +681,15 @@ async function runSync(force: boolean): Promise<CoachSyncResult> {
   useSettings.getState().touch();
   // Tell the coach right away what became of it. The snapshot is the one just sent, so its number stays.
   try {
-    const followUp = await postSync(connection, token, { ...base, ...(reply.needCatalog ? { catalog } : {}), coachWorkouts: acksOf(await currentWorkouts()) });
+    const followUp = await postSync(connection, since, token, { ...base, ...(reply.needCatalog ? { catalog } : {}), coachWorkouts: acksOf(await currentWorkouts()) });
     const more = await applyReply(connection.deviceId, followUp);
-    await updateConnection(connection.deviceId, () => ({ catalogVersion: followUp.needCatalog ? null : catalogVersion, ...(anyChange(more) ? { due: true } : {}) }));
+    await updateConnection(connection.deviceId, (c) => ({ catalogVersion: followUp.needCatalog ? null : catalogVersion, lastSeq: Math.max(c.lastSeq, followUp.seq) }));
     if (anyChange(more)) useSettings.getState().touch();
     for (const key of Object.keys(changes) as (keyof Changes)[]) changes[key] = [...new Set([...changes[key], ...more[key]])];
   } catch (error) {
     // The workouts are here and the statistics are there: only the acknowledgement waits for the next sync.
     const failure = await settleFailure(connection, error);
-    if (!failure.ok && failure.reason === 'unauthorized') return failure;
+    if (!failure.ok && (failure.reason === 'unauthorized' || failure.reason === 'not-connected')) return failure;
   }
   return { ok: true, skipped: false, ...changes };
 }
@@ -615,6 +697,30 @@ async function runSync(force: boolean): Promise<CoachSyncResult> {
 /** Sends the statistics and installs what the coach made. Without `force`, at most every 15 minutes. Never throws. */
 export async function syncWithCoach(options: { force?: boolean } = {}): Promise<CoachSyncResult> {
   return running ?? exclusively(() => runSync(!!options.force));
+}
+
+let soon: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * There is news for the coach, a finished workout or what the athlete said about it: syncs a moment
+ * later, whenever the last one was. Calls close together make one sync, and if the app is closed
+ * first, the next start sends it. Never throws.
+ */
+export function syncWithCoachSoon(): Promise<void> {
+  return quietly('noting news', undefined, async () => {
+    const connected = await locked(async () => {
+      const c = await readConnection();
+      if (c) await setMetaValue(CONNECTION_KEY, JSON.stringify({ ...c, due: true }));
+      return !!c;
+    });
+    if (!connected) return;
+    clearTimeout(soon);
+    soon = setTimeout(async () => {
+      // A sync already under way may have made its snapshot before the news.
+      while (running) await running;
+      await syncWithCoach();
+    }, deps.soonMs);
+  });
 }
 
 // ---------------------------------------------------------------- connection
@@ -640,26 +746,29 @@ async function goodbye(origin: string, token: string): Promise<void> {
   await call(origin, 'DELETE', '/device', { token, timeoutMs: GOODBYE_TIMEOUT_MS }).catch(() => undefined);
 }
 
-async function runPairing(link: { origin: string; code: string }, shareHealth: boolean): Promise<CoachSyncResult> {
+async function runPairing(link: { origin: string; code: string }, shareHealth: boolean, since: number): Promise<CoachSyncResult> {
   const address = parseCoachOrigin(link.origin);
   if (!address.ok || !link.code) return { ok: false, reason: 'invalid' };
+  if (since !== generation) return { ok: false, reason: 'not-connected' };
   const request: CoachPairRequest = { code: link.code, device: { name: DEVICE_NAMES[deps.app.platform], platform: deps.app.platform, appVersion: deps.app.version } };
   let token: string;
   let deviceId: string;
   try {
     const reply = (await call(address.origin, 'POST', '/pair', { json: JSON.stringify(request) })) as { token?: unknown; deviceId?: unknown } | null;
-    if (typeof reply?.token !== 'string' || !reply.token || typeof reply.deviceId !== 'string' || !reply.deviceId) throw new CoachError('server');
+    // Printable and short: the token has to fit into a header and into the keychain.
+    if (typeof reply?.token !== 'string' || !/^[\x21-\x7e]{1,1000}$/.test(reply.token) || typeof reply.deviceId !== 'string' || !reply.deviceId || reply.deviceId.length > 200) throw new CoachError('server');
     ({ token, deviceId } = reply as { token: string; deviceId: string });
   } catch (error) {
     if (!(error instanceof CoachError)) throw error;
     return { ok: false, reason: error.reason, ...(error.detail ? { message: error.detail } : {}) };
   }
 
-  const before = await readConnection();
-  const oldToken = before ? await deps.tokens.get().catch(() => null) : null;
+  let replaced: { origin: string; token: string } | null = null;
   try {
-    await locked(async () => {
-      await deps.tokens.set(token);
+    replaced = await locked(async () => {
+      if (since !== generation) throw new Disconnected();
+      const before = await readConnection();
+      const oldToken = before ? await tokenOf(before).catch(() => null) : null;
       const connection: StoredConnection = {
         origin: address.origin,
         deviceId,
@@ -673,43 +782,62 @@ async function runPairing(link: { origin: string; code: string }, shareHealth: b
         lastSeq: 0,
         due: false,
       };
-      await setMetaValue(CONNECTION_KEY, JSON.stringify(connection));
+      try {
+        await deps.tokens.set(sealToken(address.origin, deviceId, token));
+        await setMetaValue(CONNECTION_KEY, JSON.stringify(connection));
+      } catch (error) {
+        // Both or neither: the connection from before keeps the token from before.
+        const undo = before && oldToken ? deps.tokens.set(sealToken(before.origin, before.deviceId, oldToken)) : deps.tokens.delete();
+        await undo.catch(() => console.warn('[rematch] coach token could not be put back'));
+        throw error;
+      }
+      return before && oldToken ? { origin: before.origin, token: oldToken } : null;
     });
-  } catch {
+  } catch (error) {
     await goodbye(address.origin, token);
+    if (error instanceof Disconnected) return { ok: false, reason: 'not-connected' };
     return { ok: false, reason: 'invalid', message: 'This device could not store the connection safely.' };
   }
   // The device this replaces has nothing left to say.
-  if (before && oldToken && oldToken !== token) await goodbye(before.origin, oldToken);
+  if (replaced && replaced.token !== token) await goodbye(replaced.origin, replaced.token);
   return runSync(true);
 }
 
 /** Exchanges the code for a token, then runs the first sync. Paired but not synced is possible: see `getCoachConnection`. */
 export async function pairWithCoach(link: { origin: string; code: string }, options: { shareHealth: boolean }): Promise<CoachSyncResult> {
+  const since = generation;
   while (running) await running;
-  return exclusively(() => runPairing(link, options.shareHealth));
+  return exclusively(() => runPairing(link, options.shareHealth, since));
 }
 
 /** Takes effect with the next sync, which no longer waits its 15 minutes. */
 export function setCoachShareHealth(on: boolean): Promise<void> {
-  return quietly('changing health sharing', undefined, async () => {
-    const c = await readConnection();
-    if (c && c.shareHealth !== on) await updateConnection(c.deviceId, () => ({ shareHealth: on, due: true }));
-  });
+  // Queued at once, so that no request can slip out before it.
+  return quietly('changing health sharing', undefined, () =>
+    locked(async () => {
+      const c = await readConnection();
+      if (c && c.shareHealth !== on) await setMetaValue(CONNECTION_KEY, JSON.stringify({ ...c, shareHealth: on, due: true }));
+    }),
+  );
 }
 
-/** Ends the connection on both sides. Installed workouts stay. */
+/** Ends the connection here first, then tells the coach. Installed workouts stay. */
 export function disconnectCoach(): Promise<void> {
+  generation += 1;
   return quietly('disconnecting', undefined, async () => {
-    const c = await readConnection();
-    const token = c ? await deps.tokens.get().catch(() => null) : null;
-    if (c && token) await goodbye(c.origin, token);
-    await dropConnection();
+    const last = await locked(async () => {
+      const c = await readConnection();
+      const token = c ? await tokenOf(c).catch(() => null) : null;
+      await clearConnection();
+      return c && token ? { origin: c.origin, token } : null;
+    });
+    if (last) await goodbye(last.origin, last.token);
   });
 }
 
 /** Erasing everything: the connection, its token and what is known about coach workouts. Calls nobody. */
 export async function forgetCoach(): Promise<void> {
+  generation += 1;
   await dropConnection();
   await locked(() => setMetaValue(WORKOUTS_KEY, null));
 }
