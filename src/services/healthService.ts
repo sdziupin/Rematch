@@ -355,7 +355,8 @@ export async function getSessionHeartRate(sessionId: string): Promise<HeartRateS
 /** The active energy REMATCH estimates for a session, in kcal. Null while syncing is off or without a plausible weight. */
 export async function getSessionEnergy(sessionId: string): Promise<number | null> {
   if (!RematchHealth || !useSettings.getState().healthSync) return null;
-  const cached = (await getCachedHealthSnapshot())?.vitals?.bodyMassKg;
-  const bodyMassKg = cached ?? (await RematchHealth.getBodyMassKg().catch(() => null));
+  // The weight the export reads comes first, so the number on screen is the one written to the health store.
+  const fresh = await RematchHealth.getBodyMassKg().catch(() => null);
+  const bodyMassKg = fresh ?? (await getCachedHealthSnapshot())?.vitals?.bodyMassKg ?? null;
   return (await draftFor(sessionId, bodyMassKg))?.energyKcal ?? null;
 }
