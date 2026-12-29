@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, AppState, Platform, StyleSheet, Text, View } from 'react-native';
 import { Stack, useRouter, type Href } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import Constants from 'expo-constants';
 import { useFonts } from 'expo-font';
 import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold } from '@expo-google-fonts/inter';
 import { InterTight_600SemiBold, InterTight_700Bold } from '@expo-google-fonts/inter-tight';
@@ -11,10 +12,12 @@ import { claimTab, takeOverTab } from '../src/db/tabLock';
 import { localDateKey } from '../src/content/daily';
 import { initDatabase } from '../src/db/seed';
 import { getProfile } from '../src/db/repository';
+import { configureCoach, syncWithCoach } from '../src/services/coachService';
+import { coachTokens } from '../src/services/coachToken';
 import { loadDeviceSettings } from '../src/services/deviceSettings';
 import { initTheme } from '../src/services/themeService';
 import { refreshGlances } from '../src/services/glanceService';
-import { syncRecentSessionsToHealth } from '../src/services/healthService';
+import { getCachedHealthSnapshot, syncRecentSessionsToHealth } from '../src/services/healthService';
 import { configureNotifications, observeNotificationTaps } from '../src/services/notificationService';
 import { settleRewards } from '../src/services/rewardService';
 import { useSettings } from '../src/store/settingsStore';
@@ -42,6 +45,14 @@ async function boot(): Promise<'ready' | 'elsewhere' | 'no-storage'> {
   const device = await loadDeviceSettings();
   initTheme(device.appearance, device.accent);
   configureNotifications();
+  configureCoach({
+    tokens: coachTokens,
+    health: getCachedHealthSnapshot,
+    app: {
+      version: Constants.expoConfig?.version ?? '0.0.0',
+      platform: Platform.OS === 'ios' || Platform.OS === 'android' ? Platform.OS : 'web',
+    },
+  });
   return 'ready';
 }
 
@@ -173,6 +184,19 @@ function Glances() {
       useSettings.getState().touch();
     });
     return () => sub.remove();
+  }, []);
+
+  // The coach gets the latest training and hands over new workouts. Does nothing until the phone
+  // is paired, and at most every 15 minutes after that.
+  useEffect(() => {
+    const t = setTimeout(() => void syncWithCoach(), 3000);
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') void syncWithCoach();
+    });
+    return () => {
+      clearTimeout(t);
+      sub.remove();
+    };
   }, []);
 
   useEffect(() => observeNotificationTaps((url) => router.navigate(url as Href)), [router]);

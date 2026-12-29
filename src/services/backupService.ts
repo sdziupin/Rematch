@@ -2,10 +2,12 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { getDb, withTransaction, type Db } from '../db/client';
 import { NOTHING_ANSWERED, versionIdentity } from '../db/contentSync';
 import { SCHEMA_VERSION } from '../db/migrations';
+import { setMetaValue } from '../db/repository';
 import * as schema from '../db/schema';
 import { isBetterScore } from '../domain/rematch';
 import type { WorkoutStructure } from '../domain/types';
 import { createId } from '../domain/id';
+import { forgetCoach } from './coachService';
 import { toScore } from './sessionService';
 
 export const BACKUP_FORMAT = 'rematch-backup';
@@ -252,8 +254,10 @@ export async function restoreBackup(backup: Backup): Promise<{ sessions: number;
   });
 }
 
-/** Wipes personal data (history, PBs, programs, custom workouts, everything the athlete said about themselves) and resets onboarding. */
+/** Wipes personal data (history, PBs, programs, custom workouts, everything the athlete said about themselves, the coach connection, what Health told us) and resets onboarding. */
 export async function resetAllData() {
+  // First, so a sync that is still running has nothing left to write to.
+  await forgetCoach();
   const empty: Backup = {
     format: BACKUP_FORMAT,
     version: BACKUP_VERSION,
@@ -262,6 +266,8 @@ export async function resetAllData() {
     data: { profile: [], workouts: [], versions: [], variants: [], sessions: [], events: [], checkpoints: [], results: [], feedback: [], enrollments: [] },
   };
   await restoreBackup(empty);
+  await setMetaValue('health.snapshot', null);
+  await setMetaValue('health.scope', null);
   const now = Date.now();
   await getDb().update(schema.userProfile).set({ ...NOTHING_ANSWERED, displayName: null, createdAt: now, updatedAt: now });
 }
