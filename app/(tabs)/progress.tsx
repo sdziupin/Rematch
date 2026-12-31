@@ -23,11 +23,11 @@ import { battleStyle, finalMood } from '../../src/domain/battle';
 import { byMonth, dayInMonth, filterHistory, HISTORY_FILTER_LABEL, HISTORY_FILTERS, type HistoryFilter } from '../../src/domain/history';
 import type { Medal } from '../../src/domain/medals';
 import { monstersBeaten, rankFor, RANKS } from '../../src/domain/ranks';
-import { monthOf, recapInSeason, recapOf } from '../../src/domain/recap';
+import { monthOf, recapOf, seasonRecap } from '../../src/domain/recap';
 import { SCALING_LABELS } from '../../src/domain/scaling';
 import type { PartialKey, ScalingCategory } from '../../src/domain/types';
 import { compareScores } from '../../src/domain/rematch';
-import { formatDelta, formatMinutes, formatRepDelta, formatScore, plural, relativeDay } from '../../src/domain/utils';
+import { formatGap, formatMinutes, formatRepDelta, formatScore, plural, relativeDay } from '../../src/domain/utils';
 import { useLayout } from '../../src/hooks/useLayout';
 import {
   allowHealthReads,
@@ -169,11 +169,11 @@ export default function ProgressScreen() {
   }, [loot]);
 
   const months = useMemo(() => byMonth(filterHistory(history, filter)), [history, filter]);
-  /** What there is to look back on: this month, or whatever the season asks for. */
+  /** What there is to look back on: this month, or what the season asks for when somebody fell in it. */
   const lookBack = useMemo(() => {
     const now = Date.now();
-    const period = recapInSeason(now) ?? monthOf(now);
-    return { period, recap: recapOf(history, period) };
+    const period = monthOf(now);
+    return seasonRecap(history, now) ?? { period, recap: recapOf(history, period) };
   }, [history]);
 
   if (!stats) return <Screen>{null}</Screen>;
@@ -246,7 +246,7 @@ export default function ProgressScreen() {
           const comparable = b.attempts > 1 && counted(b.first) && counted(b.latest);
           const improved = comparable ? compareScores(toScore(b.latest), toScore(b.first)) : 0;
           const delta =
-            b.scoreType === 'reps' ? formatRepDelta((b.latest.scoreReps ?? 0) - (b.first.scoreReps ?? 0)) : formatDelta(b.latest.completionMs - b.first.completionMs);
+            b.scoreType === 'reps' ? formatRepDelta((b.latest.scoreReps ?? 0) - (b.first.scoreReps ?? 0)) : formatGap(b.latest.completionMs, b.first.completionMs);
           const medal = loot?.medals.get(b.workout.id)?.sizes[(b.first.workoutVariantId.split('-').pop() ?? 'full') as PartialKey];
           return (
             <Card

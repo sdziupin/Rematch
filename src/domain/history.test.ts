@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { byMonth, dayInMonth, filterHistory } from './history';
-import { dayLabel, searchable, weekLabel } from './utils';
+import { dayLabel, formatDuration, formatGap, searchable, weekLabel } from './utils';
 
 const entry = (at: Date, kind = 'benchmark', isPb = false) => ({ result: { createdAt: at.getTime(), completionMs: 10 * 60_000 }, workout: { kind }, isPb });
 const jan1 = new Date(2027, 0, 1, 0, 5);
@@ -23,6 +23,17 @@ test('the filters keep helpers and monsters apart', () => {
   assert.deepEqual(filterHistory(all, 'monsters').map((e) => e.workout?.kind), ['benchmark', 'flow', undefined]);
   assert.deepEqual(filterHistory(all, 'helpers').map((e) => e.workout?.kind), ['warmup', 'cooldown']);
   assert.deepEqual(filterHistory(all, 'bests').map((e) => e.workout?.kind), ['benchmark'], 'nobody races a warm-up');
+});
+
+test('the gap between two times on the screen adds up', () => {
+  // 8:31 against 10:34, with parts of a second behind both.
+  assert.deepEqual([511_900, 634_100].map(formatDuration), ['8:31', '10:34']);
+  assert.equal(formatGap(511_900, 634_100), '−2:03');
+  assert.equal(formatGap(634_100, 511_900), '+2:03');
+  assert.equal(formatGap(45_000, 60_900), '−15 sec');
+  // Close races are told in tenths.
+  assert.equal(formatGap(511_900, 513_300), '−1.4 sec');
+  assert.equal(formatGap(600_000, 590_050), '+9.9 sec');
 });
 
 test('search finds both kinds of apostrophe', () => {

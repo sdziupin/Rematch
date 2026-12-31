@@ -1,6 +1,5 @@
 import React from 'react';
 import { ActivityIndicator, View, type StyleProp, type ViewStyle } from 'react-native';
-import { useLayout } from '../hooks/useLayout';
 import { colors, fonts, radius, spacing, withAlpha, makeStyles } from '../theme';
 import { Icon, type IconName } from './Icon';
 import { PressableScale } from './motion';
@@ -33,9 +32,6 @@ export function Button({ title, onPress, variant = 'primary', size = 'md', disab
   const textColor =
     variant === 'primary' ? colors.onAccent : variant === 'danger' ? colors.text : variant === 'outline' ? colors.text : variant === 'ghost' ? colors.textSecondary : colors.text;
   const inactive = disabled || loading;
-  const { width, bigText } = useLayout();
-  // The label needs the room more than the edges do.
-  const tight = width < 360 || bigText;
   return (
     <PressableScale
       scaleTo={size === 'sm' ? 0.96 : 0.975}
@@ -60,13 +56,12 @@ export function Button({ title, onPress, variant = 'primary', size = 'md', disab
           { minHeight: HEIGHT[size], backgroundColor: hovered ? hoverBg : bg, opacity: inactive ? 0.45 : 1 },
           variant === 'outline' && styles.outline,
           variant === 'secondary' && styles.secondary,
-          tight && styles.tight,
-          size === 'sm' && styles.small,
           state.pressed && styles.pressed,
           style,
         ];
       }}
     >
+      <View style={[styles.edge, size === 'sm' && styles.edgeSmall]} />
       {loading ? (
         <ActivityIndicator color={textColor} />
       ) : (
@@ -77,6 +72,7 @@ export function Button({ title, onPress, variant = 'primary', size = 'md', disab
           </Text>
         </View>
       )}
+      <View style={[styles.edge, size === 'sm' && styles.edgeSmall]} />
     </PressableScale>
   );
 }
@@ -123,17 +119,19 @@ export function IconButton({ icon, onPress, label, size = 48, color = colors.tex
 
 const useStyles = makeStyles(() => ({
   base: {
+    flexDirection: 'row',
     borderRadius: radius.full,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: 4,
   },
   secondary: { borderWidth: 1, borderColor: colors.border },
   outline: { borderWidth: 1, borderColor: colors.borderStrong },
-  small: { paddingHorizontal: 14 },
-  tight: { paddingHorizontal: 12 },
+  // The room at the ends goes to the label before the label is cut.
+  edge: { width: spacing.lg - 4, flexShrink: 1e6 },
+  edgeSmall: { width: 10 },
   pressed: { opacity: 0.86 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, maxWidth: '100%' },
+  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexShrink: 1 },
   text: { fontFamily: fonts.semibold, letterSpacing: -0.15, flexShrink: 1 },
   iconButton: { alignItems: 'center', justifyContent: 'center' },
 }));

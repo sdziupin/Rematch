@@ -122,10 +122,10 @@ export default function ExercisesScreen() {
                 {i < drawn && <ExerciseAnimation exerciseId={e.id} category={e.category} size={demoSize} playing={hovered === e.id} background={null} />}
               </View>
               <View style={styles.tileText}>
-                <Text style={styles.tileName} numberOfLines={1}>
+                <Text style={styles.tileName} numberOfLines={3}>
                   {e.name}
                 </Text>
-                <Text style={[styles.tileMeta, limitLabel(e.id, athlete) && { color: colors.behind }]} numberOfLines={1}>
+                <Text style={[styles.tileMeta, limitLabel(e.id, athlete) && { color: colors.behind }]} numberOfLines={2}>
                   {limitLabel(e.id, athlete) ?? (parseJsonArray(e.primaryMusclesJson).map((m) => MUSCLE_LABELS[m as MuscleId] ?? m).join(', ') || titleCase(e.category))}
                 </Text>
               </View>
@@ -146,7 +146,8 @@ const useStyles = makeStyles(() => ({
   mapNote: { ...typography.caption, color: colors.textMuted },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   count: { ...typography.caption, color: colors.textMuted, marginTop: spacing.md, marginBottom: spacing.sm + 4 },
-  tile: { backgroundColor: colors.surface, borderRadius: radius.xl, borderWidth: 1, borderColor: colors.border, overflow: 'hidden' },
+  // As tall as its neighbour, whichever of the two has the longer name.
+  tile: { flexGrow: 1, backgroundColor: colors.surface, borderRadius: radius.xl, borderWidth: 1, borderColor: colors.border, overflow: 'hidden' },
   tileHover: { borderColor: colors.borderStrong },
   tileArt: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceRaised, paddingVertical: 4 },
   tileText: { paddingHorizontal: 14, paddingVertical: 12, gap: 2 },

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { monthOf, neighbour, periodOf, pileIn, pileRows, recapInSeason, recapOf, yearOf } from './recap';
+import { monthOf, neighbour, periodOf, pileIn, pileRows, recapInSeason, recapOf, seasonRecap, yearOf } from './recap';
 
 const at = (y: number, m: number, d: number, h = 9) => new Date(y, m - 1, d, h).getTime();
 let n = 0;
@@ -32,6 +32,15 @@ test('the year comes up around New Year, a month right after it ended', () => {
   assert.equal(recapInSeason(at(2027, 1, 8)), null);
   assert.equal(recapInSeason(at(2027, 3, 3))!.key, '2027-02');
   assert.equal(recapInSeason(at(2027, 3, 4)), null);
+});
+
+test('a year in which nobody fell is not brought up again', () => {
+  const thisYear = [entry('fridge', at(2027, 1, 3)), entry('ufo', at(2026, 12, 20), { left: true })];
+  assert.equal(seasonRecap(thisYear, at(2027, 1, 5)), null);
+  const both = [...thisYear, entry('yeti', at(2026, 12, 21))];
+  assert.equal(seasonRecap(both, at(2027, 1, 5))!.period.key, '2026');
+  assert.deepEqual(seasonRecap(both, at(2027, 1, 5))!.recap.downed.map((d) => d.workoutId), ['w-yeti']);
+  assert.equal(seasonRecap(both, at(2027, 1, 9)), null);
 });
 
 test('a month counts its own sessions and knows what is new in it', () => {

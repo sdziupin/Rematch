@@ -30,7 +30,7 @@ import { monstersBeaten, rankFor, type RankProgress } from '../../src/domain/ran
 import { compareScores } from '../../src/domain/rematch';
 import { SCALING_LABELS } from '../../src/domain/scaling';
 import type { PartialKey, ScalingCategory, WorkoutFormat } from '../../src/domain/types';
-import { formatDelta, formatDuration, formatRepDelta, formatReps, formatScore, relativeDay, titleCase } from '../../src/domain/utils';
+import { formatDuration, formatGap, formatRepDelta, formatReps, formatScore, relativeDay, titleCase } from '../../src/domain/utils';
 import { guessReps, repsInSet } from '../../src/engine/count';
 import { isTimedIntervals, roundNoun } from '../../src/engine/workoutEngine';
 import { useCounts } from '../../src/hooks/useCounts';
@@ -287,13 +287,13 @@ export default function ResultScreen() {
   const versus = comparison
     ? reps
       ? `vs ${formatReps(comparison.opponentReps ?? 0)} · ${formatRepDelta((comparison.youReps ?? 0) - (comparison.opponentReps ?? 0))}`
-      : `vs ${formatDuration(comparison.opponentMs)} · ${formatDelta(comparison.deltaMs)}`
+      : `vs ${formatDuration(comparison.opponentMs)} · ${formatGap(comparison.youMs, comparison.opponentMs)}`
     : null;
   const vsBest =
     raced && previousBest && !abandoned
       ? reps
         ? formatRepDelta((result.scoreReps ?? 0) - (previousBest.scoreReps ?? 0))
-        : formatDelta(result.completionMs - previousBest.completionMs)
+        : formatGap(result.completionMs, previousBest.completionMs)
       : null;
   const improved = previousBest ? compareScores(toScore(result), toScore(previousBest)) > 0 : false;
 

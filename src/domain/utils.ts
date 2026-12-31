@@ -53,6 +53,12 @@ export function formatDelta(ms: number): string {
   return `${sign}${min}:${rem.toString().padStart(2, '0')}`;
 }
 
+/** The gap between two times that are both on the screen. From ten seconds on it is that of the clocks as they read, so that it adds up. */
+export function formatGap(ms: number, againstMs: number): string {
+  const gap = ms - againstMs;
+  return formatDelta(Math.abs(gap) < 10_000 ? gap : (Math.floor(ms / 1000) - Math.floor(againstMs / 1000)) * 1000);
+}
+
 export function formatRepDelta(reps: number): string {
   const sign = reps > 0 ? '+' : reps < 0 ? '−' : '±';
   return `${sign}${Math.abs(reps)} rep${Math.abs(reps) === 1 ? '' : 's'}`;

@@ -20,7 +20,7 @@ import { getMetaValue, listWorkouts, loadWorkoutPlan, setMetaValue } from '../..
 import type { WorkoutRow } from '../../src/db/schema';
 import type { Medal } from '../../src/domain/medals';
 import { monstersBeaten, rankFor } from '../../src/domain/ranks';
-import { recapInSeason, recapOf, type Period, type Recap } from '../../src/domain/recap';
+import { recapInSeason, seasonRecap, type Period, type Recap } from '../../src/domain/recap';
 import type { PartialKey, WorkoutStructure } from '../../src/domain/types';
 import { formatScore, plural } from '../../src/domain/utils';
 import { useLayout } from '../../src/hooks/useLayout';
@@ -110,7 +110,6 @@ export default function TodayScreen() {
       listCoachWorkouts(),
     ]);
     const workouts = new Map(rows.map((w) => [w.id, w]));
-    const season = recapInSeason(now.getTime());
     const today = localDateKey(now);
     const doneToday = (id: string) => {
       const won = beaten.get(id);
@@ -134,7 +133,7 @@ export default function TodayScreen() {
       program: activeProgram && !activeProgram.progress.complete ? activeProgram : null,
       pbs,
       fromCoach: wanted ? workouts.get(wanted.workoutId)! : null,
-      lookBack: season ? { period: season, recap: recapOf(await listHistory(), season) } : null,
+      lookBack: recapInSeason(now.getTime()) ? seasonRecap(await listHistory(), now.getTime()) : null,
       inProgress: active ? workouts.get(active.workoutId)?.name ?? 'Workout' : null,
       bandPrompt: prompt === null && !daily.prefs.equipment.includes('band') && BAND_DAYS.has(daily.plan.theme.key),
       planPrompt: planPrompt === null && !daily.prefs.week,
@@ -400,7 +399,7 @@ export default function TodayScreen() {
   );
 
   // Around New Year, and in the first days of a month.
-  const recapCard = !!data.lookBack?.recap.downed.length && <RecapCard {...data.lookBack} />;
+  const recapCard = !!data.lookBack && <RecapCard {...data.lookBack} />;
 
   const planCard = data.planPrompt && (
     <Card style={styles.bar}>

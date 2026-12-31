@@ -67,7 +67,7 @@ export default function WorkoutDetailScreen() {
   const athlete = useSettings((st) => st.athlete);
   const params = useLocalSearchParams<{ id: string; variant?: string; program?: string; key?: string }>();
   const router = useRouter();
-  const { isWide, height, bigText } = useLayout();
+  const { isWide, width, height, bigText } = useLayout();
   const insets = useSafeAreaInsets();
   const [chosenSize, setPartialKey] = useState<PartialKey | null>((VARIANTS as string[]).includes(params.variant ?? '') ? (params.variant as PartialKey) : null);
   const partialKey = chosenSize ?? 'full';
@@ -514,7 +514,7 @@ export default function WorkoutDetailScreen() {
     <View style={styles.actions}>
       {rivals.length > 0 && rival ? (
         <View style={styles.rivals}>
-          {bigText ? null : <Text style={styles.rivalLabel}>Racing</Text>}
+          {bigText || width < 350 ? null : <Text style={styles.rivalLabel}>Racing</Text>}
           <Segmented options={rivals.map((r) => ({ key: r.key, label: r.label }))} value={rival.key} onChange={setPicked} fill style={styles.flex} />
           {results.length > 2 ? (
             <Button

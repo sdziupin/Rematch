@@ -152,6 +152,13 @@ export function recapOf(entries: readonly Entry[], { from, to }: Pick<Period, 'f
   return recap;
 }
 
+/** What the season asks to look back on, once there is somebody to look back at. */
+export function seasonRecap(entries: readonly Entry[], now: number): { period: Period; recap: Recap } | null {
+  const period = recapInSeason(now);
+  const recap = period && recapOf(entries, period);
+  return period && recap?.downed.length ? { period, recap } : null;
+}
+
 /** How a pile of `n` stands, the bottom row first: 4 is 3 + 1, 7 is 4 + 3. No row is wider than the one under it. */
 export function pileRows(n: number): number[] {
   if (n <= 0) return [];

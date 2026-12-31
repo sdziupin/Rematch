@@ -411,7 +411,7 @@ const useStyles = makeStyles(() => ({
   hint: { ...typography.caption, color: colors.textSecondary, flex: 1, marginTop: 1 },
   storage: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm + 2 },
   row: { flexDirection: 'row', gap: spacing.sm },
-  erase: { alignSelf: 'flex-start', marginTop: spacing.sm, paddingHorizontal: spacing.md + 2 },
+  erase: { alignSelf: 'flex-start', marginTop: spacing.sm, marginLeft: -6 },
   about: { gap: spacing.sm + 4 },
   version: { ...typography.caption, color: colors.textMuted },
 }));

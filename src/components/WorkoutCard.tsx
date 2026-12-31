@@ -100,11 +100,12 @@ export function MonsterLineup({ ids, size = 44, max = 5, style }: { ids: readonl
 const useStyles = makeStyles(() => ({
   fill: { flex: 1 },
   pressed: { opacity: 0.8 },
-  tile: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 9, paddingRight: spacing.md, borderRadius: radius.xl, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  tile: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 9, paddingRight: 14, borderRadius: radius.xl, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
   hover: { backgroundColor: colors.surfaceRaised },
   medal: { position: 'absolute', right: -7, bottom: -6 },
   check: { position: 'absolute', right: -3, bottom: -3, width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  // A name is never cut for what is written next to it: that goes under it instead.
+  titleRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 2 },
   name: { fontFamily: fonts.display, fontSize: 17, lineHeight: 22, letterSpacing: 0.1, color: colors.text, flexShrink: 1 },
   moves: { ...typography.caption, color: colors.textSecondary },
   kind: { ...typography.caption, color: colors.ahead, flexShrink: 0 },
