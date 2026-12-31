@@ -337,7 +337,7 @@ export default function BuilderScreen() {
           <Text style={styles.previewName} numberOfLines={1}>
             {name || 'Untitled'}
           </Text>
-          <Text style={styles.hint}>About {minutesLabel(minutes.min, minutes.max)}</Text>
+          <Text style={styles.hint}>{steps.length ? `About ${minutesLabel(minutes.min, minutes.max)}` : 'No movements yet. Easy win.'}</Text>
         </View>
         {id ? null : <Button title="Another face" icon="swap" variant="ghost" size="sm" onPress={() => setDraftId(`c-${createId()}`)} />}
       </View>

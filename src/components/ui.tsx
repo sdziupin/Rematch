@@ -416,7 +416,7 @@ export interface ListSection<T> {
  * A screen that is one long list, drawn a few rows at a time: every row can carry a whole drawing.
  * `header` scrolls along; items sit in `columns` columns.
  */
-export function ListScreen<T>({ header, sections, renderItem, keyOf, columns = 1, gap = spacing.sm + 2, footer }: { header: React.ReactElement; sections: ListSection<T>[]; renderItem: (item: T) => React.ReactElement; keyOf: (item: T) => string; columns?: number; gap?: number; footer?: React.ReactElement | null }) {
+export function ListScreen<T>({ header, sections, renderItem, keyOf, columns = 1, gap = spacing.sm + 2, footer }: { header: React.ReactElement; sections: ListSection<T>[]; /** `ends`: whether the row opens or closes its section, for rows that look like one card. */ renderItem: (item: T, ends: { first: boolean; last: boolean }) => React.ReactElement; keyOf: (item: T) => string; columns?: number; gap?: number; footer?: React.ReactElement | null }) {
   const styles = useStyles();
   const { gutter, isWide } = useLayout();
   const inner = [styles.inner, { paddingHorizontal: gutter, maxWidth: layout.maxContent }];
@@ -451,11 +451,11 @@ export function ListScreen<T>({ header, sections, renderItem, keyOf, columns = 1
             </View>
           ) : null
         }
-        renderItem={({ item: row }) => (
+        renderItem={({ item: row, index, section }) => (
           <View style={[inner, { flexDirection: 'row', gap, paddingBottom: gap }]}>
             {Array.from({ length: columns }, (_, i) => (
               <View key={i} style={styles.fill}>
-                {row[i] !== undefined ? renderItem(row[i]) : null}
+                {row[i] !== undefined ? renderItem(row[i], { first: index === 0, last: index === section.data.length - 1 }) : null}
               </View>
             ))}
           </View>

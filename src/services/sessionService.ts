@@ -2,6 +2,7 @@ import { and, desc, eq, inArray } from 'drizzle-orm';
 import { getDb, withTransaction, type Db } from '../db/client';
 import * as schema from '../db/schema';
 import { createId } from '../domain/id';
+import { hasMedals } from '../domain/medals';
 import { compareCheckpoints, compareScores, isBetterScore, isPbEligible, type OpponentCheckpoint } from '../domain/rematch';
 import type { ActiveWorkoutState, PartialKey, RematchComparison, ScalingCategory, ScoreLike, ScoreType, WorkoutStructure } from '../domain/types';
 import { createActiveState, type EngineEvent } from '../engine/workoutEngine';
@@ -549,15 +550,18 @@ export interface HistoryItem {
 }
 
 /** Every recorded result, newest first. */
-export async function listHistory(limit = 200): Promise<HistoryItem[]> {
+export async function listHistory(): Promise<HistoryItem[]> {
   const db = getDb();
-  const results = await db.select().from(schema.workoutResults).orderBy(desc(schema.workoutResults.createdAt)).limit(limit);
+  const results = await db.select().from(schema.workoutResults).orderBy(desc(schema.workoutResults.createdAt));
   if (results.length === 0) return [];
   const workouts = await db.select().from(schema.workouts).where(inArray(schema.workouts.id, [...new Set(results.map((r) => r.workoutId))]));
   const byId = new Map(workouts.map((w) => [w.id, w]));
   const pbs = await db.select({ resultId: schema.personalBests.resultId }).from(schema.personalBests);
   const pbIds = new Set(pbs.map((p) => p.resultId));
-  return results.map((result) => ({ result, workout: byId.get(result.workoutId) ?? null, isPb: pbIds.has(result.id) }));
+  return results.map((result) => {
+    const workout = byId.get(result.workoutId) ?? null;
+    return { result, workout, isPb: pbIds.has(result.id) && hasMedals(workout?.kind ?? 'benchmark') };
+  });
 }
 
 /** PB + latest result per workout for the current version's full variant (any scaling). */

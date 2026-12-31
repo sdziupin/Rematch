@@ -91,6 +91,19 @@ export function relativeDay(ts: number, now = Date.now()): string {
   return new Date(ts).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: diff > 300 ? 'numeric' : undefined });
 }
 
+const inWords = (ts: number, options: Intl.DateTimeFormatOptions) => new Date(ts).toLocaleDateString('en-US', options);
+
+/** "Thu, Dec 18" */
+export const dayLabel = (ts: number): string => inWords(ts, { weekday: 'short', month: 'short', day: 'numeric' });
+
+/** "Dec 8 – 14", "Dec 29 – Jan 4": from the first day of a week to its last. */
+export function weekLabel(weekStart: number): string {
+  const end = new Date(weekStart);
+  end.setDate(end.getDate() + 6);
+  const sameMonth = end.getMonth() === new Date(weekStart).getMonth();
+  return `${inWords(weekStart, { month: 'short', day: 'numeric' })} – ${sameMonth ? end.getDate() : inWords(end.getTime(), { month: 'short', day: 'numeric' })}`;
+}
+
 /** One movement's amounts across the rounds: "21, 15, 9", "10 down to 1", "2 up to 10 and back". */
 export function climbText(amounts: readonly number[], unit = ''): string {
   const n = amounts.length;

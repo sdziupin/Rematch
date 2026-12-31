@@ -101,6 +101,10 @@ const WeekWidget = createWidget<WeekWidgetProps>('RematchWeek', (props, env) => 
   );
 });
 
+/**
+ * `over`: the countdown ran out while the app was asleep. It says what that means instead of
+ * standing at 0:00. A running timer takes all the width it is offered, so each gets a frame.
+ */
 const WorkoutActivity = createLiveActivity<WorkoutActivityProps>('RematchWorkout', (props, env) => {
   'widget';
   const lime = '#D6F45B';
@@ -108,11 +112,9 @@ const WorkoutActivity = createLiveActivity<WorkoutActivityProps>('RematchWorkout
   const muted = '#A1A1A8';
   const blue = '#8BA8FF';
   const tone = props.deltaTone === 'ahead' ? lime : props.deltaTone === 'behind' ? '#FF7A59' : muted;
-  // The countdown ran out while the app was asleep: say what that means instead of standing at 0:00.
   const over = !!env.isStale && !props.paused;
   const step = over ? props.afterwards : props.step;
   const clockColor = props.paused || over ? muted : props.resting ? blue : text;
-  // A running timer takes all the width it is offered, so it gets a frame of its own.
   const clock = (size: number, width: number) => {
     const look = [
       font({ size, weight: 'bold' as const, design: 'rounded' as const }),

@@ -3,7 +3,7 @@ import { AppState, Pressable, Text, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { arenaTint, FocusLines } from '../../src/components/Arena';
 import { Button } from '../../src/components/Button';
-import { BodyMap, Heatmap, WeeklyBars } from '../../src/components/charts';
+import { BodyMap, ChartHeader, Heatmap, WeeklyBars } from '../../src/components/charts';
 import { showToast } from '../../src/components/Dialogs';
 import { HeroFigure } from '../../src/components/ExerciseAnimation';
 import { HealthCard } from '../../src/components/HealthCard';
@@ -12,12 +12,13 @@ import { MedalMark } from '../../src/components/Medal';
 import { MonsterTile } from '../../src/components/Monster';
 import { MedalCount, StickerCell } from '../../src/components/Rewards';
 import { Wardrobe } from '../../src/components/Wardrobe';
-import { Card, EmptyState, Grid, ListScreen, Pill, ProgressBar, Screen, ScreenHeader, Segmented, Stat, type ListSection } from '../../src/components/ui';
+import { Card, ChipRow, EmptyState, Grid, ListScreen, Pill, ProgressBar, Screen, ScreenHeader, Segmented, Stat, type ListSection } from '../../src/components/ui';
 import { STICKERS, type Sticker } from '../../src/content/stickers';
 import { MUSCLE_LABELS, type MuscleId } from '../../src/content/types';
 import { listWorkouts } from '../../src/db/repository';
 import type { WorkoutRow } from '../../src/db/schema';
 import { battleStyle, finalMood } from '../../src/domain/battle';
+import { byMonth, dayInMonth, filterHistory, HISTORY_FILTER_LABEL, HISTORY_FILTERS, type HistoryFilter } from '../../src/domain/history';
 import type { Medal } from '../../src/domain/medals';
 import { monstersBeaten, rankFor, RANKS } from '../../src/domain/ranks';
 import { SCALING_LABELS } from '../../src/domain/scaling';
@@ -65,20 +66,22 @@ export default function ProgressScreen() {
   const [stats, setStats] = useState<TrainingStats | null>(null);
   const [benchmarks, setBenchmarks] = useState<BenchmarkProgress[]>([]);
   const [history, setHistory] = useState<HistoryItem[]>([]);
+  const [filter, setFilter] = useState<HistoryFilter>('monsters');
   const [loot, setLoot] = useState<Loot | null>(null);
 
   useFocusEffect(
     useCallback(() => {
       (async () => {
-        const [s, b, h, w, won] = await Promise.all([getTrainingStats({ weeklyGoal, weekStartsOn }), getBenchmarkProgress(), listHistory(300), listWorkouts(), getBeaten()]);
+        const [s, b, h, w, won] = await Promise.all([getTrainingStats({ weeklyGoal, weekStartsOn }), getBenchmarkProgress(), listHistory(), listWorkouts(), getBeaten()]);
         setStats(s);
         setBenchmarks(b);
         setHistory(h);
         setWorkouts(w);
         setBeaten(won);
+        // What is known at once, then again in case something was still waiting to be handed out.
+        setLoot(await readLoot());
         await settleRewards();
-        const [medals, stickers, dares] = await Promise.all([getMedals(), getStickers(), daresDone()]);
-        setLoot({ medals, stickers, dares: dares.count });
+        setLoot(await readLoot());
       })().catch((error) => console.error('[rematch] progress failed to load', error));
     }, [revision, weeklyGoal, weekStartsOn]),
   );
@@ -155,11 +158,14 @@ export default function ProgressScreen() {
 
   /** The album: what is in it, the latest first, then the empty places. */
   const album = useMemo((): ListSection<Sticker>[] => {
-    const got = loot?.stickers;
-    const at = (s: Sticker) => got?.get(s.id)?.at ?? 0;
+    if (!loot) return [];
+    const got = loot.stickers;
+    const at = (s: Sticker) => got.get(s.id)?.at ?? 0;
     const data = [...STICKERS].sort((a, b) => at(b) - at(a));
-    return [{ key: 'stickers', title: `Stickers · ${got?.size ?? 0} of ${STICKERS.length}`, line: got?.size ? undefined : 'Not for what you beat, but for how.', data }];
+    return [{ key: 'stickers', title: `Stickers · ${got.size} of ${STICKERS.length}`, line: got.size ? undefined : 'Not for what you beat, but for how.', data }];
   }, [loot]);
+
+  const months = useMemo(() => byMonth(filterHistory(history, filter)), [history, filter]);
 
   if (!stats) return <Screen>{null}</Screen>;
 
@@ -189,12 +195,10 @@ export default function ProgressScreen() {
       </Card>
       <Grid columns={isWide ? 2 : 1}>
         <Card style={styles.chartCard}>
-          <ChartHeader title="Sessions per week" note={`Goal ${weeklyGoal}`} />
-          <WeeklyBars weeks={stats.weekly} goal={weeklyGoal} />
+          <WeeklyBars title="Sessions per week" weeks={stats.weekly} goal={weeklyGoal} />
         </Card>
         <Card style={styles.chartCard}>
-          <ChartHeader title="Last 18 weeks" note={stats.dayStreak > 0 ? `${stats.dayStreak}-day streak` : 'Train today to start a streak'} />
-          <Heatmap columns={stats.heatmap} />
+          <Heatmap title="Last 18 weeks" note={stats.dayStreak > 1 ? `${stats.dayStreak} days in a row` : stats.dayStreak === 1 ? 'A streak starts with one' : 'Train today to start a streak'} columns={stats.heatmap} />
         </Card>
       </Grid>
       {healthCard}
@@ -225,12 +229,19 @@ export default function ProgressScreen() {
     ) : (
       <Grid columns={Math.min(columns, 2)}>
         {benchmarks.map((b) => {
-          const improved = b.attempts > 1 ? compareScores(toScore(b.latest), toScore(b.first)) : 0;
+          // Timed sets from before the app asked how many: there is nothing to compare until somebody counts them.
+          const counted = (r: BenchmarkProgress['first']) => b.scoreType !== 'reps' || (r.scoreReps ?? 0) > 0;
+          const comparable = b.attempts > 1 && counted(b.first) && counted(b.latest);
+          const improved = comparable ? compareScores(toScore(b.latest), toScore(b.first)) : 0;
           const delta =
             b.scoreType === 'reps' ? formatRepDelta((b.latest.scoreReps ?? 0) - (b.first.scoreReps ?? 0)) : formatDelta(b.latest.completionMs - b.first.completionMs);
           const medal = loot?.medals.get(b.workout.id)?.sizes[(b.first.workoutVariantId.split('-').pop() ?? 'full') as PartialKey];
           return (
-            <Card key={`${b.workout.id}-${b.first.workoutVariantId}-${b.first.scalingCategory}`} onPress={() => router.push(`/workout/${b.workout.id}`)} style={styles.bench}>
+            <Card
+              key={`${b.workout.id}-${b.first.workoutVariantId}-${b.first.scalingCategory}`}
+              onPress={() => (counted(b.latest) ? router.push(`/workout/${b.workout.id}`) : router.push({ pathname: '/workout/result', params: { sessionId: b.latest.sessionId } }))}
+              style={styles.bench}
+            >
               <View style={styles.benchTop}>
                 <MonsterTile workoutId={b.workout.id} color={b.workout.identityColor} size={44} />
                 <View style={styles.flex}>
@@ -242,46 +253,18 @@ export default function ProgressScreen() {
                     {b.attempts} attempt{b.attempts === 1 ? '' : 's'} · {VARIANT_LABEL[b.first.workoutVariantId.split('-').pop() ?? ''] ?? 'Full'} · {SCALING_LABELS[b.first.scalingCategory as ScalingCategory] ?? b.first.scalingCategory}
                   </Text>
                 </View>
-                {b.attempts > 1 && <Pill label={delta} color={improved > 0 ? colors.ahead : improved < 0 ? colors.behind : undefined} />}
+                {comparable && <Pill label={delta} color={improved > 0 ? colors.ahead : improved < 0 ? colors.behind : undefined} />}
               </View>
               <View style={styles.benchStats}>
                 <Stat label="First" value={formatScore(b.first)} small style={styles.flex} />
                 <Stat label="Latest" value={formatScore(b.latest)} small style={styles.flex} />
                 <Stat label="Best" value={b.best ? formatScore(b.best) : '—'} color={colors.pb} small style={styles.flex} />
               </View>
+              {counted(b.latest) ? null : <Text style={styles.caption}>Nobody counted the reps. The result lets you do it now.</Text>}
             </Card>
           );
         })}
       </Grid>
-    );
-
-  const historyList =
-    history.length === 0 ? (
-      <EmptyState icon="list" title="No sessions yet" />
-    ) : (
-      <View style={styles.historyList}>
-        {history.map(({ result, workout, isPb }, i) => (
-          <Pressable
-            key={result.id}
-            onPress={() => router.push({ pathname: '/workout/result', params: { sessionId: result.sessionId } })}
-            accessibilityRole="button"
-            style={(st) => [styles.historyRow, i > 0 && styles.historyDivider, (st as { hovered?: boolean }).hovered && styles.historyHover]}
-          >
-            <MonsterTile workoutId={result.workoutId} color={workout?.identityColor ?? colors.accent} size={42} mood={finalMood(battleStyle(workout?.kind), !result.isAbandoned && !result.timeCapped)} />
-            <View style={styles.flex}>
-              <Text style={styles.historyName} numberOfLines={1}>
-                {workout?.name ?? 'Workout'}
-              </Text>
-              <Text style={styles.caption}>
-                {relativeDay(result.createdAt)} · {SCALING_LABELS[result.scalingCategory as ScalingCategory] ?? result.scalingCategory}
-                {result.isAbandoned ? ' · Unfinished' : result.timeCapped ? ' · Capped' : ''}
-              </Text>
-            </View>
-            {isPb && <Pill label="PB" color={colors.pb} />}
-            <Text style={[styles.historyScore, result.isAbandoned && { color: colors.textMuted }]}>{formatScore(result)}</Text>
-          </Pressable>
-        ))}
-      </View>
     );
 
   const header = (
@@ -318,8 +301,13 @@ export default function ProgressScreen() {
         header={
           <View>
             {header}
-            <Wardrobe dares={loot?.dares ?? 0} />
-            <MedalCount medals={loot?.medals.values() ?? []} />
+            {/* Nothing until it is known: a hat on the hero's head must not look locked, even for a blink. */}
+            {loot ? (
+              <>
+                <Wardrobe dares={loot.dares} />
+                <MedalCount medals={loot.medals.values()} />
+              </>
+            ) : null}
           </View>
         }
         sections={album}
@@ -330,6 +318,26 @@ export default function ProgressScreen() {
           const got = loot?.stickers.get(s.id);
           return <StickerCell sticker={s} when={got ? relativeDay(got.at) : null} />;
         }}
+      />
+    );
+  }
+
+  if (view === 'history' && !empty) {
+    return (
+      <ListScreen
+        header={
+          <View>
+            {header}
+            <View style={styles.filters}>
+              <ChipRow options={HISTORY_FILTERS} value={filter} onChange={setFilter} format={(f) => `${HISTORY_FILTER_LABEL[f]} · ${filterHistory(history, f).length}`} scroll={!isWide} />
+            </View>
+            {months.length === 0 ? <EmptyState icon="list" {...NOTHING_HERE[filter]} /> : null}
+          </View>
+        }
+        sections={months}
+        gap={0}
+        keyOf={(h) => h.result.id}
+        renderItem={(h, ends) => <HistoryRow item={h} {...ends} onPress={() => router.push({ pathname: '/workout/result', params: { sessionId: h.result.sessionId } })} />}
       />
     );
   }
@@ -350,10 +358,8 @@ export default function ProgressScreen() {
           </View>
         ) : view === 'overview' ? (
           overview
-        ) : view === 'benchmarks' ? (
-          benchmarkList
         ) : (
-          historyList
+          benchmarkList
         )}
       </View>
     </Screen>
@@ -370,6 +376,11 @@ interface Loot {
   medals: Map<string, MedalCase>;
   stickers: Map<string, EarnedSticker>;
   dares: number;
+}
+
+async function readLoot(): Promise<Loot> {
+  const [medals, stickers, dares] = await Promise.all([getMedals(), getStickers(), daresDone()]);
+  return { medals, stickers, dares: dares.count };
 }
 
 /** Who you are to the neighbourhood, and what it takes to be somebody else. */
@@ -389,7 +400,7 @@ function RankCard({ beaten }: { beaten: number }) {
         style={styles.rankTop}
       >
         <HeroFigure act={beaten > 0 ? 'cheer' : 'idle'} size={112} style={styles.rankHero} />
-        <View style={styles.flex}>
+        <View style={styles.rankText}>
           <Text style={styles.rankTitle}>{rank.title}</Text>
           <Text style={styles.rankLine}>{rank.line}</Text>
           <ProgressBar progress={progress} color={colors.pb} height={6} style={styles.rankBar} />
@@ -427,29 +438,60 @@ function Trophy({ workout: w, wins, medal, size, onPress }: { workout: WorkoutRo
         </View>
       ) : null}
       {medal ? <MedalMark medal={medal} size={24} style={styles.trophyMedal} /> : null}
-      <Text style={[styles.trophyName, !wins && { color: colors.textMuted }]} numberOfLines={1}>
+      <Text style={[styles.trophyName, { fontSize: Math.min(11.5, (size + 8) / (w.name.length * 0.76)) }, !wins && { color: colors.textMuted }]} numberOfLines={1}>
         {w.name}
       </Text>
     </Pressable>
   );
 }
 
-function Total({ label, value, color, half }: { label: string; value: string; color?: string; half?: boolean }) {
+const NOTHING_HERE: Record<HistoryFilter, { title: string; body: string }> = {
+  monsters: { title: 'No monsters yet', body: 'You are warmed up. Go and pick a fight.' },
+  bests: { title: 'No bests yet', body: 'The first finish of any fight is one. The easiest record you will ever set.' },
+  helpers: { title: 'No helpers yet', body: 'Warm-ups and cool-downs end up here.' },
+  all: { title: 'No sessions yet', body: 'The first one is the hardest to start.' },
+};
+
+/** One session. The rows of a month share one card. */
+function HistoryRow({ item: { result, workout, isPb }, first, last, onPress }: { item: HistoryItem; first: boolean; last: boolean; onPress: () => void }) {
   const styles = useStyles();
+  const state = result.isAbandoned ? 'Unfinished' : result.timeCapped ? 'Capped' : null;
   return (
-    <View style={[styles.total, half && styles.totalHalf]}>
-      <Text style={styles.totalLabel}>{label}</Text>
-      <Text style={[styles.totalValue, color ? { color } : null]}>{value}</Text>
-    </View>
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      style={(st) => [styles.historyRow, first && styles.historyFirst, last && styles.historyLast, ((st as { hovered?: boolean }).hovered || st.pressed) && styles.historyHover]}
+    >
+      <MonsterTile workoutId={result.workoutId} color={workout?.identityColor ?? colors.accent} size={42} mood={finalMood(battleStyle(workout?.kind), !result.isAbandoned && !result.timeCapped)} />
+      <View style={styles.flex}>
+        <View style={styles.historyTop}>
+          <Text style={styles.historyName} numberOfLines={1}>
+            {workout?.name ?? 'Workout'}
+          </Text>
+          {isPb ? <Pill label="PB" color={colors.pb} style={styles.historyPb} /> : null}
+        </View>
+        <Text style={styles.caption} numberOfLines={1}>
+          {[dayInMonth(result.createdAt), SCALING_LABELS[result.scalingCategory as ScalingCategory] ?? result.scalingCategory, state].filter(Boolean).join(' · ')}
+        </Text>
+      </View>
+      <Text style={[styles.historyScore, result.isAbandoned && { color: colors.textMuted }]}>{formatScore(result)}</Text>
+    </Pressable>
   );
 }
 
-function ChartHeader({ title, note }: { title: string; note?: string }) {
+function Total({ label, value, color, half }: { label: string; value: string; color?: string; half?: boolean }) {
   const styles = useStyles();
+  const { width } = useLayout();
+  // Half a phone has room for "14 h 9 min" at full size, not for "214 h 39 min".
+  const size = half ? Math.min(30, (width / 2 - 44) / (value.length * 0.5)) : 30;
   return (
-    <View style={styles.chartHeader}>
-      <Text style={styles.chartTitle}>{title}</Text>
-      {note ? <Text style={styles.caption}>{note}</Text> : null}
+    <View style={[styles.total, half && styles.totalHalf]}>
+      <Text style={styles.totalLabel} numberOfLines={1}>
+        {label}
+      </Text>
+      <Text style={[styles.totalValue, { fontSize: size }, color ? { color } : null]} numberOfLines={1}>
+        {value}
+      </Text>
     </View>
   );
 }
@@ -460,6 +502,7 @@ const useStyles = makeStyles(() => ({
   rankTop: { flexDirection: 'row', alignItems: 'center' },
   // Room for a hat that is taller than the frame.
   rankHero: { marginLeft: -2, marginRight: 2, marginTop: 14, marginBottom: 6 },
+  rankText: { flex: 1, paddingVertical: spacing.md },
   rankTitle: { ...typography.heading, color: colors.text },
   rankLine: { ...typography.caption, color: colors.textSecondary, marginTop: 1 },
   rankBar: { marginTop: spacing.sm + 2, marginBottom: 6, backgroundColor: withAlpha(colors.text, 0.12) },
@@ -468,10 +511,10 @@ const useStyles = makeStyles(() => ({
   rankName: { ...typography.callout, fontFamily: fonts.semibold, color: colors.text, flex: 1 },
   trophy: { alignItems: 'center', gap: 4 },
   unknown: { opacity: 0.85 },
-  trophyName: { ...typography.caption, fontSize: 11.5, lineHeight: 15, fontFamily: fonts.semibold, color: colors.text, textAlign: 'center', alignSelf: 'stretch' },
+  trophyName: { ...typography.caption, fontSize: 11.5, lineHeight: 15, fontFamily: fonts.semibold, color: colors.text, textAlign: 'center', alignSelf: 'stretch', marginHorizontal: -4 },
   trophyMedal: { position: 'absolute', left: -5, top: -6 },
   wins: { position: 'absolute', right: -3, top: -3, minWidth: 24, height: 20, borderRadius: 10, borderWidth: 2, borderColor: colors.background, backgroundColor: colors.pb, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5 },
-  winsText: { fontFamily: fonts.display, fontSize: 11, lineHeight: 13, color: '#141218' },
+  winsText: { fontFamily: fonts.display, fontSize: 11, lineHeight: 13, color: colors.background },
   flex: { flex: 1 },
   stack: { gap: spacing.sm + 4 },
   caption: { ...typography.caption, color: colors.textMuted },
@@ -481,9 +524,7 @@ const useStyles = makeStyles(() => ({
   totalHalf: { flexBasis: '45%', flexGrow: 1, flexShrink: 0 },
   totalLabel: { ...typography.overline, color: colors.textMuted },
   totalValue: { fontFamily: fonts.display, fontSize: 30, lineHeight: 34, letterSpacing: -1, color: colors.text, fontVariant: ['tabular-nums'] },
-  chartCard: { gap: spacing.md + 4, padding: spacing.lg - 4 },
-  chartHeader: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: spacing.sm },
-  chartTitle: { ...typography.subheading, color: colors.text },
+  chartCard: { gap: spacing.md + 4, padding: spacing.lg - 4, flexGrow: 1 },
   bodyRow: { flexDirection: 'row', gap: spacing.xl, alignItems: 'center', flexWrap: 'wrap' },
   loadRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 4, marginBottom: 12 },
   loadLabel: { ...typography.caption, color: colors.textSecondary, width: 96 },
@@ -492,10 +533,13 @@ const useStyles = makeStyles(() => ({
   benchTitle: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   benchName: { ...typography.subheading, fontFamily: fonts.display, letterSpacing: 0.2, color: colors.text },
   benchStats: { flexDirection: 'row', paddingTop: spacing.md, borderTopWidth: 1, borderTopColor: colors.border },
-  historyList: { backgroundColor: colors.surface, borderRadius: radius.xl, borderWidth: 1, borderColor: colors.border, overflow: 'hidden' },
-  historyRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 4, paddingVertical: 12, paddingHorizontal: spacing.md },
-  historyDivider: { borderTopWidth: 1, borderTopColor: colors.border },
+  filters: { marginTop: spacing.lg },
+  historyRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 4, paddingVertical: 12, paddingHorizontal: spacing.md, backgroundColor: colors.surface, borderWidth: 1, borderTopWidth: 0, borderColor: colors.border },
+  historyFirst: { borderTopWidth: 1, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl },
+  historyLast: { borderBottomLeftRadius: radius.xl, borderBottomRightRadius: radius.xl },
   historyHover: { backgroundColor: colors.surfaceRaised },
-  historyName: { ...typography.callout, fontFamily: fonts.semibold, color: colors.text },
+  historyTop: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  historyName: { ...typography.callout, fontFamily: fonts.semibold, color: colors.text, flexShrink: 1 },
+  historyPb: { alignSelf: 'center', paddingVertical: 0 },
   historyScore: { ...typography.figure, color: colors.text, minWidth: 56, textAlign: 'right' },
 }));
