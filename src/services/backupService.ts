@@ -6,6 +6,7 @@ import { SCHEMA_VERSION } from '../db/migrations';
 import { setMetaValue } from '../db/repository';
 import * as schema from '../db/schema';
 import { needsLongerChange, parseAthlete } from '../domain/athlete';
+import { isCoachWorkoutId } from '../domain/coach';
 import { isBetterScore } from '../domain/rematch';
 import { SWITCH_PACES } from '../domain/sides';
 import type { WorkoutStructure } from '../domain/types';
@@ -182,8 +183,11 @@ function settingsFrom({ settings, data }: Backup): Partial<DeviceSettings> {
   return { ...(typeof neck === 'boolean' && { neckFriendly: neck }), ...(pace && { switchPace: pace }) };
 }
 
-/** Replaces all personal data with the backup's. Library content stays as shipped. */
-export async function restoreBackup(backup: Backup): Promise<{ sessions: number; results: number }> {
+/**
+ * Replaces all personal data with the backup's. Library content stays as shipped, and so does what
+ * a coach has sent to this phone since: the coach was told it arrived and would not send it again.
+ */
+export async function restoreBackup(backup: Backup, { keepCoachWorkouts = true } = {}): Promise<{ sessions: number; results: number }> {
   const d = backup.data;
   const restored = await withTransaction(async (tx) => {
     // 1. Clear personal data.
@@ -194,9 +198,10 @@ export async function restoreBackup(backup: Backup): Promise<{ sessions: number;
     await tx.delete(schema.workoutResults);
     await tx.delete(schema.workoutSessions);
     await tx.delete(schema.programEnrollments);
-    const localCustom = await tx.select({ id: schema.workouts.id }).from(schema.workouts).where(eq(schema.workouts.source, 'custom'));
-    if (localCustom.length) {
-      const ids = localCustom.map((w) => w.id);
+    const custom = (await tx.select({ id: schema.workouts.id }).from(schema.workouts).where(eq(schema.workouts.source, 'custom'))).map((w) => w.id);
+    const kept = new Set(custom.filter((id) => keepCoachWorkouts && isCoachWorkoutId(id)));
+    const ids = custom.filter((id) => !kept.has(id));
+    if (ids.length) {
       const versions = await tx.select({ id: schema.workoutVersions.id }).from(schema.workoutVersions).where(inArray(schema.workoutVersions.workoutId, ids));
       if (versions.length) await tx.delete(schema.workoutVariants).where(inArray(schema.workoutVariants.workoutVersionId, versions.map((v) => v.id)));
       await tx.delete(schema.workoutVersions).where(inArray(schema.workoutVersions.workoutId, ids));
@@ -250,7 +255,7 @@ export async function restoreBackup(backup: Backup): Promise<{ sessions: number;
       }
       usedIds.add(id);
       versionMap.set(v.id, id);
-      const isCustom = d.workouts.find((w) => w.id === v.workoutId)?.source === 'custom';
+      const isCustom = !kept.has(v.workoutId) && d.workouts.find((w) => w.id === v.workoutId)?.source === 'custom';
       const row = { ...v, id, version: versionNumber, contentHash: identity, isCurrent: isCustom ? v.isCurrent : false };
       await tx.insert(schema.workoutVersions).values(row);
       localVersions.push(row);
@@ -299,7 +304,7 @@ export async function resetAllData() {
     exportedAt: Date.now(),
     data: { profile: [], workouts: [], versions: [], variants: [], sessions: [], events: [], checkpoints: [], results: [], feedback: [], enrollments: [] },
   };
-  await restoreBackup(empty);
+  await restoreBackup(empty, { keepCoachWorkouts: false });
   await setMetaValue('health.snapshot', null);
   await setMetaValue('health.scope', null);
   await forgetHealthValues();

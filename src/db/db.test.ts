@@ -57,7 +57,7 @@ async function playForTime(workoutId: string, stepMs: number, opponentSessionId:
 
 test('fresh install: migrates, seeds content and the profile, and re-sync is a no-op', async () => {
   const driver = await freshDb();
-  assert.equal(await getSchemaVersion(driver), 2);
+  assert.equal(await getSchemaVersion(driver), 3);
   const workouts = await getDb().select().from(schema.workouts);
   assert.equal(workouts.length, WORKOUT_SEEDS.length);
   const profile = await getDb().select().from(schema.userProfile);
@@ -104,6 +104,9 @@ test('legacy v1 database upgrades in place and keeps its personal bests', async 
 
   await configureDatabase(driver);
   await syncContent();
+  assert.equal(await getSchemaVersion(driver), 3);
+  const plan = (await driver.query(`EXPLAIN QUERY PLAN SELECT * FROM workout_session_events WHERE type = 'DareDone' ORDER BY created_at`, [], 'all')) as unknown[][];
+  assert.match(JSON.stringify(plan), /idx_events_type/, 'one kind of event is found without reading them all');
 
   const tempestVersions = await getDb().select().from(schema.workoutVersions).where(eq(schema.workoutVersions.workoutId, tempest.id));
   assert.deepEqual(tempestVersions.map((v) => [v.id, v.isCurrent]), [[`${tempest.id}-v1`, true]], 'unchanged workouts keep v1');

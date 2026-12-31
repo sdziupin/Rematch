@@ -18,7 +18,7 @@ import { SWITCH_PACES, type SwitchPace } from '../../src/domain/sides';
 import { useLayout } from '../../src/hooks/useLayout';
 import { answersFrom, startOver } from '../../src/services/athleteService';
 import { BackupError, backupFileName, createBackup, parseBackup, restoreBackup, serializeBackup } from '../../src/services/backupService';
-import { getCoachConnection, type CoachConnection } from '../../src/services/coachService';
+import { getCoachConnection, setCoachShareHealth, type CoachConnection } from '../../src/services/coachService';
 import { haptic, playSound, prepareAudio, speak } from '../../src/services/cues';
 import { saveDeviceSettings } from '../../src/services/deviceSettings';
 import { HEALTH_PROVIDER, connectHealth, disconnectHealth, getHealthAvailability, isHealthSupported, openHealthApp, refreshHealthSnapshot, syncRecentSessionsToHealth } from '../../src/services/healthService';
@@ -221,6 +221,9 @@ export default function ProfileScreen() {
   const toggleHealth = async (on: boolean) => {
     if (!on) {
       await disconnectHealth();
+      // Turning it on again one day is no answer to whether the coach may see it.
+      await setCoachShareHealth(false);
+      await refreshCoach();
       return;
     }
     try {

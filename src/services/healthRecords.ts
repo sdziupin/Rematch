@@ -8,6 +8,8 @@ import { appMeta } from '../db/schema';
  */
 export const SAVED_PREFIX = 'health.saved.';
 export const HEART_PREFIX = 'health.hr.';
+/** Results that are gone here while the health store still has their workout. */
+export const REMOVAL_PREFIX = 'health.delete.';
 
 /**
  * Forgets every heart rate and every energy. Which sessions were exported stays known: a backup

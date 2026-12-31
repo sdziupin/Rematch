@@ -13,14 +13,23 @@ import { useSettings } from '../store/settingsStore';
 import { addBand, dailyPrefs, getDaily, getNextUp, getWeek, isExtra, prefsAhead, setDailySize, setExtra, swapDaily } from './dailyService';
 
 const getTomorrow = async (at: Date) => (await getNextUp(at)).plan;
-import { createSession, finishSession, getBeaten, getLastSize, saveFeedback } from './sessionService';
+import { createBackup, restoreBackup } from './backupService';
+import { createSession, deleteSession, finishSession, getBeaten, getLastSize, saveFeedback } from './sessionService';
 import { getBenchmarkProgress, getRecentPbs, getTrainingStats } from './statsService';
 import { saveAnswers } from './athleteService';
 import { WORKOUT_SEEDS } from '../content/seed';
 import Module from 'node:module';
 
 // Reminders, the widget and Health sit on native modules. These stand in for them.
-const phone = { reminders: new Map<string, string>(), heart: { avgBpm: 92, maxBpm: 95, minBpm: 88 }, duringHeartRead: () => {} };
+const phone = {
+  reminders: new Map<string, string>(),
+  heart: { avgBpm: 92, maxBpm: 95, minBpm: 88 },
+  duringHeartRead: () => {},
+  /** What is in the health store: record id to session. */
+  workouts: new Map<string, string>(),
+  duringSave: async () => {},
+  locked: false,
+};
 const native: Record<string, unknown> = {
   'react-native': {
     Platform: { OS: 'ios', select: (o: Record<string, unknown>) => o.ios ?? o.default },
@@ -35,6 +44,17 @@ const native: Record<string, unknown> = {
       getAvailability: () => 'available',
       getAuthorizationStatus: async () => 'authorized',
       getHeartRate: async () => (phone.duringHeartRead(), phone.heart),
+      getBodyMassKg: async () => 75,
+      saveWorkout: async (draft: { externalId: string }) => {
+        await phone.duringSave();
+        const id = `hk-${phone.workouts.size + 1}`;
+        phone.workouts.set(id, draft.externalId);
+        return id;
+      },
+      deleteWorkout: async (id: string) => {
+        if (phone.locked) throw new Error('Protected health data is inaccessible');
+        return phone.workouts.delete(id);
+      },
     }),
   },
   'expo-notifications': {
@@ -393,4 +413,66 @@ test('a heart rate is kept once the watch has sent all of it, and goes when Heal
   phone.duringHeartRead = () => useSettings.getState().update({ healthSync: false });
   await getSessionHeartRate(sessionId);
   assert.equal(await getMetaValue(key), null);
+});
+
+test('a result deleted here leaves Health too, however long the phone refuses', async () => {
+  const { exportSessionToHealth, removeSessionFromHealth, syncRecentSessionsToHealth } = await import('./healthService');
+  await freshDb();
+  useSettings.getState().update({ healthSync: true });
+  phone.workouts.clear();
+  const session = async () => {
+    await train('w-turbo', new Date());
+    return (await getDb().select().from(schema.workoutResults).orderBy(desc(schema.workoutResults.createdAt)))[0].sessionId;
+  };
+
+  const locked = await session();
+  assert.equal(await exportSessionToHealth(locked), 'saved');
+  phone.locked = true;
+  await deleteSession(locked);
+  assert.equal(await removeSessionFromHealth(locked), false);
+  await syncRecentSessionsToHealth();
+  assert.deepEqual([...phone.workouts.values()], [locked], 'still locked');
+  phone.locked = false;
+  await syncRecentSessionsToHealth();
+  assert.equal(phone.workouts.size, 0);
+  assert.equal(await getMetaValue(`health.delete.${locked}`), null);
+
+  // Deleted while it is being written.
+  const early = await session();
+  phone.duringSave = async () => {
+    phone.duringSave = async () => {};
+    await deleteSession(early);
+    await removeSessionFromHealth(early);
+  };
+  assert.equal(await exportSessionToHealth(early), 'skipped');
+  assert.equal(phone.workouts.size, 0);
+  assert.equal(await getMetaValue(`health.saved.${early}`), null);
+});
+
+test('a result that a backup brought back keeps its workout in Health', async () => {
+  const { exportSessionToHealth, removeSessionFromHealth, syncRecentSessionsToHealth } = await import('./healthService');
+  await freshDb();
+  useSettings.getState().update({ healthSync: true });
+  phone.workouts.clear();
+  await train('w-turbo', new Date());
+  const [{ sessionId }] = await getDb().select().from(schema.workoutResults);
+  await exportSessionToHealth(sessionId);
+  const backup = await createBackup();
+  phone.locked = true;
+  await deleteSession(sessionId);
+  await removeSessionFromHealth(sessionId);
+  await restoreBackup(backup);
+  phone.locked = false;
+  await syncRecentSessionsToHealth();
+  assert.deepEqual([...phone.workouts.values()], [sessionId], 'neither deleted nor written twice');
+});
+
+test('two catch-ups at once write a session to Health only once', async () => {
+  const { syncRecentSessionsToHealth } = await import('./healthService');
+  await freshDb();
+  useSettings.getState().update({ healthSync: true });
+  phone.workouts.clear();
+  await train('w-turbo', new Date());
+  await Promise.all([syncRecentSessionsToHealth(), syncRecentSessionsToHealth(), syncRecentSessionsToHealth()]);
+  assert.equal(phone.workouts.size, 1);
 });
