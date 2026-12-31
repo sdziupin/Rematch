@@ -31,7 +31,12 @@ async function typefacesFor(drawing: string): Promise<string> {
   return out.join('');
 }
 
-export async function pngOf(svg: Svg, { width, height }: PictureSize): Promise<string | null> {
+/** Null when there is nothing to draw, or when a typeface takes longer to come than anybody waits for a picture. */
+export function pngOf(svg: Svg, size: PictureSize): Promise<string | null> {
+  return Promise.race([draw(svg, size), new Promise<null>((resolve) => setTimeout(() => resolve(null), 8000))]);
+}
+
+async function draw(svg: Svg, { width, height }: PictureSize): Promise<string | null> {
   const node = (svg as unknown as { elementRef: { current: SVGSVGElement | null } }).elementRef.current;
   if (!node) return null;
   const copy = node.cloneNode(true) as SVGSVGElement;

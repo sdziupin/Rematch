@@ -14,12 +14,15 @@ import type { WorkoutRow } from '../../src/db/schema';
 import { battleStyle, finalMood } from '../../src/domain/battle';
 import { programProgress, programSessionKey, type ProgramProgress } from '../../src/domain/programs';
 import { useLayout } from '../../src/hooks/useLayout';
+import { useLoadFailed } from '../../src/hooks/useLoadFailed';
 import { completedProgramKeys, enroll, getActiveEnrollment, getProgram, leaveProgram } from '../../src/services/programService';
 import { difficultyLabel } from '../../src/services/recommendationService';
 import { useSettings } from '../../src/store/settingsStore';
 import { colors, fonts, radius, spacing, typography, makeStyles } from '../../src/theme';
 
 const PARTIAL_LABEL: Record<string, string> = { full: '', three_quarter: '¾', half: '½', quarter: '¼' };
+
+export { ScreenError as ErrorBoundary } from '../../src/components/ErrorScreen';
 
 export default function ProgramScreen() {
   const styles = useStyles();
@@ -31,6 +34,7 @@ export default function ProgramScreen() {
   const [enrollmentId, setEnrollmentId] = useState<string | null>(null);
   const [progress, setProgress] = useState<ProgramProgress | null>(null);
   const [busy, setBusy] = useState(false);
+  const failed = useLoadFailed(!progress);
 
   const load = useCallback(async () => {
     if (!program) return;
@@ -43,8 +47,8 @@ export default function ProgramScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      void load();
-    }, [load]),
+      load().catch(failed);
+    }, [load, failed]),
   );
 
   if (!program) {

@@ -13,6 +13,7 @@ import { monthOf, neighbour, periodOf, recapOf, yearOf, type Period } from '../s
 import { dayLabel, formatDuration, formatMinutes, plural } from '../src/domain/utils';
 import { formatCount } from '../src/domain/healthView';
 import { useLayout } from '../src/hooks/useLayout';
+import { useLoadFailed } from '../src/hooks/useLoadFailed';
 import { listHistory, type HistoryItem } from '../src/services/sessionService';
 import { useSettings } from '../src/store/settingsStore';
 import { colors, makeStyles, radius, spacing, typography } from '../src/theme';
@@ -34,16 +35,17 @@ export default function RecapScreen() {
   const [period, setPeriod] = useState<Period>(() => periodOf(of) ?? monthOf(Date.now()));
   const [history, setHistory] = useState<HistoryItem[] | null>(null);
   const [sharing, setSharing] = useState(false);
+  const failed = useLoadFailed(!history);
 
   useFocusEffect(
     useCallback(() => {
       let here = true;
-      void listHistory().then((h) => here && setHistory(h));
+      listHistory().then((h) => here && setHistory(h), failed);
       return () => {
         here = false;
       };
       // A result corrected or deleted meanwhile changes what there is to look back on.
-    }, [revision]),
+    }, [revision, failed]),
   );
 
   const recap = useMemo(() => (history ? recapOf(history, period) : null), [history, period]);

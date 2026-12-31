@@ -18,6 +18,7 @@ import { REMINDER_HOURS, hourLabel } from '../../src/domain/glance';
 import { SWITCH_PACES, type SwitchPace } from '../../src/domain/sides';
 import { plural } from '../../src/domain/utils';
 import { useLayout } from '../../src/hooks/useLayout';
+import { useLoadFailed } from '../../src/hooks/useLoadFailed';
 import { answersFrom, startOver } from '../../src/services/athleteService';
 import { BackupError, backupFileName, createBackup, parseBackup, restoreBackup, serializeBackup } from '../../src/services/backupService';
 import { getCoachConnection, setCoachShareHealth, type CoachConnection } from '../../src/services/coachService';
@@ -58,6 +59,7 @@ export default function ProfileScreen() {
   const revision = useSettings((s) => s.revision);
   const healthSupported = isHealthSupported();
 
+  const failed = useLoadFailed(!profile);
   const refresh = useCallback(async () => {
     const p = await getProfile();
     setProfile(p);
@@ -66,8 +68,8 @@ export default function ProfileScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      void refresh();
-    }, [refresh]),
+      refresh().catch(failed);
+    }, [refresh, failed]),
   );
 
   const refreshCoach = useCallback(async () => setCoach(await getCoachConnection()), []);

@@ -29,6 +29,7 @@ import type { PartialKey, ScalingCategory } from '../../src/domain/types';
 import { compareScores } from '../../src/domain/rematch';
 import { formatGap, formatMinutes, formatRepDelta, formatScore, plural, relativeDay } from '../../src/domain/utils';
 import { useLayout } from '../../src/hooks/useLayout';
+import { useLoadFailed } from '../../src/hooks/useLoadFailed';
 import {
   allowHealthReads,
   getCachedHealthSnapshot,
@@ -71,6 +72,7 @@ export default function ProgressScreen() {
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [filter, setFilter] = useState<HistoryFilter>('monsters');
   const [loot, setLoot] = useState<Loot | null>(null);
+  const failed = useLoadFailed(!stats);
 
   useFocusEffect(
     useCallback(() => {
@@ -85,8 +87,8 @@ export default function ProgressScreen() {
         setLoot(await readLoot());
         await settleRewards();
         setLoot(await readLoot());
-      })().catch((error) => console.error('[rematch] progress failed to load', error));
-    }, [revision, weeklyGoal, weekStartsOn]),
+      })().catch(failed);
+    }, [revision, weeklyGoal, weekStartsOn, failed]),
   );
   const [health, setHealth] = useState<HealthView | null>(null);
   const [healthBusy, setHealthBusy] = useState(false);

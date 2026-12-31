@@ -35,6 +35,7 @@ import { guessReps, repsInSet } from '../../src/engine/count';
 import { isTimedIntervals, roundNoun } from '../../src/engine/workoutEngine';
 import { useCounts } from '../../src/hooks/useCounts';
 import { useLayout } from '../../src/hooks/useLayout';
+import { useLoadFailed } from '../../src/hooks/useLoadFailed';
 import { syncWithCoachSoon } from '../../src/services/coachService';
 import { getDaily, getNextUp, type NextUp } from '../../src/services/dailyService';
 import { playSound } from '../../src/services/cues';
@@ -120,6 +121,7 @@ export default function ResultScreen() {
   const [sharing, setSharing] = useState(false);
   const isFresh = fresh === '1';
 
+  const failed = useLoadFailed(!summary);
   const load = useCallback(async () => {
     if (!sessionId) return;
     const s = await getResultSummary(sessionId);
@@ -160,8 +162,8 @@ export default function ResultScreen() {
   }, [sessionId, isFresh]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    load().catch(failed);
+  }, [load, failed]);
 
   // Heart rate from a watch or band, via the health store. A watch can take a little
   // while to hand its samples over, so a fresh result asks once more.

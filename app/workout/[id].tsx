@@ -35,6 +35,7 @@ import type { PartialKey, ScalingCategory, WorkoutStructure } from '../../src/do
 import { formatDuration, formatScore, minutesLabel, titleCase } from '../../src/domain/utils';
 import { minutesRange, structureLabel } from '../../src/engine/workoutEngine';
 import { useLayout } from '../../src/hooks/useLayout';
+import { useLoadFailed } from '../../src/hooks/useLoadFailed';
 import { haptic, playSound } from '../../src/services/cues';
 import { getCoachWorkoutInfo, markCoachWorkoutSeen, removeCoachWorkout, type CoachWorkoutInfo } from '../../src/services/coachService';
 import { archiveCustomWorkout } from '../../src/services/customWorkoutService';
@@ -114,9 +115,11 @@ export default function WorkoutDetailScreen() {
 
   // No size in the link: open the one finished here last, because that is the one with a time to beat.
   useEffect(() => {
-    if (!chosenSize) void getLastSize(params.id).then((size) => setPartialKey((now) => now ?? size ?? 'full'));
+    // Not knowing it is no reason to stay away.
+    if (!chosenSize) void getLastSize(params.id).catch(() => null).then((size) => setPartialKey((now) => now ?? size ?? 'full'));
   }, [params.id, chosenSize]);
 
+  const failed = useLoadFailed(!plan);
   const load = useCallback(async () => {
     if (!chosenSize) return;
     const p = await loadWorkoutPlan(params.id, chosenSize);
@@ -150,8 +153,8 @@ export default function WorkoutDetailScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      void load();
-    }, [load]),
+      load().catch(failed);
+    }, [load, failed]),
   );
   useFocusEffect(
     useCallback(() => {

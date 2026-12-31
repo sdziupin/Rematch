@@ -21,6 +21,7 @@ import type { WorkoutStructure } from '../../src/domain/types';
 import { searchable } from '../../src/domain/utils';
 import { formatLabel } from '../../src/engine/workoutEngine';
 import { useLayout } from '../../src/hooks/useLayout';
+import { useLoadFailed } from '../../src/hooks/useLoadFailed';
 import { listCoachWorkouts } from '../../src/services/coachService';
 import { getActiveEnrollment, listPrograms } from '../../src/services/programService';
 import { difficultyLabel } from '../../src/services/recommendationService';
@@ -114,6 +115,7 @@ export default function LibraryScreen() {
   const [duration, setDuration] = useState<(typeof DURATIONS)[number]>('any');
   const [onlyOwned, setOnlyOwned] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
+  const failed = useLoadFailed(workouts.length === 0);
 
   useFocusEffect(
     useCallback(() => {
@@ -128,8 +130,8 @@ export default function LibraryScreen() {
         const [won, due] = await Promise.all([getMedals(), getGrudges()]);
         setMedals(won);
         setGrudges(due);
-      })().catch((error) => console.error('[rematch] library failed to load', error));
-    }, [revision]),
+      })().catch(failed);
+    }, [revision, failed]),
   );
 
   React.useEffect(() => {

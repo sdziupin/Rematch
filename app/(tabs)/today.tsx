@@ -24,6 +24,7 @@ import { recapInSeason, seasonRecap, type Period, type Recap } from '../../src/d
 import type { PartialKey, WorkoutStructure } from '../../src/domain/types';
 import { formatScore, plural } from '../../src/domain/utils';
 import { useLayout } from '../../src/hooks/useLayout';
+import { useLoadFailed } from '../../src/hooks/useLoadFailed';
 import { mustWarmUp } from '../../src/domain/athlete';
 import { Corner } from '../../src/components/Corner';
 import { swapsReason } from '../../src/domain/body';
@@ -88,11 +89,11 @@ export default function TodayScreen() {
   const [data, setData] = useState<Loaded | null>(null);
   const [starting, setStarting] = useState<StageKey | null>(null);
   const [confirming, setConfirming] = useState(false);
-  const [broken, setBroken] = useState<Error | null>(null);
-  // The launch picture stays until the day is there, or it is clear that it will not come.
+  const failed = useLoadFailed(!data);
+  // The launch picture stays until the day is there. If it does not come, the error page takes it down.
   useEffect(() => {
-    if (data || broken) dropSplash();
-  }, [data, broken]);
+    if (data) dropSplash();
+  }, [data]);
 
   const load = useCallback(async (): Promise<Loaded> => {
     const now = new Date();
@@ -146,19 +147,16 @@ export default function TodayScreen() {
       let cancelled = false;
       load()
         .then((next) => {
-          if (cancelled) return;
-          setData(next);
-          setBroken(null);
+          if (!cancelled) setData(next);
         })
         .catch((error: unknown) => {
-          console.error('[rematch] today failed to load', error);
-          if (!cancelled) setBroken(error instanceof Error ? error : new Error(String(error)));
+          if (!cancelled) failed(error);
         });
       return () => {
         cancelled = true;
       };
       // `revision` reloads after a settings change.
-    }, [load, revision]),
+    }, [load, failed, revision]),
   );
 
   // The first start after an update judges every fight from before there were medals. That deserves a word.
@@ -196,8 +194,6 @@ export default function TodayScreen() {
     }
   };
 
-  // An old day beats none, so only an empty screen has to give up.
-  if (!data && broken) throw broken;
   if (!data) return <Waiting />;
   const { daily, sizes, week, nextUp, workouts, stats, beaten, training, program, pbs, inProgress, bandPrompt } = data;
   const { plan } = daily;

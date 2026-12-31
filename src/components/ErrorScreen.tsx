@@ -5,6 +5,9 @@ import { Text } from './Text';
 import { dropSplash } from '../services/splash';
 import { colors, fonts, makeStyles, radius, spacing, typography } from '../theme';
 
+/** What went wrong, rather than the whole query it went wrong in. */
+const reasonOf = (error: Error): string => (error.cause instanceof Error ? error.cause.message : error.message);
+
 /**
  * What is left when a screen breaks. Plain views only: whatever broke must not be needed here.
  */
@@ -28,7 +31,7 @@ function Fallen({ error, title, body, actions }: { error: Error; title: string; 
         ))}
       </View>
       <Text style={styles.detail} selectable>
-        {error.message}
+        {reasonOf(error)}
       </Text>
     </ScrollView>
   );
