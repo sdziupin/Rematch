@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 import { configureDatabase } from '../db/client';
 import { syncContent } from '../db/contentSync';
 import { openNodeDriver } from '../db/nodeDriver';
-import { getProfile, loadWorkoutPlan, updateProfile } from '../db/repository';
+import { getMetaValue, getProfile, loadWorkoutPlan, updateProfile } from '../db/repository';
 import { parseAthlete } from '../domain/athlete';
 import { isTooMuch } from '../domain/body';
 import { DEFAULT_SETTINGS, useSettings } from '../store/settingsStore';
+import { HATS } from '../content/hats';
+import { loadDeviceSettings, saveDeviceSettings } from './deviceSettings';
 import { createBackup, parseBackup, restoreBackup, serializeBackup } from './backupService';
 import { fightToday, limitsFor, openQuestionnaire, previewWeek, saveAnswers, startOver, type Answers } from './athleteService';
 import { getDaily, getWeek, isExtra, setDailySize, setExtra, swapDaily } from './dailyService';
@@ -185,4 +187,54 @@ test('the days before somebody joined were not missed', async () => {
   assert.equal(await states(), 'before missed missed today ahead ahead ahead');
   await saveAnswers(answers({ days: [2, 4, 6] }));
   assert.equal(await states(), 'off missed off today off ahead off');
+});
+
+/** The neck and the pace of changing sides, as the next start of the app reads them. */
+const restoredSettings = async () => {
+  const { neckFriendly, switchPace } = await loadDeviceSettings();
+  return [neckFriendly, switchPace];
+};
+
+test('a restore on a new phone brings back what the answers decided', async () => {
+  await freshDb();
+  await saveAnswers(answers({ needs: ['senior'] }));
+  const backup = await createBackup();
+  // Backups from before 1.8.0 say nothing about settings.
+  const { settings: _settings, ...old } = backup;
+  for (const [file, what] of [[backup, 'new'], [old, 'old']] as const) {
+    await freshDb();
+    await restoreBackup(parseBackup(JSON.stringify(file)));
+    assert.deepEqual(await restoredSettings(), [false, 'long'], `${what} backup`);
+  }
+
+  // The pace somebody chose themselves beats the one that follows from an answer.
+  await saveDeviceSettings({ switchPace: 'short' });
+  const chosen = serializeBackup(await createBackup());
+  await freshDb();
+  await restoreBackup(parseBackup(chosen));
+  assert.deepEqual(await restoredSettings(), [false, 'short']);
+});
+
+test('a restore keeps the neck and the pace of somebody who never took the questionnaire', async () => {
+  await freshDb();
+  await saveDeviceSettings({ neckFriendly: false, switchPace: 'long' });
+  const backup = await createBackup();
+  await freshDb();
+  await restoreBackup(parseBackup(serializeBackup(backup)));
+  assert.deepEqual(await restoredSettings(), [false, 'long']);
+
+  // Nothing known, or nothing that makes sense: the phone keeps its own.
+  for (const settings of [undefined, { neckFriendly: 'no', switchPace: 'never' }]) {
+    await restoreBackup(parseBackup(JSON.stringify({ ...backup, settings })));
+    assert.deepEqual(await restoredSettings(), [false, 'long']);
+  }
+});
+
+test('starting over takes the hat off', async () => {
+  await freshDb();
+  await saveDeviceSettings({ hat: HATS[0].id });
+  await startOver();
+  assert.equal(useSettings.getState().hat, null);
+  assert.equal((await loadDeviceSettings()).hat, null);
+  assert.equal(await getMetaValue('device.hat'), '');
 });

@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Text, View } from 'react-native';
+import { AccessibilityInfo, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { arenaTint, Bubble, FocusLines } from '../src/components/Arena';
 import { Button } from '../src/components/Button';
 import { showToast } from '../src/components/Dialogs';
 import { headroom, Monster } from '../src/components/Monster';
 import { useReducedMotionSetting } from '../src/components/motion';
+import { Text } from '../src/components/Text';
 import { Pill, Screen, ScreenHeader, Segmented } from '../src/components/ui';
 import { monsterCard } from '../src/content/monsters';
 import { insideOf, movesOf } from '../src/content/moves';
@@ -16,6 +17,7 @@ import { limitedShare, withSwaps } from '../src/domain/body';
 import type { WorkoutStructure } from '../src/domain/types';
 import { formatScore, minutesLabel } from '../src/domain/utils';
 import { formatLabel } from '../src/engine/workoutEngine';
+import { useLayout } from '../src/hooks/useLayout';
 import { limitsFor } from '../src/services/athleteService';
 import { haptic, playSound } from '../src/services/cues';
 import { quickStart } from '../src/services/quickStart';
@@ -33,6 +35,7 @@ export default function ChallengeScreen() {
   const styles = useStyles();
   const router = useRouter();
   const reduce = useReducedMotionSetting();
+  const { width, bigText } = useLayout();
   const neckFriendly = useSettings((s) => s.neckFriendly);
   const athlete = useSettings((s) => s.athlete);
   const params = useLocalSearchParams<{ minutes?: string }>();
@@ -88,6 +91,7 @@ export default function ChallengeScreen() {
         if (roll > 0) {
           haptic('medium');
           playSound('hit');
+          AccessibilityInfo.announceForAccessibility(row.name);
         }
       };
       if (reduce) return land();
@@ -162,9 +166,9 @@ export default function ChallengeScreen() {
       ) : null}
       <View style={styles.actions}>
         <Button title={row ? `Fight ${row.name}` : 'Who is it going to be?'} icon="play" size="lg" loading={starting} disabled={!row} onPress={() => void start()} />
-        <View style={styles.row}>
-          <Button title="Somebody else" icon="swap" variant="secondary" onPress={() => setRoll((r) => r + 1)} style={styles.flex} disabled={!row} />
-          <Button title="See the moves" icon="list" variant="secondary" onPress={() => row && router.push(`/workout/${row.id}`)} style={styles.flex} disabled={!row} />
+        <View style={[styles.row, bigText && styles.column]}>
+          <Button title="Somebody else" icon={width < 350 ? undefined : 'swap'} variant="secondary" onPress={() => setRoll((r) => r + 1)} style={!bigText && styles.flex} disabled={!row} />
+          <Button title="See the moves" icon={width < 350 ? undefined : 'list'} variant="secondary" onPress={() => row && router.push(`/workout/${row.id}`)} style={!bigText && styles.flex} disabled={!row} />
         </View>
       </View>
       <Text style={styles.note}>Picked for your level, equipment and recent sessions{athlete?.areas.length || athlete?.needs.length ? ', and for what you asked to go easy on' : neckFriendly ? ', and easy on the neck' : ''}.</Text>
@@ -175,6 +179,7 @@ export default function ChallengeScreen() {
 const useStyles = makeStyles(() => ({
   flex: { flex: 1 },
   row: { flexDirection: 'row', gap: spacing.sm + 2 },
+  column: { flexDirection: 'column' },
   arena: { alignItems: 'center', marginTop: spacing.md, borderRadius: radius.xl + 6, borderWidth: 1, overflow: 'hidden', padding: spacing.md + 2, ...elevation(1) },
   // Above the monster: a blow must not scribble over what it says.
   line: { minHeight: 42, justifyContent: 'flex-end', zIndex: 1 },

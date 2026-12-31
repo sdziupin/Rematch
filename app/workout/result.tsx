@@ -1,11 +1,15 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Platform, Share, Text, TextInput, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Share, TextInput, View } from 'react-native';
 import Animated, { Keyframe, ReduceMotion } from 'react-native-reanimated';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button } from '../../src/components/Button';
+import { CountCard } from '../../src/components/CountCard';
+import { sharePoster } from '../../src/components/PictureHost';
+import { FightPoster } from '../../src/components/Poster';
 import { CheckpointBreakdown } from '../../src/components/RaceRails';
 import { confirmAction, showToast } from '../../src/components/Dialogs';
+import { Text } from '../../src/components/Text';
 import { Card, Chip, EmptyState, Pill, ProgressBar, Screen, ScreenHeader, Stat } from '../../src/components/ui';
 import { Burst, EASE_OUT, Rise, nativeKeyframe, useCountUp } from '../../src/components/motion';
 import { arenaTint, FocusLines } from '../../src/components/Arena';
@@ -14,11 +18,10 @@ import { EndScene, type Outcome } from '../../src/components/FightScene';
 import { MonsterTile } from '../../src/components/Monster';
 import { DareResult, medalGap, medalGoal, MedalRow, NewHat, StickerHaul } from '../../src/components/Rewards';
 import { MEDAL_NAME } from '../../src/components/Medal';
-import type { DailyPlan } from '../../src/content/daily';
 import { banter, monsterCard } from '../../src/content/monsters';
-import { bragFor } from '../../src/content/share';
+import { bragFor, posterLine } from '../../src/content/share';
 import { storyOf } from '../../src/content/stories';
-import { getWorkoutById, listWorkouts } from '../../src/db/repository';
+import { getExercisesByIds, getWorkoutById, listWorkouts } from '../../src/db/repository';
 import type { WorkoutRow } from '../../src/db/schema';
 import { battleStyle } from '../../src/domain/battle';
 import { MEDAL_RANK, missingFor, nextMedal } from '../../src/domain/medals';
@@ -26,9 +29,13 @@ import { formatCount } from '../../src/domain/healthView';
 import { monstersBeaten, rankFor, type RankProgress } from '../../src/domain/ranks';
 import { compareScores } from '../../src/domain/rematch';
 import { SCALING_LABELS } from '../../src/domain/scaling';
-import type { PartialKey, ScalingCategory } from '../../src/domain/types';
-import { formatDelta, formatDuration, formatRepDelta, formatScore, relativeDay } from '../../src/domain/utils';
+import type { PartialKey, ScalingCategory, WorkoutFormat } from '../../src/domain/types';
+import { formatDuration, formatGap, formatRepDelta, formatReps, formatScore, relativeDay, titleCase } from '../../src/domain/utils';
+import { guessReps, repsInSet } from '../../src/engine/count';
+import { isTimedIntervals, roundNoun } from '../../src/engine/workoutEngine';
+import { useCounts } from '../../src/hooks/useCounts';
 import { useLayout } from '../../src/hooks/useLayout';
+import { useLoadFailed } from '../../src/hooks/useLoadFailed';
 import { syncWithCoachSoon } from '../../src/services/coachService';
 import { getDaily, getNextUp, type NextUp } from '../../src/services/dailyService';
 import { playSound } from '../../src/services/cues';
@@ -60,11 +67,12 @@ const INTENSITY = [
   { key: 'too_hard', label: 'Too hard', then: 'Noted. The next monster comes in a smaller size.' },
 ] as const;
 
-const CAN_SHARE = Platform.OS !== 'web' || (typeof navigator !== 'undefined' && 'share' in navigator);
 
 /** After the last punch: the score settles, then the medals drop, then what else there is. */
 const MEDALS_MS = 620;
 const STICKERS_MS = 1500;
+
+const NOTE_AFTER_MS = 800;
 
 /** What a finished workout did for the collection. */
 interface Standing {
@@ -84,6 +92,8 @@ async function whoIsTomorrow(): Promise<Tomorrow | null> {
   const workout = await getWorkoutById(next.plan.workoutId);
   return workout ? { ...next, workout } : null;
 }
+
+export { ScreenError as ErrorBoundary } from '../../src/components/ErrorScreen';
 
 export default function ResultScreen() {
   const styles = useStyles();
@@ -108,8 +118,10 @@ export default function ResultScreen() {
   /** The last punch has landed; the celebration can start. */
   const [landed, setLanded] = useState(false);
   const [starting, setStarting] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const isFresh = fresh === '1';
 
+  const failed = useLoadFailed(!summary);
   const load = useCallback(async () => {
     if (!sessionId) return;
     const s = await getResultSummary(sessionId);
@@ -150,8 +162,8 @@ export default function ResultScreen() {
   }, [sessionId, isFresh]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    load().catch(failed);
+  }, [load, failed]);
 
   // Heart rate from a watch or band, via the health store. A watch can take a little
   // while to hand its samples over, so a fresh result asks once more.
@@ -176,10 +188,50 @@ export default function ResultScreen() {
     };
   }, [sessionId]);
 
+  /** Only what follows from the reps: a note half written stays as it is. */
+  const refresh = useCallback(async () => {
+    if (!sessionId) return;
+    const s = await getResultSummary(sessionId);
+    if (!s) return;
+    setSummary(s);
+    if (s.result.isComplete) await getRewards(sessionId).then(setRewards);
+    useSettings.getState().touch();
+  }, [sessionId]);
+
+  // Sets that ended on the clock can be counted here too. A fight that was left has no score to put right.
+  const countsReps = !!summary && summary.result.scoreType === 'reps' && !summary.result.isAbandoned && (summary.workout?.kind ?? 'benchmark') === 'benchmark';
+  const counts = useCounts(sessionId, countsReps ? summary.session.currentStateJson : null, refresh);
+  const [names, setNames] = useState<Map<string, string>>(new Map());
+  const setKeys = [...new Set(counts.sets.map((s) => s.exerciseId))].sort().join();
+  useEffect(() => {
+    if (setKeys) void getExercisesByIds(setKeys.split(',')).then((rows) => setNames(new Map([...rows].map(([id, e]) => [id, e.name])))).catch(() => undefined);
+  }, [setKeys]);
+
   // Reps are the score only when somebody counted them: a warm-up shows its time.
-  const byReps = !!summary && summary.result.scoreType === 'reps' && (summary.result.scoreReps ?? 0) > 0 && (summary.workout?.kind ?? 'benchmark') === 'benchmark';
-  const target = summary ? (byReps ? summary.result.scoreReps ?? 0 : summary.result.completionMs) : 0;
-  const counted = useCountUp(target, { enabled: isFresh && !!summary && !summary.result.isAbandoned, durationMs: 950 });
+  const scoreReps = (counts.sets.length ? counts.state?.totalReps : summary?.result.scoreReps) ?? 0;
+  const byReps = !!summary && summary.result.scoreType === 'reps' && scoreReps > 0 && (summary.workout?.kind ?? 'benchmark') === 'benchmark';
+  const target = summary ? (byReps ? scoreReps : summary.result.completionMs) : 0;
+  const counted = useCountUp(target, { enabled: isFresh && !!summary && !summary.result.isAbandoned, durationMs: 950, unit: byReps ? 'reps' : 'time' });
+
+  // The note is saved while it is being written: leaving takes the field away without a goodbye.
+  const answers = useRef({ intensity, pain, note });
+  answers.current = { intensity, pain, note };
+  const noteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saveNote = useCallback(() => {
+    if (!noteTimer.current || !sessionId) return;
+    clearTimeout(noteTimer.current);
+    noteTimer.current = null;
+    const a = answers.current;
+    void saveFeedback(sessionId, a.intensity ?? undefined, undefined, a.pain, a.note.trim() || undefined)
+      .then(syncWithCoachSoon)
+      .catch((error) => console.error('[rematch] note not saved', error));
+  }, [sessionId]);
+  useEffect(() => saveNote, [saveNote]);
+  const onNote = (text: string) => {
+    setNote(text);
+    if (noteTimer.current) clearTimeout(noteTimer.current);
+    noteTimer.current = setTimeout(saveNote, NOTE_AFTER_MS);
+  };
 
   if (missing) {
     return (
@@ -236,14 +288,14 @@ export default function ResultScreen() {
   const scoreUnit = reps ? 'reps' : '';
   const versus = comparison
     ? reps
-      ? `vs ${comparison.opponentReps ?? 0} reps · ${formatRepDelta((comparison.youReps ?? 0) - (comparison.opponentReps ?? 0))}`
-      : `vs ${formatDuration(comparison.opponentMs)} · ${formatDelta(comparison.deltaMs)}`
+      ? `vs ${formatReps(comparison.opponentReps ?? 0)} · ${formatRepDelta((comparison.youReps ?? 0) - (comparison.opponentReps ?? 0))}`
+      : `vs ${formatDuration(comparison.opponentMs)} · ${formatGap(comparison.youMs, comparison.opponentMs)}`
     : null;
   const vsBest =
     raced && previousBest && !abandoned
       ? reps
         ? formatRepDelta((result.scoreReps ?? 0) - (previousBest.scoreReps ?? 0))
-        : formatDelta(result.completionMs - previousBest.completionMs)
+        : formatGap(result.completionMs, previousBest.completionMs)
       : null;
   const improved = previousBest ? compareScores(toScore(result), toScore(previousBest)) > 0 : false;
 
@@ -321,17 +373,33 @@ export default function ResultScreen() {
   };
 
   const onShare = async () => {
-    const message = bragFor({
-      name: workout?.name ?? 'a monster',
-      score: byReps ? `${result.scoreReps ?? 0} reps` : formatDuration(result.completionMs),
-      outcome,
+    if (sharing) return;
+    setSharing(true);
+    const name = workout?.name ?? 'a monster';
+    const gain = improved && previousBest ? (reps ? `${scoreReps - (previousBest.scoreReps ?? 0)} more reps` : `${formatDuration(previousBest.completionMs - result.completionMs)} faster`) : null;
+    const fight = {
+      workoutId: result.workoutId,
+      name,
+      color: workout?.identityColor ?? colors.accent,
       style: battle,
+      outcome,
+      score: reps ? String(scoreReps) : formatDuration(result.completionMs),
+      unit: reps ? 'reps' : null,
       medal,
-      crits,
-      dare: rewards?.dare?.state === 'done' ? rewards.dare.dare.text : null,
-    });
-    // Closing the sheet without sending is an answer too.
-    await Share.share({ message }).catch(() => undefined);
+      best: isPb && !!previousBest,
+      line: posterLine({ outcome, style: battle, first, better: raced ? gain : null, crits }),
+      date: new Date(result.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+    };
+    try {
+      if (await sharePoster((ref, width) => <FightPoster ref={ref} width={width} fight={fight} />, `rematch-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`)) return;
+      // No picture: the words say the same.
+      const dare = rewards?.dare?.state === 'done' ? rewards.dare.dare.text : null;
+      await Share.share({ message: bragFor({ name, score: formatScore(result), outcome, style: battle, medal, crits, dare }) });
+    } catch {
+      // Closing the sheet without sending is an answer too.
+    } finally {
+      setSharing(false);
+    }
   };
 
   const sceneWidth = Math.min(isWide ? 440 : contentWidth - gutter * 2, 440);
@@ -377,11 +445,28 @@ export default function ResultScreen() {
           <Text style={styles.medalLine}>{medalLine}</Text>
         </View>
       ) : null}
-      {!targets && isPb && !abandoned && !uncounted && <Text style={styles.note}>{previousBest ? 'Next time, this is the time to beat.' : 'Next time, you race this.'}</Text>}
-      {uncounted && !abandoned && <Text style={styles.note}>No reps counted this time. Tap + during the fight and they become the score to beat.</Text>}
+      {!targets && isPb && !abandoned && !uncounted && <Text style={styles.note}>{previousBest ? `Next time, this is the ${reps ? 'score' : 'time'} to beat.` : 'Next time, you race this.'}</Text>}
+      {uncounted && !abandoned && <Text style={styles.note}>{counts.sets.length ? 'Nobody has counted the reps yet. Say how many, and they become the score to beat.' : 'No reps counted this time. Tap + during the fight and they become the score to beat.'}</Text>}
       {abandoned && workout?.format === 'death_by' && !result.roundsCompleted && <Text style={styles.note}>Minute one got away. Tap Done before each minute runs out: that is how it knows you made it.</Text>}
       {programNote && <Text style={styles.note}>{programNote}</Text>}
     </Animated.View>
+  );
+
+  const { state: told } = counts;
+  const countCard = told && counts.sets.length > 0 && (
+    <CountCard
+      sets={counts.sets}
+      total={scoreReps}
+      noun={roundNoun(told.structure)}
+      nameOf={(id) => names.get(id) ?? titleCase(id)}
+      guessOf={(set) => guessReps(told, set, summary.opponentCheckpoints)}
+      noteOf={(set) => {
+        const theirs = repsInSet(summary.opponentCheckpoints, set);
+        return theirs === null ? undefined : `past you ${theirs}`;
+      }}
+      onPick={counts.pick}
+      fresh={isFresh}
+    />
   );
 
   const laterOn = isFresh ? STICKERS_MS : null;
@@ -426,7 +511,8 @@ export default function ResultScreen() {
           items={comparison.checkpoints.map((c) => ({ label: c.label, deltaMs: c.deltaMs, repDelta: (c.youReps ?? 0) - (c.opponentReps ?? 0) }))}
         />
       </Card>
-    ) : rounds.length > 0 ? (
+    ) : rounds.length > 0 && !(workout && isTimedIntervals(workout.format as WorkoutFormat)) ? (
+      // Intervals all take the same time: what differs is in the count.
       <Card>
         <Text style={styles.cardTitle}>Your splits</Text>
         {rounds.map((c, i) => (
@@ -447,7 +533,7 @@ export default function ResultScreen() {
       <Text style={styles.cardTitle}>{abandoned ? 'What happened?' : 'How did it feel?'}</Text>
       <View style={styles.pills}>
         {INTENSITY.filter((i) => !abandoned || i.key !== 'good').map((i) => (
-          <Chip key={i.key} label={i.label} selected={intensity === i.key} onPress={() => submitFeedback(i.key)} />
+          <Chip key={i.key} role="radio" label={i.label} selected={intensity === i.key} onPress={() => submitFeedback(i.key)} />
         ))}
         <Chip
           label="Something hurt"
@@ -468,8 +554,8 @@ export default function ResultScreen() {
       ) : null}
       <TextInput
         value={note}
-        onChangeText={setNote}
-        onBlur={() => void submitFeedback(null)}
+        onChangeText={onNote}
+        onBlur={saveNote}
         placeholder={abandoned ? 'Add a note (too late, too loud, too hungry…)' : 'Add a note (pace, breaks, what bit back…)'}
         placeholderTextColor={colors.textMuted}
         style={styles.noteInput}
@@ -529,8 +615,8 @@ export default function ResultScreen() {
     <View style={styles.onward}>
       {upNext ? (
         <>
-          <Button title="Not now" variant="secondary" size="lg" onPress={() => router.replace('/today')} accessibilityHint="The rest of today's session waits on Today" />
-          <Button title={`${upNext.label}: ${upNext.workout.name}`} icon="play" size="lg" loading={starting} onPress={startNext} style={styles.grow} accessibilityHint="Starts the next part of today's session" />
+          <Button title="Not now" variant="secondary" size="lg" onPress={() => router.replace('/today')} accessibilityHint="The rest of today’s session waits on Today" />
+          <Button title={`${upNext.label}: ${upNext.workout.name}`} icon="play" size="lg" loading={starting} onPress={startNext} style={styles.grow} accessibilityHint="Starts the next part of today’s session" />
         </>
       ) : (
         <>
@@ -544,7 +630,7 @@ export default function ResultScreen() {
   const actions = (
     <View style={styles.actions}>
       {!isFresh && workout ? <Button title="Open workout" icon="forward" variant="secondary" onPress={() => router.push(`/workout/${workout.id}`)} /> : null}
-      {CAN_SHARE && workout ? <Button title="Tell somebody" icon="share" variant="secondary" onPress={() => void onShare()} accessibilityHint="Opens the share sheet with your result as text" /> : null}
+      {workout ? <Button title="Tell somebody" icon="share" variant="secondary" loading={sharing} onPress={() => void onShare()} accessibilityHint="Opens the share sheet with a picture of your result" /> : null}
       <Button title="Delete result" variant="ghost" size="sm" onPress={onDelete} />
     </View>
   );
@@ -566,14 +652,14 @@ export default function ResultScreen() {
           <View style={styles.flex}>
             {score}
             {onward}
-            {stagger([splits, tomorrowCard], 3)}
+            {stagger([countCard, splits, tomorrowCard], 3)}
           </View>
           <View style={styles.side}>{stagger([dareCard, hatCard, stickerCard, standingCard, feedback, heartCard, stats, actions], 3)}</View>
         </View>
       ) : (
         <View style={styles.stack}>
           {score}
-          {stagger([dareCard, hatCard, stickerCard, standingCard, feedback, tomorrowCard, splits, heartCard, stats, actions], 3)}
+          {stagger([countCard, dareCard, hatCard, stickerCard, standingCard, feedback, tomorrowCard, splits, heartCard, stats, actions], 3)}
         </View>
       )}
     </Screen>

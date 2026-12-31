@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { HAT_RISE } from '../animation/hats';
 import { finalMood, type BattleStyle } from '../domain/battle';
@@ -10,6 +10,7 @@ import { Bubble, Stamp } from './Arena';
 import { HERO_BOX, HeroFigure, PUNCH } from './ExerciseAnimation';
 import { headroom, Monster } from './Monster';
 import { SPRING_SOFT, useReducedMotionSetting } from './motion';
+import { Text } from './Text';
 
 /** Where the ground is in the hero's frame and in a monster's, as a fraction of their size. */
 const HERO_FLOOR = (92 - HERO_BOX.y) / HERO_BOX.size;

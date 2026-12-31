@@ -9,7 +9,17 @@ import type { Difficulty, WorkoutFormat, WorkoutStructure } from '../domain/type
 import { DEATH_BY_DEFAULTS, TABATA_DEFAULTS, isTimedIntervals, minutesRange } from '../engine/workoutEngine';
 
 export const CUSTOM_SYMBOLS = ['◆', '▲', '●', '■', '✦', '⬢', '◉', '✚', '⚑', '☄'];
-export const CUSTOM_COLORS = ['#4ECDC4', '#F4A261', '#6BCB77', '#5B8DEF', '#C9B1FF', '#FB7185', '#FDE047', '#F97316'];
+/** What a home-made monster can be painted in. */
+export const CUSTOM_COLORS = [
+  { hex: '#4ECDC4', name: 'Turquoise' },
+  { hex: '#F4A261', name: 'Sand' },
+  { hex: '#6BCB77', name: 'Green' },
+  { hex: '#5B8DEF', name: 'Blue' },
+  { hex: '#C9B1FF', name: 'Lilac' },
+  { hex: '#FB7185', name: 'Pink' },
+  { hex: '#FDE047', name: 'Yellow' },
+  { hex: '#F97316', name: 'Orange' },
+] as const;
 
 export interface CustomWorkoutInput {
   id?: string;
@@ -156,7 +166,7 @@ export async function saveCoachWorkout(workout: CoachWorkout): Promise<string> {
   const equipment = [...new Set([...used.values()].flatMap((e) => parseJsonArray(e.equipmentJson)))].filter((e) => e !== 'bodyweight').sort();
   const look = parseInt(hashString(id).slice(0, 8), 16);
   const symbol = CUSTOM_SYMBOLS[look % CUSTOM_SYMBOLS.length];
-  const identityColor = CUSTOM_COLORS[Math.floor(look / CUSTOM_SYMBOLS.length) % CUSTOM_COLORS.length];
+  const identityColor = CUSTOM_COLORS[Math.floor(look / CUSTOM_SYMBOLS.length) % CUSTOM_COLORS.length].hex;
   return saveCustomWorkout({ id, name, symbol, identityColor, difficulty, description, structure }, equipment.length ? equipment : ['bodyweight']);
 }
 

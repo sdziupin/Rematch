@@ -1,5 +1,5 @@
-import React, { useCallback, useRef, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Pressable, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { FocusLines } from '../../src/components/Arena';
 import { Button, IconButton } from '../../src/components/Button';
@@ -9,29 +9,35 @@ import { confirmAction, isConfirmOpen, showToast } from '../../src/components/Di
 import { Icon } from '../../src/components/Icon';
 import { MonsterTile } from '../../src/components/Monster';
 import { LiveDot, PressableScale, Rise } from '../../src/components/motion';
+import { RecapCard } from '../../src/components/RecapCard';
+import { Text } from '../../src/components/Text';
 import { Card, ProgressBar, Screen, SectionTitle } from '../../src/components/ui';
 import { WeekStrip } from '../../src/components/WeekStrip';
 import { Wordmark } from '../../src/components/Wordmark';
-import { localDateKey, planDay, type DailyPlan, type StageKey } from '../../src/content/daily';
+import { localDateKey, planDay, type StageKey } from '../../src/content/daily';
 import { WORKOUT_SEEDS } from '../../src/content/seed';
 import { getMetaValue, listWorkouts, loadWorkoutPlan, setMetaValue } from '../../src/db/repository';
 import type { WorkoutRow } from '../../src/db/schema';
 import type { Medal } from '../../src/domain/medals';
 import { monstersBeaten, rankFor } from '../../src/domain/ranks';
+import { recapInSeason, seasonRecap, type Period, type Recap } from '../../src/domain/recap';
 import type { PartialKey, WorkoutStructure } from '../../src/domain/types';
-import { formatScore } from '../../src/domain/utils';
+import { formatScore, plural } from '../../src/domain/utils';
 import { useLayout } from '../../src/hooks/useLayout';
+import { useLoadFailed } from '../../src/hooks/useLoadFailed';
 import { mustWarmUp } from '../../src/domain/athlete';
 import { Corner } from '../../src/components/Corner';
 import { swapsReason } from '../../src/domain/body';
 import { limitsFor } from '../../src/services/athleteService';
 import { listCoachWorkouts } from '../../src/services/coachService';
 import { addBand, getDaily, getNextUp, getWeek, isExtra, setDailySize, setExtra, swapDaily, type Daily, type NextUp, type WeekDay } from '../../src/services/dailyService';
+import { refreshGlances } from '../../src/services/glanceService';
 import { getActiveProgram, type ActiveProgram } from '../../src/services/programService';
 import { haptic, playSound } from '../../src/services/cues';
 import { quickStart } from '../../src/services/quickStart';
+import { dropSplash } from '../../src/services/splash';
 import { confirmDare, daresDone, dareToday, getMedalCase, settleRewards, takeHaul, type DareToday } from '../../src/services/rewardService';
-import { getActiveSession, getBeaten, getWorkoutStatsMap, type Beaten } from '../../src/services/sessionService';
+import { getActiveSession, getBeaten, getWorkoutStatsMap, listHistory, type Beaten } from '../../src/services/sessionService';
 import { getRecentPbs, getTrainingStats, type TrainingStats } from '../../src/services/statsService';
 import { useSettings } from '../../src/store/settingsStore';
 import { colors, fonts, makeStyles, radius, spacing, typography } from '../../src/theme';
@@ -61,6 +67,8 @@ interface Loaded {
   pbs: Awaited<ReturnType<typeof getRecentPbs>>;
   /** What the coach wants done today and is not done yet. */
   fromCoach: WorkoutRow | null;
+  /** The month or the year that is worth a look back today. */
+  lookBack: { period: Period; recap: Recap } | null;
   inProgress: string | null;
   bandPrompt: boolean;
   planPrompt: boolean;
@@ -68,10 +76,12 @@ interface Loaded {
   swaps: Record<string, string>;
 }
 
+export { ScreenError as ErrorBoundary } from '../../src/components/ErrorScreen';
+
 export default function TodayScreen() {
   const styles = useStyles();
   const router = useRouter();
-  const { isWide } = useLayout();
+  const { isWide, width, bigText } = useLayout();
   const revision = useSettings((s) => s.revision);
   const weeklyGoal = useSettings((s) => s.weeklyGoal);
   const weekStartsOn = useSettings((s) => s.weekStartsOn);
@@ -79,6 +89,11 @@ export default function TodayScreen() {
   const [data, setData] = useState<Loaded | null>(null);
   const [starting, setStarting] = useState<StageKey | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const failed = useLoadFailed(!data);
+  // The launch picture stays until the day is there. If it does not come, the error page takes it down.
+  useEffect(() => {
+    if (data) dropSplash();
+  }, [data]);
 
   const load = useCallback(async (): Promise<Loaded> => {
     const now = new Date();
@@ -119,6 +134,7 @@ export default function TodayScreen() {
       program: activeProgram && !activeProgram.progress.complete ? activeProgram : null,
       pbs,
       fromCoach: wanted ? workouts.get(wanted.workoutId)! : null,
+      lookBack: recapInSeason(now.getTime()) ? seasonRecap(await listHistory(), now.getTime()) : null,
       inProgress: active ? workouts.get(active.workoutId)?.name ?? 'Workout' : null,
       bandPrompt: prompt === null && !daily.prefs.equipment.includes('band') && BAND_DAYS.has(daily.plan.theme.key),
       planPrompt: planPrompt === null && !daily.prefs.week,
@@ -129,12 +145,18 @@ export default function TodayScreen() {
   useFocusEffect(
     useCallback(() => {
       let cancelled = false;
-      load().then((next) => !cancelled && setData(next));
+      load()
+        .then((next) => {
+          if (!cancelled) setData(next);
+        })
+        .catch((error: unknown) => {
+          if (!cancelled) failed(error);
+        });
       return () => {
         cancelled = true;
       };
       // `revision` reloads after a settings change.
-    }, [load, revision]),
+    }, [load, failed, revision]),
   );
 
   // The first start after an update judges every fight from before there were medals. That deserves a word.
@@ -157,8 +179,8 @@ export default function TodayScreen() {
     }, [tell]),
   );
 
-  /** Applies a change to the day and shows it. */
-  const change = (what: Promise<void>) => void what.then(load).then(setData).catch(() => showToast('That did not stick. Try again.', { tone: 'error' }));
+  /** Applies a change to the day and shows it. The evening's reminder has to name the new monster too. */
+  const change = (what: Promise<void>) => void what.then(() => (void refreshGlances(), load())).then(setData).catch(() => showToast('That did not stick. Try again.', { tone: 'error' }));
 
   const startNow = async (stage: StageKey, workoutId: string, partialKey: PartialKey = 'full') => {
     if (starting) return;
@@ -205,16 +227,21 @@ export default function TodayScreen() {
   const header = (
     <Rise key="header" style={styles.header}>
       <View style={styles.headerRow}>
-        {isWide ? <View /> : <Wordmark size={15} />}
+        {isWide ? <View /> : <Wordmark size={15} short={width < 360 || bigText} />}
         <PressableScale
           onPress={() => router.push({ pathname: '/progress', params: { tab: 'monsters' } })}
           accessibilityRole="button"
-          accessibilityLabel={`Your rank: ${rank.rank.title}. ${fights} ${fights === 1 ? 'monster' : 'monsters'} beaten.`}
+          accessibilityLabel={`Your rank: ${rank.rank.title}. ${plural(fights, 'monster')} beaten.`}
+          hitSlop={9}
           style={styles.rank}
         >
           <Icon name="trophy" size={13} color={colors.pb} strokeWidth={2.2} />
-          <Text style={styles.rankText}>{rank.rank.title}</Text>
-          <Text style={styles.rankCount}>{fights}</Text>
+          <Text style={styles.rankText} numberOfLines={1}>
+            {rank.rank.title}
+          </Text>
+          <Text style={styles.rankCount} numberOfLines={1}>
+            {fights}
+          </Text>
         </PressableScale>
       </View>
       <Text style={styles.theme} accessibilityRole="header">
@@ -300,7 +327,7 @@ export default function TodayScreen() {
       <View style={styles.flex}>
         <Text style={styles.cardTitle}>{goalDone ? 'Weekly goal done. Show-off.' : training.thisWeek === 0 ? 'A clean week. Suspiciously clean.' : `${weeklyGoal - training.thisWeek} to go this week`}</Text>
         <Text style={styles.secondary}>
-          {training.dayStreak}-day streak · {training.weekStreak}-week streak
+          {streakLine(training)}
         </Text>
       </View>
     </Card>
@@ -367,13 +394,16 @@ export default function TodayScreen() {
     </Card>
   );
 
+  // Around New Year, and in the first days of a month.
+  const recapCard = !!data.lookBack && <RecapCard {...data.lookBack} />;
+
   const planCard = data.planPrompt && (
     <Card style={styles.bar}>
       <View style={styles.flex}>
         <Text style={styles.cardTitle}>Make this plan yours</Text>
         <Text style={styles.secondary}>Your days, your goal, and whatever your knees have to say about it. One minute.</Text>
       </View>
-      <Button title="Let's go" size="sm" onPress={() => router.push('/onboarding')} />
+      <Button title="Let’s go" size="sm" onPress={() => router.push('/onboarding')} />
       <IconButton
         icon="close"
         label="Not now"
@@ -432,19 +462,25 @@ export default function TodayScreen() {
       {isWide ? (
         <View style={styles.columns}>
           <View style={styles.main}>{stagger([resumeCard, coachRow, dayCard], 1)}</View>
-          <View style={styles.side}>{stagger([strip, advice, tomorrowCard, planCard, weekCard, programCard, bandCard, extras, pbStrip], 2)}</View>
+          <View style={styles.side}>{stagger([strip, advice, tomorrowCard, recapCard, planCard, weekCard, programCard, bandCard, extras, pbStrip], 2)}</View>
         </View>
       ) : (
-        <View style={styles.stack}>{stagger([resumeCard, top, dayCard, advice, tomorrowCard, planCard, weekCard, programCard, bandCard, extras, pbStrip], 1)}</View>
+        <View style={styles.stack}>{stagger([resumeCard, top, dayCard, advice, tomorrowCard, recapCard, planCard, weekCard, programCard, bandCard, extras, pbStrip], 1)}</View>
       )}
     </Screen>
   );
 }
 
+/** Nought is not a streak, and one week is not much of one either. */
+function streakLine({ dayStreak, weekStreak }: Pick<TrainingStats, 'dayStreak' | 'weekStreak'>): string {
+  const running = [dayStreak > 1 && `${dayStreak} days in a row`, weekStreak > 1 && `${weekStreak} weeks on goal`].filter(Boolean);
+  return running.length ? running.join(' · ') : 'Every streak starts with one.';
+}
+
 /** The day is known before the database answers; only its monster is still putting its shoes on. */
 function Waiting() {
   const styles = useStyles();
-  const { isWide } = useLayout();
+  const { isWide, width, bigText } = useLayout();
   const [theme] = useState(() => {
     const { athlete, goal } = useSettings.getState();
     return planDay(new Date(), { level: 'intermediate', minutes: 15, equipment: [], neck: true, push: 0, painAt: null, ...(athlete && { week: { days: athlete.days, goal } }) }).theme;
@@ -452,7 +488,7 @@ function Waiting() {
   return (
     <Screen>
       <View style={styles.header}>
-        <View style={styles.headerRow}>{isWide ? null : <Wordmark size={15} />}</View>
+        <View style={styles.headerRow}>{isWide ? null : <Wordmark size={15} short={width < 360 || bigText} />}</View>
         <Text style={styles.theme}>{theme.title}</Text>
         <Text style={styles.themeLine}>
           <Text style={styles.date}>{new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}</Text>  {theme.line}
@@ -483,10 +519,10 @@ const useStyles = makeStyles(() => ({
   waitingWide: { marginTop: 0 },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   header: { marginBottom: spacing.md },
-  headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 30 },
-  rank: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colors.surface, borderRadius: radius.full, borderWidth: 1, borderColor: colors.border, paddingLeft: 11, paddingRight: 5, paddingVertical: 4 },
-  rankText: { ...typography.caption, fontFamily: fonts.semibold, color: colors.text },
-  rankCount: { ...typography.caption, fontFamily: fonts.display, color: colors.pb, backgroundColor: colors.surfaceRaised, borderRadius: radius.full, minWidth: 24, textAlign: 'center', paddingHorizontal: 7, overflow: 'hidden', fontVariant: ['tabular-nums'] },
+  headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, minHeight: 30 },
+  rank: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colors.surface, borderRadius: radius.full, borderWidth: 1, borderColor: colors.border, paddingLeft: 11, paddingRight: 5, paddingVertical: 4 },
+  rankText: { ...typography.caption, fontFamily: fonts.semibold, color: colors.text, flexShrink: 1 },
+  rankCount: { ...typography.caption, flexShrink: 0, fontFamily: fonts.display, color: colors.pb, backgroundColor: colors.surfaceRaised, borderRadius: radius.full, minWidth: 24, textAlign: 'center', paddingHorizontal: 7, overflow: 'hidden', fontVariant: ['tabular-nums'] },
   date: { fontFamily: fonts.semibold, color: colors.text },
   theme: { ...typography.display, color: colors.text, marginTop: spacing.sm + 2 },
   themeLine: { ...typography.callout, color: colors.textSecondary, marginTop: 2 },
@@ -497,10 +533,10 @@ const useStyles = makeStyles(() => ({
   bar: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   /** The row takes part of its room from the gaps around the week. */
   top: { gap: 6, marginVertical: -spacing.sm },
-  coach: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, height: 32, paddingLeft: 12, paddingRight: 3, backgroundColor: colors.surface, borderRadius: radius.full, borderWidth: 1, borderColor: colors.border },
+  coach: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 32, paddingLeft: 12, paddingRight: 3, backgroundColor: colors.surface, borderRadius: radius.full, borderWidth: 1, borderColor: colors.border },
   coachLabel: { ...typography.caption, color: colors.textSecondary },
   coachName: { ...typography.callout, fontFamily: fonts.semibold, color: colors.text, flex: 1 },
-  coachOpen: { height: 24, justifyContent: 'center', paddingHorizontal: 12, backgroundColor: colors.surfaceRaised, borderRadius: radius.full },
+  coachOpen: { minHeight: 24, justifyContent: 'center', paddingHorizontal: 12, backgroundColor: colors.surfaceRaised, borderRadius: radius.full },
   coachOpenText: { ...typography.caption, fontFamily: fonts.semibold, color: colors.text },
   ringText: { fontFamily: fonts.display, fontSize: 18, lineHeight: 22, letterSpacing: -0.5, color: colors.text, fontVariant: ['tabular-nums'] },
   ringOf: { color: colors.textMuted, fontSize: 13 },
@@ -510,7 +546,7 @@ const useStyles = makeStyles(() => ({
   programRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   programMeta: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginTop: spacing.md },
   list: { backgroundColor: colors.surface, borderRadius: radius.xl, borderWidth: 1, borderColor: colors.border, overflow: 'hidden' },
-  listRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 4, paddingVertical: 9, paddingHorizontal: 12 },
+  listRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 4, minHeight: 58, paddingVertical: 9, paddingHorizontal: 12 },
   listDivider: { borderTopWidth: 1, borderTopColor: colors.border },
   listHover: { backgroundColor: colors.surfaceRaised },
   pbName: { ...typography.callout, color: colors.text, flex: 1 },

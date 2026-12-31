@@ -7,20 +7,22 @@ import { getDb } from '../db/client';
 import * as schema from '../db/schema';
 import { limitSwaps, withSwaps } from '../domain/body';
 import { planReminders, weekWidgetTimeline, type GlanceInput, type Waiting } from '../domain/glance';
+import { isSession } from '../domain/stats';
 import { formatScore } from '../domain/utils';
 import { useSettings } from '../store/settingsStore';
 import { readable } from '../theme';
 import { updateWeekWidget } from '../widgets';
-import { getDaily, prefsAhead } from './dailyService';
+import { getDaily, isExtra, prefsAhead } from './dailyService';
 import { scheduleReminders } from './notificationService';
-import { helperWorkoutIds } from './statsService';
+import { helperWorkoutIds, racedWorkoutIds } from './statsService';
 
 /** Counted results (as in the stats) and the latest finished race. */
 export async function loadGlanceInput(): Promise<GlanceInput> {
   const db = getDb();
   const results = await db.select().from(schema.workoutResults).orderBy(desc(schema.workoutResults.createdAt));
-  const counted = results.filter((r) => !r.isAbandoned || r.completionMs > 60_000);
-  const lastResult = results.find((r) => !r.isAbandoned && (r.isComplete || r.timeCapped)) ?? null;
+  const counted = results.filter(isSession);
+  const raced = await racedWorkoutIds();
+  const lastResult = results.find((r) => raced.has(r.workoutId) && !r.isAbandoned && (r.isComplete || r.timeCapped)) ?? null;
   let last: GlanceInput['last'] = null;
   if (lastResult) {
     const workout = (await db.select().from(schema.workouts).where(eq(schema.workouts.id, lastResult.workoutId)).limit(1))[0];
@@ -50,7 +52,11 @@ async function whoIsWaiting() {
   const prefs = await prefsAhead();
   const planFor = (at: Date) => (localDateKey(at) === today.date ? today : planDay(at, prefs));
   return {
-    isOff: (at: Date): boolean => !!planFor(at).off,
+    isOff: (at: Date): boolean => {
+      const plan = planFor(at);
+      // Whoever asked for a fight on a day off is expected after all.
+      return !!plan.off && !isExtra(plan);
+    },
     waiting: (at: Date): Waiting | null => {
       const plan = planFor(at);
       const seed = WORKOUT_SEEDS.find((w) => w.id === plan.workoutId);

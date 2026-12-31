@@ -1,8 +1,9 @@
 import React from 'react';
-import { Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { View, type StyleProp, type ViewStyle } from 'react-native';
 import { coachNote, type Athlete } from '../domain/athlete';
 import { colors, fonts, makeStyles, spacing, typography } from '../theme';
 import { Icon } from './Icon';
+import { Text } from './Text';
 
 /** What the corner has to say before a fight: what to look out for, and the athlete's own words. */
 export function Corner({ athlete, why = false, style }: { athlete: Athlete | null; /** Bring up why they started, too. */ why?: boolean; style?: StyleProp<ViewStyle> }) {

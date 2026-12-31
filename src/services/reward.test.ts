@@ -14,7 +14,7 @@ import type { PartialKey } from '../domain/types';
 import { completeStep, skipRest, startWorkout, tick, type EngineEvent } from '../engine/workoutEngine';
 import { useSettings } from '../store/settingsStore';
 import { createBackup, parseBackup, restoreBackup, serializeBackup } from './backupService';
-import { confirmDare, dareOf, daresDone, dareToday, getGrudges, getMedalCase, getMedals, getRewards, getStickers, settleRewards, takeDare, takeHaul } from './rewardService';
+import { confirmDare, dareOf, daresDone, dareToday, getGrudges, getMedalCase, getMedals, getRewards, getStickers, settleRewards, settlingDone, takeDare, takeHaul } from './rewardService';
 import { abandonSession, appendEvent, createSession, deleteSession, finishSession, forgetWritten, getCheckpoints, recordEngineEvents } from './sessionService';
 
 async function freshDb() {
@@ -209,6 +209,19 @@ test('whoever asks while the history is being judged gets a fresh look right aft
   await second;
   const id = await fight('jackpot', day(1), { pace: 20 });
   assert.ok((await getRewards(id))!.rounds.length > 0);
+});
+
+test('waiting for the verdicts includes the run that was asked for in the meantime', async () => {
+  await freshDb();
+  const first = settleRewards();
+  const waiting = settlingDone();
+  let judged = false;
+  const second = settleRewards().then(() => {
+    judged = true;
+  });
+  await waiting;
+  assert.equal(judged, true);
+  await Promise.all([first, second]);
 });
 
 test('rewards travel with a backup and go away with their session', async () => {

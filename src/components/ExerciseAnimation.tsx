@@ -14,6 +14,7 @@ import { useSettings } from '../store/settingsStore';
 import { colors } from '../theme';
 import { useThemeStore } from '../theme/themeStore';
 import { useReducedMotionSetting } from './motion';
+import { pictured } from './pictured';
 
 interface ExerciseAnimationProps {
   exerciseId: string;
@@ -182,7 +183,7 @@ export const MotionFigure = memo(function MotionFigure({ motion, size = 160, pla
   );
 
   return (
-    <View style={[{ width: size, height: size }, style]} accessible accessibilityRole="image" accessibilityLabel={accessibilityLabel}>
+    <View style={[{ width: size, height: size }, style]} {...pictured(accessibilityLabel)}>
       <Svg width={size} height={size + lift} viewBox={`${box.x} ${box.y - over} ${box.size} ${box.size + over}`} style={lift ? { marginTop: -lift } : undefined}>
         {background ? <Rect x={box.x} y={box.y} width={box.size} height={box.size} rx={box.size * 0.14} fill={background} /> : null}
         {floor ? <Ellipse cx={stage.cx} cy={stage.cy} rx={stage.rx} ry={stage.ry} fill={tones.stage} /> : null}
@@ -213,9 +214,7 @@ export const HERO_BOX: Box = { x: 10, y: 5, size: 92 };
 /** Where the punch lands, as a fraction of the frame, and when, in ms. */
 export const PUNCH = { x: (89 - HERO_BOX.x) / HERO_BOX.size, y: (38 - HERO_BOX.y) / HERO_BOX.size, atMs: 820, lengthMs: 2000 } as const;
 
-const ACT_LABEL: Record<HeroAct, string> = { ready: 'The hero, fists up', idle: 'The hero, unimpressed', punch: 'The hero lands one punch', cheer: 'The hero with one fist up', winded: 'The hero catching his breath' };
-
 /** The hero in a fight scene. The punch plays once. */
 export function HeroFigure({ act, size = 160, playing, hat, style }: { act: HeroAct; size?: number; playing?: boolean; hat?: HatId | null; style?: StyleProp<ViewStyle> }) {
-  return <MotionFigure key={act} motion={HERO_ACTS[act]} once={act === 'punch'} box={HERO_BOX} floor={false} size={size} playing={playing} hat={hat} style={style} accessibilityLabel={ACT_LABEL[act]} />;
+  return <MotionFigure key={act} motion={HERO_ACTS[act]} once={act === 'punch'} box={HERO_BOX} floor={false} size={size} playing={playing} hat={hat} style={style} />;
 }

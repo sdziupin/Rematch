@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, SectionList, StyleSheet, Text, TextInput, View, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import { Platform, Pressable, ScrollView, SectionList, StyleSheet, TextInput, View, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
 import { useLayout } from '../hooks/useLayout';
 import { colors, elevation, fonts, layout, radius, spacing, typography, withAlpha, makeStyles } from '../theme';
 import { Icon, type IconName } from './Icon';
 import { PressableScale, SPRING, useFillStyle } from './motion';
+import { Text } from './Text';
 
 interface ScreenProps {
   children: React.ReactNode;
@@ -29,7 +30,14 @@ export function Screen({ children, scroll = true, narrow, edges = ['top', 'left'
   return (
     <SafeAreaView style={styles.safe} edges={edges}>
       {scroll ? (
-        <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          // Whatever is being typed into stays above the keyboard, and a pull downwards puts it away.
+          automaticallyAdjustKeyboardInsets
+          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+          showsVerticalScrollIndicator={false}
+        >
           <View style={inner}>{children}</View>
         </ScrollView>
       ) : (
@@ -133,6 +141,7 @@ export function Chip({
   onPress,
   icon,
   color,
+  role = 'checkbox',
   style,
 }: {
   label: string;
@@ -140,6 +149,8 @@ export function Chip({
   onPress?: () => void;
   icon?: IconName;
   color?: string;
+  /** One of several, or on and off by itself. */
+  role?: 'radio' | 'checkbox';
   style?: StyleProp<ViewStyle>;
 }) {
   const styles = useStyles();
@@ -150,8 +161,9 @@ export function Chip({
       onPress={onPress}
       disabled={!onPress}
       scaleTo={0.94}
-      accessibilityRole={onPress ? 'button' : 'text'}
-      accessibilityState={{ selected: !!selected }}
+      hitSlop={CHIP_SLOP}
+      accessibilityRole={onPress ? role : 'text'}
+      aria-checked={!!selected}
       style={(state) => [
         styles.chip,
         state.hovered && !selected && styles.chipHover,
@@ -171,26 +183,37 @@ export function ChipRow<T extends string | number>({
   onChange,
   format,
   scroll,
+  label,
 }: {
   options: readonly T[];
   value: T;
   onChange: (v: T) => void;
   format?: (v: T) => string;
   scroll?: boolean;
+  /** What is being chosen, for those who cannot see the heading above. */
+  label?: string;
 }) {
   const styles = useStyles();
   const { gutter } = useLayout();
-  const chips = options.map((o) => <Chip key={String(o)} label={format ? format(o) : String(o)} selected={o === value} onPress={() => onChange(o)} />);
+  const chips = options.map((o) => <Chip key={String(o)} role="radio" label={format ? format(o) : String(o)} selected={o === value} onPress={() => onChange(o)} />);
   if (scroll) {
     return (
       // Keeps its height next to a long list, which would otherwise squeeze it flat, and runs out to the edges of the screen.
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={[styles.chipScroll, { marginHorizontal: -gutter }]} contentContainerStyle={[styles.chipRow, { paddingHorizontal: gutter }]}>
+      <ScrollView horizontal accessibilityRole="radiogroup" accessibilityLabel={label} showsHorizontalScrollIndicator={false} style={[styles.chipScroll, { marginHorizontal: -gutter }]} contentContainerStyle={[styles.chipRow, { paddingHorizontal: gutter }]}>
         {chips}
       </ScrollView>
     );
   }
-  return <View style={[styles.chipRow, styles.wrap]}>{chips}</View>;
+  return (
+    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[styles.chipRow, styles.wrap]}>
+      {chips}
+    </View>
+  );
 }
+
+/** Chips and segments are lower than a fingertip: what is missing is added around them. */
+const CHIP_SLOP = { top: 4, bottom: 4 } as const;
+const SEGMENT_SLOP = { top: 6, bottom: 6 } as const;
 
 /** How much of the next segment stays visible in a scrolling row. */
 const SEGMENT_PEEK = 32;
@@ -214,7 +237,7 @@ export function Segmented<T extends string>({
   style?: StyleProp<ViewStyle>;
 }) {
   const styles = useStyles();
-  const { gutter, contentWidth } = useLayout();
+  const { gutter, contentWidth, bigText } = useLayout();
   const scroller = useRef<ScrollView>(null);
   const scrolled = useRef(0);
   const [frames, setFrames] = useState<Record<string, { x: number; width: number }>>({});
@@ -261,11 +284,12 @@ export function Segmented<T extends string>({
             key={o.key}
             onPress={() => onChange(o.key)}
             onLayout={onLayout(o.key)}
+            hitSlop={SEGMENT_SLOP}
             accessibilityRole="tab"
-            accessibilityState={{ selected: active }}
-            style={(s) => [styles.segment, fill && styles.segmentFill, !active && (s as { hovered?: boolean }).hovered && styles.segmentHover]}
+            aria-selected={active}
+            style={(s) => [styles.segment, fill && styles.segmentFill, fill && (contentWidth < 360 || bigText) && styles.segmentTight, !active && (s as { hovered?: boolean }).hovered && styles.segmentHover]}
           >
-            <Text style={[styles.segmentText, active && styles.segmentTextActive]} numberOfLines={1}>
+            <Text style={[styles.segmentText, active && styles.segmentTextActive]} numberOfLines={1} maxFontSizeMultiplier={1.35}>
               {o.label}
             </Text>
           </Pressable>
@@ -322,7 +346,9 @@ export function Pill({ label, color, style, textStyle }: { label: string; color?
   const styles = useStyles();
   return (
     <View style={[styles.pill, { backgroundColor: color ? withAlpha(color, 0.13) : colors.surfaceRaised }, style]}>
-      <Text style={[styles.pillText, { color: color ?? colors.textSecondary }, textStyle]}>{label}</Text>
+      <Text style={[styles.pillText, { color: color ?? colors.textSecondary }, textStyle]} maxFontSizeMultiplier={1.5}>
+        {label}
+      </Text>
     </View>
   );
 }
@@ -333,7 +359,7 @@ export function ProgressBar({ progress, color = colors.accent, height = 4, style
   const pct = Math.round(Math.max(0, Math.min(1, progress)) * 100);
   const fillStyle = useFillStyle(progress);
   return (
-    <View style={[styles.bar, { height, borderRadius: height / 2 }, style]} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: pct }}>
+    <View style={[styles.bar, { height, borderRadius: height / 2 }, style]} accessibilityRole="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
       <Animated.View style={[{ height, borderRadius: height / 2, backgroundColor: color }, fillStyle]} />
     </View>
   );
@@ -353,11 +379,12 @@ export function SearchField({ value, onChange, placeholder = 'Search', label }: 
         style={styles.searchInput}
         accessibilityLabel={label}
         returnKeyType="search"
+        maxFontSizeMultiplier={1.5}
         keyboardAppearance={colors.scheme}
         selectionColor={colors.accent}
       />
       {value ? (
-        <Pressable onPress={() => onChange('')} accessibilityRole="button" accessibilityLabel="Clear search" hitSlop={10}>
+        <Pressable onPress={() => onChange('')} accessibilityRole="button" accessibilityLabel="Clear search" hitSlop={14}>
           <Icon name="close" size={16} color={colors.textMuted} />
         </Pressable>
       ) : null}
@@ -374,7 +401,7 @@ export function FilterButton({ open, count, onPress }: { open: boolean; count: n
       onPress={onPress}
       scaleTo={0.92}
       accessibilityRole="button"
-      accessibilityState={{ expanded: open }}
+      aria-expanded={open}
       accessibilityLabel={`Filters${count ? `, ${count} active` : ''}`}
       style={[styles.filterButton, on && styles.filterButtonOn]}
     >
@@ -409,7 +436,7 @@ export interface ListSection<T> {
  * A screen that is one long list, drawn a few rows at a time: every row can carry a whole drawing.
  * `header` scrolls along; items sit in `columns` columns.
  */
-export function ListScreen<T>({ header, sections, renderItem, keyOf, columns = 1, gap = spacing.sm + 2, footer }: { header: React.ReactElement; sections: ListSection<T>[]; renderItem: (item: T) => React.ReactElement; keyOf: (item: T) => string; columns?: number; gap?: number; footer?: React.ReactElement | null }) {
+export function ListScreen<T>({ header, sections, renderItem, keyOf, columns = 1, gap = spacing.sm + 2, footer }: { header: React.ReactElement; sections: ListSection<T>[]; /** `ends`: whether the row opens or closes its section, for rows that look like one card. */ renderItem: (item: T, ends: { first: boolean; last: boolean }) => React.ReactElement; keyOf: (item: T) => string; columns?: number; gap?: number; footer?: React.ReactElement | null }) {
   const styles = useStyles();
   const { gutter, isWide } = useLayout();
   const inner = [styles.inner, { paddingHorizontal: gutter, maxWidth: layout.maxContent }];
@@ -444,11 +471,11 @@ export function ListScreen<T>({ header, sections, renderItem, keyOf, columns = 1
             </View>
           ) : null
         }
-        renderItem={({ item: row }) => (
+        renderItem={({ item: row, index, section }) => (
           <View style={[inner, { flexDirection: 'row', gap, paddingBottom: gap }]}>
             {Array.from({ length: columns }, (_, i) => (
               <View key={i} style={styles.fill}>
-                {row[i] !== undefined ? renderItem(row[i]) : null}
+                {row[i] !== undefined ? renderItem(row[i], { first: index === 0, last: index === section.data.length - 1 }) : null}
               </View>
             ))}
           </View>
@@ -479,16 +506,10 @@ export function Grid({ columns, gap = spacing.sm + 4, children }: { columns: num
   );
 }
 
-export function Divider({ style }: { style?: StyleProp<ViewStyle> }) {
-  const styles = useStyles();
-  return <View style={[styles.divider, style]} />;
-}
-
 const useStyles = makeStyles(() => ({
   safe: { flex: 1, backgroundColor: colors.background },
   fill: { flex: 1 },
   center: { alignItems: 'center' },
-  pressed: { opacity: 0.72 },
   scrollContent: { flexGrow: 1, alignItems: 'center', paddingBottom: spacing.xxl + spacing.lg },
   inner: { width: '100%', alignSelf: 'center' },
   listContent: { paddingBottom: spacing.xxl + spacing.lg },
@@ -534,7 +555,8 @@ const useStyles = makeStyles(() => ({
   segmented: { flexDirection: 'row', backgroundColor: colors.scheme === 'light' ? colors.surfaceRaised : colors.surface, borderRadius: radius.md, padding: 3, borderWidth: 1, borderColor: colors.border, alignSelf: 'flex-start' },
   segmentThumb: { position: 'absolute', top: 3, bottom: 3, left: 0, borderRadius: radius.sm + 1, backgroundColor: colors.scheme === 'light' ? colors.surface : colors.surfaceHover, ...elevation(1) },
   segmentedFill: { alignSelf: 'stretch' },
-  segmentFill: { flexGrow: 1, paddingHorizontal: 10 },
+  segmentFill: { flexGrow: 1, flexShrink: 1, paddingHorizontal: 10 },
+  segmentTight: { paddingHorizontal: 4 },
   segment: { minHeight: 32, paddingHorizontal: 14, borderRadius: radius.sm + 1, alignItems: 'center', justifyContent: 'center' },
   segmentHover: { opacity: 0.8 },
   segmentText: { ...typography.callout, color: colors.textMuted },
@@ -557,5 +579,4 @@ const useStyles = makeStyles(() => ({
   filterButtonOn: { backgroundColor: colors.text, borderColor: colors.text, paddingHorizontal: 14 },
   filterCount: { ...typography.callout, fontFamily: fonts.semibold, color: colors.background },
   filterGroup: { gap: spacing.sm },
-  divider: { height: 1, backgroundColor: colors.border, marginVertical: spacing.md },
 }));

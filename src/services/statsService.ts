@@ -2,7 +2,8 @@ import { and, asc, desc, eq, gte, inArray } from 'drizzle-orm';
 import { getDb } from '../db/client';
 import * as schema from '../db/schema';
 import { parseJsonArray } from '../db/repository';
-import { dayStreak, heatmap, muscleLoad, weeklyCounts, weeklyGoalStreak, type HeatmapCell, type MuscleInfo, type MuscleWork, type WeekBucket } from '../domain/stats';
+import { hasMedals } from '../domain/medals';
+import { dayStreak, heatmap, isSession, muscleLoad, weeklyCounts, weeklyGoalStreak, type HeatmapCell, type MuscleInfo, type MuscleWork, type WeekBucket } from '../domain/stats';
 import type { ActiveWorkoutState, ScoreType } from '../domain/types';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -44,10 +45,16 @@ export async function helperWorkoutIds(): Promise<Set<string>> {
   return new Set(rows.map((r) => r.id));
 }
 
+/** The workouts that are raced. Warm-ups, cool-downs and flows never are: they have no personal best and no last race. */
+export async function racedWorkoutIds(): Promise<Set<string>> {
+  const rows = await getDb().select({ id: schema.workouts.id, kind: schema.workouts.kind }).from(schema.workouts);
+  return new Set(rows.filter((r) => hasMedals(r.kind)).map((r) => r.id));
+}
+
 export async function getTrainingStats(options: { weeklyGoal: number; weekStartsOn: number; muscleDays?: number }): Promise<TrainingStats> {
   const db = getDb();
   const results = await db.select().from(schema.workoutResults).orderBy(asc(schema.workoutResults.createdAt));
-  const counted = results.filter((r) => !r.isAbandoned || r.completionMs > 60_000);
+  const counted = results.filter(isSession);
   const timestamps = counted.map((r) => r.createdAt);
   // A warm-up or a cool-down is part of a day, not another workout towards the goal.
   const helpers = await helperWorkoutIds();
@@ -72,7 +79,8 @@ export async function getTrainingStats(options: { weeklyGoal: number; weekStarts
   const muscles = new Map<string, MuscleInfo>(
     exercises.map((e) => [e.id, { primary: parseJsonArray(e.primaryMusclesJson), secondary: parseJsonArray(e.secondaryMusclesJson) }]),
   );
-  const pbs = await db.select({ id: schema.personalBests.id }).from(schema.personalBests);
+  const raced = await racedWorkoutIds();
+  const pbs = (await db.select({ workoutId: schema.personalBests.workoutId }).from(schema.personalBests)).filter((p) => raced.has(p.workoutId));
 
   return {
     totalSessions: counted.length,
@@ -130,8 +138,10 @@ export async function getBenchmarkProgress(): Promise<BenchmarkProgress[]> {
   const results = await db.select().from(schema.workoutResults).where(eq(schema.workoutResults.isComplete, true)).orderBy(asc(schema.workoutResults.createdAt));
   const workouts = new Map((await db.select().from(schema.workouts)).map((w) => [w.id, w]));
   const pbs = await db.select().from(schema.personalBests);
+  const raced = await racedWorkoutIds();
   const groups = new Map<string, schema.ResultRow[]>();
   for (const r of results) {
+    if (!raced.has(r.workoutId)) continue;
     const key = `${r.workoutId}|${r.workoutVersionId}|${r.workoutVariantId}|${r.scalingCategory}`;
     const list = groups.get(key) ?? [];
     list.push(r);
@@ -157,7 +167,9 @@ export async function getBenchmarkProgress(): Promise<BenchmarkProgress[]> {
 
 export async function getRecentPbs(limit = 5) {
   const db = getDb();
-  const pbs = await db.select().from(schema.personalBests).orderBy(desc(schema.personalBests.achievedAt)).limit(limit);
+  const raced = await racedWorkoutIds();
+  const all = await db.select().from(schema.personalBests).orderBy(desc(schema.personalBests.achievedAt));
+  const pbs = all.filter((pb) => raced.has(pb.workoutId)).slice(0, limit);
   const workouts = new Map((await db.select().from(schema.workouts)).map((w) => [w.id, w]));
   return pbs.map((pb) => ({ pb, workout: workouts.get(pb.workoutId) ?? null }));
 }

@@ -2,6 +2,7 @@ import { and, desc, eq, inArray } from 'drizzle-orm';
 import { getDb, withTransaction, type Db } from '../db/client';
 import * as schema from '../db/schema';
 import { createId } from '../domain/id';
+import { hasMedals } from '../domain/medals';
 import { compareCheckpoints, compareScores, isBetterScore, isPbEligible, type OpponentCheckpoint } from '../domain/rematch';
 import type { ActiveWorkoutState, PartialKey, RematchComparison, ScalingCategory, ScoreLike, ScoreType, WorkoutStructure } from '../domain/types';
 import { createActiveState, type EngineEvent } from '../engine/workoutEngine';
@@ -208,7 +209,7 @@ export function toScore(r: Pick<schema.ResultRow, 'completionMs' | 'scoreType' |
 }
 
 /** Recalculates the PB for one compatibility key from the full result history. */
-async function recomputePb(tx: Db, key: CompatKey) {
+export async function recomputePb(tx: Db, key: CompatKey) {
   const results = await tx
     .select()
     .from(schema.workoutResults)
@@ -236,7 +237,8 @@ async function recomputePb(tx: Db, key: CompatKey) {
         eq(schema.personalBests.scalingCategory, key.scalingCategory),
       ),
     );
-  if (existing.length === 1 && best && existing[0].resultId === best.id) return;
+  // The same attempt can hold it with another score, once its reps were put right.
+  if (existing.length === 1 && best && existing[0].resultId === best.id && existing[0].scoreReps === best.scoreReps) return;
   for (const e of existing) await tx.delete(schema.personalBests).where(eq(schema.personalBests.id, e.id));
   if (!best) return;
   await tx.insert(schema.personalBests).values({
@@ -355,7 +357,8 @@ export async function finishSession(sessionId: string, state: ActiveWorkoutState
     const previousPb: ScoreLike | null = pbBefore
       ? { completionMs: pbBefore.completionMs, scoreType: pbBefore.scoreType as ScoreType, scoreReps: pbBefore.scoreReps, isComplete: true, isAbandoned: false }
       : null;
-    return { resultId, isNewPb: pbAfter?.resultId === resultId, previousPb };
+    const [workout] = await tx.select({ kind: schema.workouts.kind }).from(schema.workouts).where(eq(schema.workouts.id, session.workoutId)).limit(1);
+    return { resultId, isNewPb: hasMedals(workout?.kind) && pbAfter?.resultId === resultId, previousPb };
   });
 }
 
@@ -448,7 +451,6 @@ export async function getLastResult(workoutId: string, variantId: string, scalin
   return (await listResults(workoutId, variantId, scaling, versionId))[0] ?? null;
 }
 
-/** Past attempts that can race you: finished results with checkpoint telemetry. */
 /** The size this workout was last finished in, so its page opens on the rematch. */
 export async function getLastSize(workoutId: string): Promise<PartialKey | null> {
   const db = getDb();
@@ -464,6 +466,7 @@ export async function getLastSize(workoutId: string): Promise<PartialKey | null>
   return (variant?.key as PartialKey | undefined) ?? null;
 }
 
+/** Past attempts that can race you: finished results with checkpoint telemetry. */
 export async function listOpponents(key: CompatKey) {
   const results = await listResults(key.workoutId, key.workoutVariantId, key.scalingCategory, key.workoutVersionId);
   const pb = await getPb(key.workoutId, key.workoutVersionId, key.workoutVariantId, key.scalingCategory);
@@ -501,6 +504,8 @@ export interface ResultSummary {
   attempts: number;
   comparison: RematchComparison | null;
   checkpoints: OpponentCheckpoint[];
+  /** What the raced attempt left behind, set by set. */
+  opponentCheckpoints: OpponentCheckpoint[];
   feedback: schema.PostWorkoutFeedbackRow | null;
 }
 
@@ -526,6 +531,7 @@ export async function getResultSummary(sessionId: string): Promise<ResultSummary
     attempts: history.length,
     comparison,
     checkpoints: await getCheckpoints(sessionId),
+    opponentCheckpoints: session.opponentSessionId ? await getCheckpoints(session.opponentSessionId) : [],
     feedback,
   };
 }
@@ -545,15 +551,18 @@ export interface HistoryItem {
 }
 
 /** Every recorded result, newest first. */
-export async function listHistory(limit = 200): Promise<HistoryItem[]> {
+export async function listHistory(): Promise<HistoryItem[]> {
   const db = getDb();
-  const results = await db.select().from(schema.workoutResults).orderBy(desc(schema.workoutResults.createdAt)).limit(limit);
+  const results = await db.select().from(schema.workoutResults).orderBy(desc(schema.workoutResults.createdAt));
   if (results.length === 0) return [];
   const workouts = await db.select().from(schema.workouts).where(inArray(schema.workouts.id, [...new Set(results.map((r) => r.workoutId))]));
   const byId = new Map(workouts.map((w) => [w.id, w]));
   const pbs = await db.select({ resultId: schema.personalBests.resultId }).from(schema.personalBests);
   const pbIds = new Set(pbs.map((p) => p.resultId));
-  return results.map((result) => ({ result, workout: byId.get(result.workoutId) ?? null, isPb: pbIds.has(result.id) }));
+  return results.map((result) => {
+    const workout = byId.get(result.workoutId) ?? null;
+    return { result, workout, isPb: pbIds.has(result.id) && hasMedals(workout?.kind ?? 'benchmark') };
+  });
 }
 
 /** PB + latest result per workout for the current version's full variant (any scaling). */
@@ -603,13 +612,14 @@ export async function getRecentWorkoutIds(limit = 5): Promise<string[]> {
   return [...new Set(rows.map((r) => r.workoutId))].slice(0, limit);
 }
 
-/** When something last hurt, or null. */
+/** When the last session that hurt was trained, or null. Not when it was reported: ticking the box on an old result says nothing about today. */
 export async function lastPainAt(): Promise<number | null> {
   const rows = await getDb()
-    .select({ at: schema.postWorkoutFeedback.createdAt })
+    .select({ at: schema.workoutResults.createdAt })
     .from(schema.postWorkoutFeedback)
+    .innerJoin(schema.workoutResults, eq(schema.workoutResults.sessionId, schema.postWorkoutFeedback.sessionId))
     .where(eq(schema.postWorkoutFeedback.painReported, true))
-    .orderBy(desc(schema.postWorkoutFeedback.createdAt))
+    .orderBy(desc(schema.workoutResults.createdAt))
     .limit(1);
   return rows[0]?.at ?? null;
 }

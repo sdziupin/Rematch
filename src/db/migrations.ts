@@ -207,7 +207,12 @@ CREATE INDEX IF NOT EXISTS idx_variants_version ON workout_variants(workout_vers
 CREATE INDEX IF NOT EXISTS idx_sessions_enrollment ON workout_sessions(program_enrollment_id);
 `;
 
-export const SCHEMA_VERSION = 2;
+/** Dares, critical hits and medals ask for one kind of event across the whole history. */
+const V3_INDEXES = `
+CREATE INDEX IF NOT EXISTS idx_events_type ON workout_session_events(type, created_at);
+`;
+
+export const SCHEMA_VERSION = 3;
 
 async function columnNames(driver: SqlDriver, table: string): Promise<Set<string>> {
   const rows = (await driver.query(`PRAGMA table_info(${table})`, [], 'all')) as unknown[][];
@@ -233,6 +238,9 @@ export async function migrate(driver: SqlDriver): Promise<void> {
       }
     }
     await driver.exec(V2_TABLES);
+  }
+  if (version < 3) {
+    await driver.exec(V3_INDEXES);
   }
   if (version < SCHEMA_VERSION) {
     await driver.exec(`PRAGMA user_version = ${SCHEMA_VERSION};`);

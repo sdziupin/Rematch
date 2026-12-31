@@ -12,3 +12,9 @@ export function afterSessionEnded(sessionId: string) {
   void refreshGlances();
   void syncWithCoachSoon();
 }
+
+/** Its reps were put right afterwards: whoever was told the old number hears the new one. */
+export function afterRecount() {
+  void refreshGlances();
+  void syncWithCoachSoon();
+}

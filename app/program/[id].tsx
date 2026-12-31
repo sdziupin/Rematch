@@ -1,9 +1,10 @@
 import React, { useCallback, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Button } from '../../src/components/Button';
 import { confirmAction, showToast } from '../../src/components/Dialogs';
 import { Icon } from '../../src/components/Icon';
+import { Text } from '../../src/components/Text';
 import { Card, EmptyState, Grid, Pill, ProgressBar, Screen, ScreenHeader, SectionTitle } from '../../src/components/ui';
 import { MonsterTile } from '../../src/components/Monster';
 import { MonsterLineup } from '../../src/components/WorkoutCard';
@@ -13,12 +14,15 @@ import type { WorkoutRow } from '../../src/db/schema';
 import { battleStyle, finalMood } from '../../src/domain/battle';
 import { programProgress, programSessionKey, type ProgramProgress } from '../../src/domain/programs';
 import { useLayout } from '../../src/hooks/useLayout';
+import { useLoadFailed } from '../../src/hooks/useLoadFailed';
 import { completedProgramKeys, enroll, getActiveEnrollment, getProgram, leaveProgram } from '../../src/services/programService';
 import { difficultyLabel } from '../../src/services/recommendationService';
 import { useSettings } from '../../src/store/settingsStore';
 import { colors, fonts, radius, spacing, typography, makeStyles } from '../../src/theme';
 
 const PARTIAL_LABEL: Record<string, string> = { full: '', three_quarter: '¾', half: '½', quarter: '¼' };
+
+export { ScreenError as ErrorBoundary } from '../../src/components/ErrorScreen';
 
 export default function ProgramScreen() {
   const styles = useStyles();
@@ -30,6 +34,7 @@ export default function ProgramScreen() {
   const [enrollmentId, setEnrollmentId] = useState<string | null>(null);
   const [progress, setProgress] = useState<ProgramProgress | null>(null);
   const [busy, setBusy] = useState(false);
+  const failed = useLoadFailed(!progress);
 
   const load = useCallback(async () => {
     if (!program) return;
@@ -42,8 +47,8 @@ export default function ProgramScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      void load();
-    }, [load]),
+      load().catch(failed);
+    }, [load, failed]),
   );
 
   if (!program) {
@@ -62,7 +67,7 @@ export default function ProgramScreen() {
       const other = getProgram(active.programId);
       const ok = await confirmAction({
         title: `Switch to ${program.name}?`,
-        message: `You're on ${other?.name ?? 'another program'}. Switching ends it (your results stay).`,
+        message: `You’re on ${other?.name ?? 'another program'}. Switching ends it (your results stay).`,
         confirmLabel: 'Switch',
       });
       if (!ok) {
@@ -102,7 +107,7 @@ export default function ProgramScreen() {
       <View style={styles.heroText}>
         <MonsterLineup ids={program.sessions.map((s) => s.workoutId)} size={56} max={isWide ? 7 : 6} />
         <Text style={styles.eyebrow}>
-          Program · {program.weeks} weeks · {program.daysPerWeek} a week · {difficultyLabel(program.level)}
+          Program · {program.weeks} weeks · {program.daysPerWeek} sessions a week · {difficultyLabel(program.level)}
         </Text>
         <Text style={styles.name}>{program.name}</Text>
         <Text style={styles.tagline}>{program.tagline}</Text>

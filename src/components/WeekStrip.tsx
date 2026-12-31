@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import type { WorkoutRow } from '../db/schema';
 import { battleStyle, finalMood } from '../domain/battle';
 import { useLayout } from '../hooks/useLayout';
@@ -7,6 +7,7 @@ import { isExtra, type WeekDay } from '../services/dailyService';
 import { colors, fonts, makeStyles, readable, typography } from '../theme';
 import { Icon } from './Icon';
 import { MonsterTile } from './Monster';
+import { Text } from './Text';
 
 const LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 const NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];

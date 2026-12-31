@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, AppState, Platform, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, Platform, View } from 'react-native';
 import { Stack, useRouter, type Href } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import Constants from 'expo-constants';
@@ -17,15 +17,27 @@ import { coachTokens } from '../src/services/coachToken';
 import { loadDeviceSettings } from '../src/services/deviceSettings';
 import { initTheme } from '../src/services/themeService';
 import { refreshGlances } from '../src/services/glanceService';
-import { getCachedHealthSnapshot, syncRecentSessionsToHealth } from '../src/services/healthService';
+import { getCachedHealthSnapshot, refreshHealthSnapshot, syncRecentSessionsToHealth } from '../src/services/healthService';
 import { configureNotifications, observeNotificationTaps } from '../src/services/notificationService';
 import { settleRewards } from '../src/services/rewardService';
 import { useSettings } from '../src/store/settingsStore';
+import { useWorkoutStore } from '../src/store/workoutStore';
+import { dropSplash, holdSplash } from '../src/services/splash';
+import { syncWorkoutActivity } from '../src/widgets';
 import { DialogHost } from '../src/components/Dialogs';
+import { PictureHost } from '../src/components/PictureHost';
 import { Button } from '../src/components/Button';
+import { Text } from '../src/components/Text';
 import { colors, spacing, makeStyles, useScheme } from '../src/theme';
 
 type Boot = { status: 'loading' } | { status: 'ready' } | { status: 'error'; message: string } | { status: 'elsewhere' } | { status: 'no-storage' };
+
+/** A screen that shows nothing by now is not going to: then whatever is there will do. */
+const SPLASH_MAX_MS = 1500;
+
+holdSplash();
+
+export { AppError as ErrorBoundary } from '../src/components/ErrorScreen';
 
 let bootPromise: Promise<'ready' | 'elsewhere' | 'no-storage'> | null = null;
 
@@ -47,7 +59,8 @@ async function boot(): Promise<'ready' | 'elsewhere' | 'no-storage'> {
   configureNotifications();
   configureCoach({
     tokens: coachTokens,
-    health: getCachedHealthSnapshot,
+    // The coach asks at any time, not only after a visit to Progress.
+    health: async () => (await refreshHealthSnapshot()) ?? (await getCachedHealthSnapshot()),
     app: {
       version: Constants.expoConfig?.version ?? '0.0.0',
       platform: Platform.OS === 'ios' || Platform.OS === 'android' ? Platform.OS : 'web',
@@ -87,6 +100,19 @@ export default function RootLayout() {
   // Fonts that fail to load fall back to system fonts rather than blocking the app.
   const fontsReady = fontsLoaded || !!fontError;
 
+  // The first screen takes the launch picture down itself, once it has something to show.
+  const { status } = boot_;
+  useEffect(() => {
+    if (status === 'loading') return;
+    if (status !== 'ready') {
+      dropSplash();
+      return;
+    }
+    if (!fontsReady) return;
+    const t = setTimeout(dropSplash, SPLASH_MAX_MS);
+    return () => clearTimeout(t);
+  }, [status, fontsReady]);
+
   if (boot_.status === 'elsewhere') {
     return (
       <View style={styles.center}>
@@ -100,9 +126,9 @@ export default function RootLayout() {
   if (boot_.status === 'no-storage') {
     return (
       <View style={styles.center}>
-        <Text style={styles.title}>Storage isn't available</Text>
+        <Text style={styles.title}>Storage isn’t available</Text>
         <Text style={styles.body}>
-          REMATCH keeps your workouts in this browser's private storage, which this window doesn't allow (private browsing often blocks it). Open REMATCH in a regular window.
+          REMATCH keeps your workouts in this browser’s private storage, which this window doesn’t allow (private browsing often blocks it). Open REMATCH in a regular window.
         </Text>
       </View>
     );
@@ -111,7 +137,7 @@ export default function RootLayout() {
   if (boot_.status === 'error') {
     return (
       <View style={styles.center}>
-        <Text style={styles.title}>REMATCH couldn't start</Text>
+        <Text style={styles.title}>REMATCH couldn’t start</Text>
         <Text style={styles.body}>Your local database failed to open. Nothing has been deleted.</Text>
         <Text style={styles.detail}>{boot_.message}</Text>
         <Button title="Try again" onPress={() => (Platform.OS === 'web' ? window.location.reload() : start())} style={{ marginTop: spacing.lg }} />
@@ -130,6 +156,7 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <StatusBar style={scheme === 'light' ? 'dark' : 'light'} />
+      <PictureHost />
       <Stack
         screenOptions={{
           headerShown: false,
@@ -152,6 +179,7 @@ export default function RootLayout() {
         <Stack.Screen name="program/[id]" />
         <Stack.Screen name="builder" />
         <Stack.Screen name="coach" />
+        <Stack.Screen name="recap" />
       </Stack>
       <DialogHost />
       <Glances />
@@ -206,6 +234,11 @@ function Glances() {
   useEffect(() => {
     const t = setTimeout(() => void settleRewards().catch((error) => console.warn('[rematch] rewards not settled', error)), 1500);
     return () => clearTimeout(t);
+  }, []);
+
+  // Whatever the Lock Screen still shows belongs to an app that was closed in the middle of a fight.
+  useEffect(() => {
+    if (!useWorkoutStore.getState().sessionId) void syncWorkoutActivity(null);
   }, []);
 
   // Catch up on anything that didn't reach Apple Health / Health Connect (access was off,

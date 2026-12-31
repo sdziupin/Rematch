@@ -7,7 +7,7 @@ import { getMetaValue, getWorkoutById, loadWorkoutPlan, setMetaValue, updateProf
 import * as schema from '../db/schema';
 import { COACH_API_PATH, type CoachSyncRequest, type CoachSyncResponse, type CoachWorkout } from '../domain/coachWire';
 import { completeStep, startWorkout } from '../engine/workoutEngine';
-import { createBackup, resetAllData, serializeBackup } from './backupService';
+import { createBackup, resetAllData, restoreBackup, serializeBackup } from './backupService';
 import {
   configureCoach,
   disconnectCoach,
@@ -220,6 +220,27 @@ test('a coach workout is installed, acknowledged, updated and withdrawn', async 
   assert.equal((await getWorkoutById('w-tempest'))?.archived, false, "the coach can't take the app's own workouts away");
   assert.equal((await getDb().select().from(schema.workoutResults)).length, 1, 'history stays');
   assert.deepEqual(await listCoachWorkouts(), []);
+});
+
+test('restoring a backup leaves what the coach has sent since in place', async () => {
+  const world = await setup();
+  world.replies = [{ workouts: [coachWorkout()] }];
+  await pair();
+  await play('coach-1', 5000);
+  const backup = await createBackup();
+  world.replies = [{ workouts: [coachWorkout({ revision: 2 }, 25), coachWorkout({ id: 'coach-2', name: 'Newer' })] }];
+  await syncWithCoach({ force: true });
+
+  await restoreBackup(backup);
+  const repsOf = async (id: string) => (await loadWorkoutPlan(id))?.structure.rounds[0].steps[0].reps;
+  assert.equal(await repsOf('coach-1'), 25, 'the second revision');
+  assert.equal(await repsOf('coach-2'), 5, 'a workout younger than the backup');
+  assert.deepEqual((await listCoachWorkouts()).map((w) => w.workoutId).sort(), ['coach-1', 'coach-2']);
+  const [played] = await getDb().select().from(schema.workoutResults);
+  assert.equal(JSON.parse((await getDb().select().from(schema.workoutVersions)).find((v) => v.id === played.workoutVersionId)!.structureJson).rounds[0].steps[0].reps, 5, 'the result belongs to the revision it was done with');
+
+  await resetAllData();
+  assert.equal((await getDb().select().from(schema.workouts)).some((w) => w.id.startsWith('coach-')), false, 'erasing takes them all');
 });
 
 test('a workout that cannot be used is rejected and never saved', async () => {

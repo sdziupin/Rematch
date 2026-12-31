@@ -1,10 +1,11 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { ACCENTS, ACCENT_SPECS, APPEARANCES, APPEARANCE_LABELS, buildPalette, colors, fonts, makeStyles, radius, spacing, typography, useThemeStore, withAlpha, type AccentId, type Appearance } from '../theme';
 import { haptic } from '../services/cues';
 import { saveAccent, saveAppearance } from '../services/themeService';
 import { Icon } from './Icon';
 import { PressableScale } from './motion';
+import { Text } from './Text';
 
 /** A miniature of the app in a theme: canvas, a card, a line of text and the accent. */
 function ThemePreview({ appearance, accent }: { appearance: Appearance; accent: AccentId }) {
@@ -63,14 +64,14 @@ export function AppearancePicker() {
                 void saveAppearance(a);
               }}
               accessibilityRole="radio"
-              accessibilityState={{ checked: selected }}
+              aria-checked={selected}
               accessibilityLabel={`${APPEARANCE_LABELS[a]} theme`}
               style={styles.theme}
             >
               <View style={[styles.previewFrame, selected && { borderColor: colors.accent }]}>
                 <ThemePreview appearance={a} accent={accent} />
               </View>
-              <Text style={[styles.themeLabel, selected && styles.themeLabelOn]} numberOfLines={1}>
+              <Text style={[styles.themeLabel, selected && styles.themeLabelOn]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
                 {APPEARANCE_LABELS[a]}
               </Text>
             </PressableScale>
@@ -96,7 +97,7 @@ export function AppearancePicker() {
                   void saveAccent(id);
                 }}
                 accessibilityRole="radio"
-                accessibilityState={{ checked: selected }}
+                aria-checked={selected}
                 accessibilityLabel={`${spec.label} accent`}
                 style={[styles.swatchRing, selected && { borderColor: withAlpha(fill, 0.9) }]}
               >
@@ -124,7 +125,7 @@ const useStyles = makeStyles(() => ({
   themeLabel: { ...typography.caption, color: colors.textSecondary },
   themeLabelOn: { color: colors.text, fontFamily: fonts.semibold },
   label: { ...typography.overline, color: colors.textMuted, marginBottom: spacing.sm + 2 },
-  swatches: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
-  swatchRing: { width: 44, height: 44, borderRadius: 22, borderWidth: 2, borderColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
+  swatches: { flexDirection: 'row', gap: 4 },
+  swatchRing: { width: 44, aspectRatio: 1, flexShrink: 1, borderRadius: 22, borderWidth: 2, borderColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
   swatch: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth * 2, borderColor: withAlpha(colors.text, 0.08) },
 }));

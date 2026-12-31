@@ -1,5 +1,5 @@
 import React from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import type { WorkoutRow } from '../db/schema';
 import type { Medal } from '../domain/medals';
 import { useLayout } from '../hooks/useLayout';
@@ -8,6 +8,7 @@ import { arenaTint, FocusLines } from './Arena';
 import { MedalMark } from './Medal';
 import { Monster } from './Monster';
 import { PressableScale } from './motion';
+import { Text } from './Text';
 
 const WIDTH = 148;
 const FIGURE = 104;

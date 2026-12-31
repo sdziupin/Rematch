@@ -20,6 +20,7 @@ import type { ActiveWorkoutState, ScalingCategory } from '../domain/types';
 import { formatScore } from '../domain/utils';
 import { useSettings } from '../store/settingsStore';
 import { saveDeviceSettings } from './deviceSettings';
+import { HEART_PREFIX, REMOVAL_PREFIX, SAVED_PREFIX, forgetHealthValues } from './healthRecords';
 
 export type { HeartRateSummary } from '../../modules/rematch-health';
 
@@ -100,6 +101,7 @@ export async function disconnectHealth() {
   await saveDeviceSettings({ healthSync: false });
   await setMetaValue(SNAPSHOT_KEY, null);
   await setMetaValue(SCOPE_KEY, null);
+  await forgetHealthValues();
 }
 
 // ---------------------------------------------------------------- reading
@@ -200,7 +202,6 @@ export async function refreshHealthSnapshot(options: { maxAgeMs?: number } = {})
 
 // ---------------------------------------------------------------- writing
 
-const SAVED_PREFIX = 'health.saved.';
 const savedKey = (sessionId: string) => `${SAVED_PREFIX}${sessionId}`;
 
 interface SavedRecord {
@@ -223,7 +224,9 @@ async function readSaved(sessionId: string): Promise<SavedRecord | null> {
   }
 }
 
-const heartKey = (sessionId: string) => `health.hr.${sessionId}`;
+const heartKey = (sessionId: string) => `${HEART_PREFIX}${sessionId}`;
+/** A watch hands its samples over bit by bit. After an hour they are all here. */
+const HEART_SETTLED_MS = 60 * 60_000;
 const inFlight = new Set<string>();
 
 async function canWrite(): Promise<boolean> {
@@ -269,17 +272,24 @@ async function draftFor(sessionId: string, bodyMassKg: number | null): Promise<H
   });
 }
 
+const sessionExists = async (sessionId: string): Promise<boolean> =>
+  (await getDb().select({ id: schema.workoutSessions.id }).from(schema.workoutSessions).where(eq(schema.workoutSessions.id, sessionId)).limit(1)).length > 0;
+
 async function exportOne(sessionId: string, bodyMassKg: number | null): Promise<'saved' | 'skipped'> {
   if (!RematchHealth || inFlight.has(sessionId)) return 'skipped';
-  if (await getMetaValue(savedKey(sessionId))) return 'skipped';
+  // Before anything is waited for: two catch-ups at once would each write it.
   inFlight.add(sessionId);
   try {
+    if (await getMetaValue(savedKey(sessionId))) return 'skipped';
     const draft = await draftFor(sessionId, bodyMassKg);
     if (!draft) return 'skipped';
     const id = await RematchHealth.saveWorkout(draft);
     const record: SavedRecord = { id, kcal: draft.energyKcal };
     await setMetaValue(savedKey(sessionId), JSON.stringify(record));
-    return 'saved';
+    if (await sessionExists(sessionId)) return 'saved';
+    // Deleted here while it was on its way there.
+    await removeSessionFromHealth(sessionId);
+    return 'skipped';
   } finally {
     inFlight.delete(sessionId);
   }
@@ -308,6 +318,7 @@ export interface HealthSyncSummary {
 export async function syncRecentSessionsToHealth(options: { days?: number; limit?: number } = {}): Promise<HealthSyncSummary> {
   const summary: HealthSyncSummary = { saved: 0, skipped: 0, failed: 0 };
   if (!(await canWrite())) return summary;
+  await retryRemovals().catch((error) => console.warn('[rematch] Health removals failed', error));
   const db = getDb();
   const [results, savedRows] = await Promise.all([
     db
@@ -335,25 +346,51 @@ export async function syncRecentSessionsToHealth(options: { days?: number; limit
   return summary;
 }
 
-/** Takes a deleted result back out of the health store, if REMATCH put it there. */
+/**
+ * Takes a deleted result back out of the health store, if REMATCH put it there. The phone may
+ * refuse (it was just locked, access was taken away, or the health store is being updated), so what
+ * is left to do is written down first.
+ */
 export async function removeSessionFromHealth(sessionId: string): Promise<boolean> {
   const saved = await readSaved(sessionId);
   await setMetaValue(heartKey(sessionId), null).catch(() => undefined);
   if (!saved) return false;
+  await setMetaValue(removalKey(sessionId), saved.id || 'saved');
   await setMetaValue(savedKey(sessionId), null);
-  if (!RematchHealth || getHealthAvailability() !== 'available') return false;
+  return getHealthAvailability() === 'available' && finishRemoval(sessionId, saved.id);
+}
+
+const removalKey = (sessionId: string) => `${REMOVAL_PREFIX}${sessionId}`;
+
+async function finishRemoval(sessionId: string, id: string): Promise<boolean> {
   try {
-    return await RematchHealth.deleteWorkout(saved.id, sessionId);
+    const removed = await RematchHealth!.deleteWorkout(id, sessionId);
+    await setMetaValue(removalKey(sessionId), null);
+    return removed;
   } catch (error) {
-    console.warn('[rematch] Health delete failed', error);
+    console.warn('[rematch] Health delete failed, trying again later', error);
     return false;
+  }
+}
+
+/** Workouts the health store would not let go of the first time. */
+async function retryRemovals(): Promise<void> {
+  const rows = await getDb().select().from(schema.appMeta).where(like(schema.appMeta.key, `${REMOVAL_PREFIX}%`));
+  for (const { key, value } of rows) {
+    const sessionId = key.slice(REMOVAL_PREFIX.length);
+    const id = value === 'saved' ? '' : value;
+    if (await sessionExists(sessionId)) {
+      // A restored backup brought the result back, and its workout never left.
+      await setMetaValue(savedKey(sessionId), JSON.stringify({ id, kcal: null } satisfies SavedRecord));
+      await setMetaValue(key, null);
+    } else await finishRemoval(sessionId, id);
   }
 }
 
 /**
  * Average, peak and lowest heart rate a watch or band recorded during a session. Only
  * asked for while syncing is on (that is when read access was requested). Found values
- * are cached: the watch's data never changes afterwards.
+ * are cached once the session is old enough for the watch to have sent everything.
  */
 export async function getSessionHeartRate(sessionId: string): Promise<HeartRateSummary | null> {
   if (!RematchHealth || !useSettings.getState().healthSync || getHealthAvailability() !== 'available') return null;
@@ -372,7 +409,9 @@ export async function getSessionHeartRate(sessionId: string): Promise<HeartRateS
   const { start, end } = sessionWindow({ startedAt: session.startedAt, pausedAccumulatedMs: session.pausedAccumulatedMs, completionMs: result.completionMs, endedAt: result.createdAt });
   const summary = await RematchHealth.getHeartRate(start, end).catch(() => null);
   if (summary && summary.avgBpm > 0) {
-    await setMetaValue(heartKey(sessionId), JSON.stringify(summary)).catch(() => undefined);
+    // Turned off while reading: nothing may be left behind.
+    const settled = Date.now() - result.createdAt > HEART_SETTLED_MS && useSettings.getState().healthSync;
+    if (settled) await setMetaValue(heartKey(sessionId), JSON.stringify(summary)).catch(() => undefined);
     return summary;
   }
   return null;

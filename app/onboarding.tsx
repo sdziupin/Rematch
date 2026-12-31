@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, BackHandler, ScrollView, Text, View } from 'react-native';
+import { AccessibilityInfo, BackHandler, ScrollView, View } from 'react-native';
 import Animated, { FadeInLeft, FadeInRight, ReduceMotion } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -9,6 +9,7 @@ import { confirmAction, showToast } from '../src/components/Dialogs';
 import { VersusScene } from '../src/components/FightScene';
 import { MonsterTile } from '../src/components/Monster';
 import { BodyStep, GearStep, GoalStep, LevelStep, NeedsStep, Option, PlanRows, PlanWeek, QUESTIONS, STEP_WIDTH, WeekStep, weekdayOf, type Draft, type Question } from '../src/components/PlanSteps';
+import { Text } from '../src/components/Text';
 import { Wordmark } from '../src/components/Wordmark';
 import { ChipRow } from '../src/components/ui';
 import { monsterCard } from '../src/content/monsters';
@@ -22,6 +23,7 @@ import { haptic } from '../src/services/cues';
 import { saveDeviceSettings } from '../src/services/deviceSettings';
 import { askForNotifications } from '../src/services/notificationAccess';
 import { notificationsSupported } from '../src/services/notificationService';
+import { dropSplash } from '../src/services/splash';
 import { useSettings } from '../src/store/settingsStore';
 import { colors, makeStyles, radius, spacing, typography } from '../src/theme';
 
@@ -46,6 +48,9 @@ export default function Onboarding() {
       .then(setQ)
       .catch(() => router.replace('/today'));
   }, [router]);
+  useEffect(() => {
+    if (q) dropSplash();
+  }, [q]);
   return q ? <Wizard q={q} /> : <View style={styles.safe} />;
 }
 
@@ -202,7 +207,7 @@ function Wizard({ q }: { q: Questionnaire }) {
             {notificationsSupported && !q.known && (
               <View style={styles.remind}>
                 <Option multi label="Remind me on fight days" line={`One nudge at ${hourLabel(hour)}, only if you have not fought yet.`} on={remind} onPress={() => void toggleRemind()} />
-                {remind && <ChipRow options={REMINDER_HOURS} value={hour} onChange={setHour} format={hourLabel} />}
+                {remind && <ChipRow label="Remind me at" options={REMINDER_HOURS} value={hour} onChange={setHour} format={hourLabel} />}
               </View>
             )}
           </View>
@@ -229,7 +234,7 @@ function Wizard({ q }: { q: Questionnaire }) {
         {firstFight ? <Button title={`Start on ${DAY_NAMES[weekdayOf(firstFight)]}`} variant="ghost" onPress={() => void save()} loading={saving === 'later'} /> : null}
       </>
     ) : (
-      <Button title="Meet today's monster" icon="forward" size="lg" onPress={() => void save()} loading={!!saving} />
+      <Button title="Meet today’s monster" icon="forward" size="lg" onPress={() => void save()} loading={!!saving} />
     );
 
   const at = step === 'plan' ? QUESTIONS.length : QUESTIONS.indexOf(step as Question) + 1;

@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { Platform, Text, View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import Constants from 'expo-constants';
 import { Button } from '../../src/components/Button';
@@ -7,6 +7,7 @@ import { CoachSection } from '../../src/components/CoachSection';
 import { confirmAction, showToast } from '../../src/components/Dialogs';
 import { Icon } from '../../src/components/Icon';
 import { Setting } from '../../src/components/Setting';
+import { Text } from '../../src/components/Text';
 import { Wordmark } from '../../src/components/Wordmark';
 import { Card, ChipRow, Grid, Screen, ScreenHeader, SectionTitle } from '../../src/components/ui';
 import { AppearancePicker } from '../../src/components/AppearancePicker';
@@ -15,10 +16,12 @@ import { getDriverInfo } from '../../src/db/client';
 import { getProfile, updateProfile, type Profile } from '../../src/db/repository';
 import { REMINDER_HOURS, hourLabel } from '../../src/domain/glance';
 import { SWITCH_PACES, type SwitchPace } from '../../src/domain/sides';
+import { plural } from '../../src/domain/utils';
 import { useLayout } from '../../src/hooks/useLayout';
+import { useLoadFailed } from '../../src/hooks/useLoadFailed';
 import { answersFrom, startOver } from '../../src/services/athleteService';
 import { BackupError, backupFileName, createBackup, parseBackup, restoreBackup, serializeBackup } from '../../src/services/backupService';
-import { getCoachConnection, type CoachConnection } from '../../src/services/coachService';
+import { getCoachConnection, setCoachShareHealth, type CoachConnection } from '../../src/services/coachService';
 import { haptic, playSound, prepareAudio, speak } from '../../src/services/cues';
 import { saveDeviceSettings } from '../../src/services/deviceSettings';
 import { HEALTH_PROVIDER, connectHealth, disconnectHealth, getHealthAvailability, isHealthSupported, openHealthApp, refreshHealthSnapshot, syncRecentSessionsToHealth } from '../../src/services/healthService';
@@ -32,6 +35,8 @@ const COUNTDOWNS = [3, 5, 10] as const;
 const REST_STEPS = [10, 15, 30] as const;
 const OPPONENTS = ['best', 'last'] as const;
 const SWITCH_LABELS: Record<SwitchPace, string> = { short: 'Short', normal: 'Normal', long: 'Long' };
+
+export { ScreenError as ErrorBoundary } from '../../src/components/ErrorScreen';
 
 export default function ProfileScreen() {
   const styles = useStyles();
@@ -54,6 +59,7 @@ export default function ProfileScreen() {
   const revision = useSettings((s) => s.revision);
   const healthSupported = isHealthSupported();
 
+  const failed = useLoadFailed(!profile);
   const refresh = useCallback(async () => {
     const p = await getProfile();
     setProfile(p);
@@ -62,8 +68,8 @@ export default function ProfileScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      void refresh();
-    }, [refresh]),
+      refresh().catch(failed);
+    }, [refresh, failed]),
   );
 
   const refreshCoach = useCallback(async () => setCoach(await getCoachConnection()), []);
@@ -87,7 +93,7 @@ export default function ProfileScreen() {
     try {
       const backup = await createBackup();
       const outcome = await saveTextFile(backupFileName(), serializeBackup(backup));
-      showToast(outcome === 'shared' ? 'Backup ready to save' : `Backup saved · ${backup.data.results.length} results`, { tone: 'success' });
+      showToast(outcome === 'shared' ? 'Backup ready to save' : `Backup saved · ${plural(backup.data.results.length, 'result')}`, { tone: 'success' });
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'Export failed', { tone: 'error' });
     } finally {
@@ -103,7 +109,7 @@ export default function ProfileScreen() {
       const backup = parseBackup(text);
       const ok = await confirmAction({
         title: 'Restore this backup?',
-        message: `It replaces your current history with ${backup.data.results.length} results from ${new Date(backup.exportedAt).toLocaleDateString()}. Export first if you want to keep what's here.`,
+        message: `It replaces your current history with ${plural(backup.data.results.length, 'result')} from ${new Date(backup.exportedAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}. Export first if you want to keep what’s here.`,
         confirmLabel: 'Restore',
         destructive: true,
       });
@@ -111,7 +117,7 @@ export default function ProfileScreen() {
       const { results } = await restoreBackup(backup);
       await refresh();
       useSettings.getState().touch();
-      showToast(`Restored ${results} results`, { tone: 'success' });
+      showToast(`Restored ${plural(results, 'result')}`, { tone: 'success' });
     } catch (error) {
       showToast(error instanceof BackupError ? error.message : 'That backup could not be restored.', { tone: 'error' });
     } finally {
@@ -184,20 +190,20 @@ export default function ProfileScreen() {
           onChange={(v) => void saveDeviceSettings({ liveDemos: v })}
         />
         <Field label="Time to change sides">
-          <ChipRow options={SWITCH_PACES} value={switchPace} onChange={(v) => void saveDeviceSettings({ switchPace: v })} format={(v) => SWITCH_LABELS[v]} />
+          <ChipRow label="Time to change sides" options={SWITCH_PACES} value={switchPace} onChange={(v) => void saveDeviceSettings({ switchPace: v })} format={(v) => SWITCH_LABELS[v]} />
           <Text style={styles.hint}>When a timed movement works one side, the clock stops halfway for you to turn around. A little longer when that means getting off the floor.</Text>
         </Field>
         <Field label="Countdown">
-          <ChipRow options={COUNTDOWNS} value={(profile.countdownSec ?? 3) as (typeof COUNTDOWNS)[number]} onChange={(countdownSec) => save({ countdownSec })} format={(s) => `${s} seconds`} />
+          <ChipRow label="Countdown" options={COUNTDOWNS} value={(profile.countdownSec ?? 3) as (typeof COUNTDOWNS)[number]} onChange={(countdownSec) => save({ countdownSec })} format={(s) => `${s} seconds`} />
         </Field>
         <Field label="Extra rest button">
-          <ChipRow options={REST_STEPS} value={(REST_STEPS as readonly number[]).includes(restStepSec) ? (restStepSec as (typeof REST_STEPS)[number]) : 15} onChange={(v) => void saveDeviceSettings({ restStepSec: v })} format={(v) => `+${v} sec`} />
+          <ChipRow label="Extra rest button" options={REST_STEPS} value={(REST_STEPS as readonly number[]).includes(restStepSec) ? (restStepSec as (typeof REST_STEPS)[number]) : 15} onChange={(v) => void saveDeviceSettings({ restStepSec: v })} format={(v) => `+${v} sec`} />
         </Field>
         <Field label="Rematch button races">
-          <ChipRow options={OPPONENTS} value={defaultOpponent} onChange={(v) => void saveDeviceSettings({ defaultOpponent: v })} format={(v) => (v === 'best' ? 'Your best' : 'Your last attempt')} />
+          <ChipRow label="Rematch button races" options={OPPONENTS} value={defaultOpponent} onChange={(v) => void saveDeviceSettings({ defaultOpponent: v })} format={(v) => (v === 'best' ? 'Your best' : 'Your last attempt')} />
         </Field>
         <Field label="Week starts on" last>
-          <ChipRow options={[1, 0] as const} value={(profile.weekStartsOn ?? 1) as 0 | 1} onChange={(weekStartsOn) => save({ weekStartsOn })} format={(d) => (d === 1 ? 'Monday' : 'Sunday')} />
+          <ChipRow label="Week starts on" options={[1, 0] as const} value={(profile.weekStartsOn ?? 1) as 0 | 1} onChange={(weekStartsOn) => save({ weekStartsOn })} format={(d) => (d === 1 ? 'Monday' : 'Sunday')} />
         </Field>
       </Card>
     </View>
@@ -221,6 +227,9 @@ export default function ProfileScreen() {
   const toggleHealth = async (on: boolean) => {
     if (!on) {
       await disconnectHealth();
+      // Turning it on again one day is no answer to whether the coach may see it.
+      await setCoachShareHealth(false);
+      await refreshCoach();
       return;
     }
     try {
@@ -293,7 +302,7 @@ export default function ProfileScreen() {
             />
             <Setting
               label="Training reminders"
-              hint="A nudge on your fight days if you haven't trained yet, until this week's goal is met."
+              hint="A nudge on your fight days if you haven’t trained yet, until this week’s goal is met."
               value={reminders}
               onChange={(v) => void toggleNotifications({ reminders: v })}
             />
@@ -404,7 +413,7 @@ const useStyles = makeStyles(() => ({
   hint: { ...typography.caption, color: colors.textSecondary, flex: 1, marginTop: 1 },
   storage: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm + 2 },
   row: { flexDirection: 'row', gap: spacing.sm },
-  erase: { alignSelf: 'flex-start', marginTop: spacing.sm, paddingHorizontal: spacing.md + 2 },
+  erase: { alignSelf: 'flex-start', marginTop: spacing.sm, marginLeft: -6 },
   about: { gap: spacing.sm + 4 },
   version: { ...typography.caption, color: colors.textMuted },
 }));

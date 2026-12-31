@@ -1,5 +1,12 @@
 import type { CompatibilityKey, ScoreType } from './types';
 
+/** Text as it is searched: the case and the shape of a quote do not matter. */
+export const searchable = (text: string): string =>
+  text
+    .toLowerCase()
+    .replace(/[‘’]/g, "'")
+    .replace(/[“”]/g, '"');
+
 export function makeCompatibilityKey(key: CompatibilityKey): string {
   return `${key.workoutId}|${key.workoutVersionId}|${key.workoutVariantId}|${key.scalingCategory}`;
 }
@@ -46,13 +53,22 @@ export function formatDelta(ms: number): string {
   return `${sign}${min}:${rem.toString().padStart(2, '0')}`;
 }
 
+/** The gap between two times that are both on the screen. From ten seconds on it is that of the clocks as they read, so that it adds up. */
+export function formatGap(ms: number, againstMs: number): string {
+  const gap = ms - againstMs;
+  return formatDelta(Math.abs(gap) < 10_000 ? gap : (Math.floor(ms / 1000) - Math.floor(againstMs / 1000)) * 1000);
+}
+
 export function formatRepDelta(reps: number): string {
   const sign = reps > 0 ? '+' : reps < 0 ? '−' : '±';
   return `${sign}${Math.abs(reps)} rep${Math.abs(reps) === 1 ? '' : 's'}`;
 }
 
+/** "1 session", "12 sessions". */
+export const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+
 export function formatReps(reps: number): string {
-  return `${reps} rep${reps === 1 ? '' : 's'}`;
+  return plural(reps, 'rep');
 }
 
 /** AMRAP style score: "5 rounds + 7 reps". */
@@ -61,8 +77,9 @@ export function formatRoundsAndReps(rounds: number, extraReps: number): string {
   return extraReps > 0 ? `${r} + ${extraReps}` : r;
 }
 
+/** Reps nobody counted are no score: what is left to show is how long it took. */
 export function formatScore(result: { scoreType?: string | null; completionMs: number; scoreReps?: number | null }): string {
-  if ((result.scoreType as ScoreType) === 'reps') return formatReps(result.scoreReps ?? 0);
+  if ((result.scoreType as ScoreType) === 'reps' && result.scoreReps) return formatReps(result.scoreReps);
   return formatDuration(result.completionMs);
 }
 
@@ -87,7 +104,20 @@ export function relativeDay(ts: number, now = Date.now()): string {
   if (diff <= 0) return 'Today';
   if (diff === 1) return 'Yesterday';
   if (diff < 7) return `${diff} days ago`;
-  return new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: diff > 300 ? 'numeric' : undefined });
+  return new Date(ts).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: diff > 300 ? 'numeric' : undefined });
+}
+
+const inWords = (ts: number, options: Intl.DateTimeFormatOptions) => new Date(ts).toLocaleDateString('en-US', options);
+
+/** "Thu, Dec 18" */
+export const dayLabel = (ts: number): string => inWords(ts, { weekday: 'short', month: 'short', day: 'numeric' });
+
+/** "Dec 8 – 14", "Dec 29 – Jan 4": from the first day of a week to its last. */
+export function weekLabel(weekStart: number): string {
+  const end = new Date(weekStart);
+  end.setDate(end.getDate() + 6);
+  const sameMonth = end.getMonth() === new Date(weekStart).getMonth();
+  return `${inWords(weekStart, { month: 'short', day: 'numeric' })} – ${sameMonth ? end.getDate() : inWords(end.getTime(), { month: 'short', day: 'numeric' })}`;
 }
 
 /** One movement's amounts across the rounds: "21, 15, 9", "10 down to 1", "2 up to 10 and back". */

@@ -51,6 +51,8 @@ export interface SessionExerciseState {
   completedReps: number;
   durationSec?: number;
   done?: boolean;
+  /** The athlete said how many it were once the set was over. */
+  counted?: boolean;
   /** Tabata: the whole set is for this side, because the sides take turns from one interval to the next. */
   side?: 1 | 2;
 }
@@ -107,6 +109,8 @@ export interface ActiveWorkoutState {
   timeCapMs?: number | null;
   /** RX exercise id -> exercise actually performed. */
   exerciseSwaps?: Record<string, string>;
+  /** The best sets so far, for critical hits. They come back with a fight that was left and resumed. */
+  marks?: Readonly<Record<string, number>>;
   endedBy?: 'finished' | 'time_cap';
 }
 

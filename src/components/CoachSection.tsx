@@ -1,15 +1,16 @@
 import React, { useCallback, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, TextInput, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { parseCoachLink } from '../domain/coach';
 import { updatedLabel } from '../domain/healthView';
-import { disconnectCoach, getCoachConnection, getLostCoach, setCoachShareHealth, syncWithCoach, type CoachConnection } from '../services/coachService';
+import { disconnectCoach, getLostCoach, setCoachShareHealth, syncWithCoach, type CoachConnection } from '../services/coachService';
 import { useSettings } from '../store/settingsStore';
 import { colors, elevation, makeStyles, radius, spacing, typography } from '../theme';
 import { Button } from './Button';
 import { FORGOTTEN, LINK_PROBLEM, syncProblem } from './coachText';
 import { confirmAction, showToast } from './Dialogs';
 import { Setting } from './Setting';
+import { Text } from './Text';
 import { Card, SectionTitle } from './ui';
 
 const count = (n: number) => `${n} workout${n === 1 ? '' : 's'}`;
@@ -92,7 +93,7 @@ export function CoachSection({ connection, onChange }: { connection: CoachConnec
       ) : (
         <Card style={styles.pitch}>
           {lost ? <Text style={styles.title}>{FORGOTTEN}</Text> : null}
-          <Text style={styles.hint}>Connect to your coach's server: they see your training, and the workouts they make for you appear under Workouts.</Text>
+          <Text style={styles.hint}>Connect to your coach’s server: they see your training, and the workouts they make for you appear under Workouts.</Text>
           <Button title="Paste link" variant="secondary" onPress={() => setPasting(true)} style={styles.pitchButton} />
         </Card>
       )}
@@ -118,8 +119,8 @@ function PasteLink({ onClose }: { onClose: () => void }) {
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
       <KeyboardAvoidingView behavior={Platform.OS === 'web' ? undefined : 'padding'} style={styles.flex}>
-        <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Dismiss">
-          <Pressable style={styles.dialog} onPress={() => undefined} accessibilityViewIsModal>
+        <Pressable style={styles.backdrop} onPress={onClose} accessible={false} focusable={false}>
+          <Pressable style={styles.dialog} onPress={() => undefined} accessible={false} focusable={false} accessibilityViewIsModal aria-modal onAccessibilityEscape={onClose}>
             <Text style={styles.dialogTitle} accessibilityRole="header">
               Paste the link
             </Text>

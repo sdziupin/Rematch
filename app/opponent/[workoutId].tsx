@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { confirmAction, showToast } from '../../src/components/Dialogs';
+import { Text } from '../../src/components/Text';
 import { EmptyState, Pill, Screen, ScreenHeader } from '../../src/components/ui';
 import { Icon } from '../../src/components/Icon';
 import { Face } from '../../src/components/RaceRails';

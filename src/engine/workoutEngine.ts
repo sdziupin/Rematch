@@ -1,4 +1,4 @@
-import { CHANGEOVER_SEC, secondsPerRep } from '../domain/pace';
+import { CHANGEOVER_SEC, hasPace, secondsPerRep } from '../domain/pace';
 import { isOneSided, repsOnSide, switchSeconds, type Side } from '../domain/sides';
 import type {
   ActiveWorkoutState,
@@ -141,7 +141,6 @@ function toExercise(step: WorkoutExerciseStep, swaps: Record<string, string>, ov
   };
 }
 
-/** Expands a structure into the concrete rounds a session walks through. */
 /** Whose turn it is in a Tabata, for the movements as they are now. Any other format changes sides inside the step. */
 function withTurns(rounds: SessionRoundState[], structure: WorkoutStructure, swaps: Record<string, string>): SessionRoundState[] {
   if (structure.format !== 'tabata') return rounds;
@@ -149,6 +148,7 @@ function withTurns(rounds: SessionRoundState[], structure: WorkoutStructure, swa
   return rounds.map((r, ri) => ({ ...r, exercises: r.exercises.map((e, ei) => (e.done ? e : { ...e, side: plan[ri]?.exercises[ei]?.side })) }));
 }
 
+/** Expands a structure into the concrete rounds a session walks through. */
 export function buildRounds(structure: WorkoutStructure, swaps: Record<string, string> = {}): SessionRoundState[] {
   if (structure.format === 'intervals') {
     const steps = structure.rounds.flatMap((r) => r.steps);
@@ -495,10 +495,10 @@ export function endSwitch(state: ActiveWorkoutState): ActiveWorkoutState {
   return state.phase === 'switch' ? { ...state, phase: 'active' } : state;
 }
 
-/** Rep counter. Rep-based steps stop at their target; timed steps count freely. */
+/** Rep counter. Rep-based steps stop at their target; timed steps count freely, and a hold has nothing to count. */
 export function advanceRep(state: ActiveWorkoutState, delta: number): ActiveWorkoutState {
   const ex = getCurrentExercise(state);
-  if (!ex || ex.done) return state;
+  if (!ex || ex.done || (ex.durationSec && !hasPace(ex.scaledExerciseId))) return state;
   const max = !ex.durationSec && ex.targetReps > 0 ? ex.targetReps : MAX_OPEN_REPS;
   const nextReps = Math.max(0, Math.min(max, ex.completedReps + delta));
   if (nextReps === ex.completedReps) return state;

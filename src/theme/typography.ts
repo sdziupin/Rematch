@@ -31,3 +31,10 @@ export const typography = {
   /** Tabular figures in body sizes. */
   figure: { fontFamily: fonts.displaySemi, fontSize: 15, lineHeight: 20, letterSpacing: -0.2, fontVariant: tabular },
 } satisfies Record<string, TextStyle>;
+
+/**
+ * How many times bigger a text may get with the phone's text size. Small print can double. A headline
+ * is big to begin with, and any bigger it would be the only word on the screen. In between it is a
+ * slope, so a heading is never drawn smaller than the text under it.
+ */
+export const growthOf = (fontSize: number): number => (fontSize <= 16 ? 2 : Math.max(1.35, (32 + (fontSize - 16) * 0.6) / fontSize));

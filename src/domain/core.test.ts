@@ -7,7 +7,7 @@ import { nextStep, createActiveState } from '../engine/workoutEngine';
 import { recommendWorkout } from '../services/recommendationService';
 import { WORKOUT_SEEDS } from '../content/seed';
 import { createId } from './id';
-import { dayStreak, heatmap, muscleLoad, startOfWeek, weeklyCounts, weeklyGoalStreak } from './stats';
+import { addDays, dayStreak, heatmap, muscleLoad, startOfWeek, weeklyCounts, weeklyGoalStreak } from './stats';
 import { programProgress } from './programs';
 import type { WorkoutStructure } from '../domain/types';
 import type { ProgramSeed } from '../content/types';
@@ -158,4 +158,26 @@ test('a ladder reads as one line', () => {
 test('minutes read as a range, or as one number when both ends agree', () => {
   assert.match(minutesLabel(4, 6), /^4–6 min$/);
   assert.match(minutesLabel(12, 12), /^12 min$/);
+});
+
+test('a day that starts at 01:00 breaks no streak and loses no week', () => {
+  const zone = process.env.TZ;
+  // In Chile the clock skips midnight on Sunday 6 September 2026.
+  process.env.TZ = 'America/Santiago';
+  try {
+    const at = (day: number, hour = 9) => new Date(2026, 8, day, hour).getTime();
+    assert.equal(new Date(2026, 8, 6).getHours(), 1, 'the zone is in force');
+    const daily = Array.from({ length: 60 }, (_, i) => at(20 - i));
+    assert.equal(dayStreak(daily, at(20, 12)), 60);
+    assert.equal(dayStreak(daily.slice(14), at(6, 12)), 46, 'on the day itself');
+    for (const weekStartsOn of [0, 1]) {
+      assert.deepEqual(weeklyCounts(daily, 4, at(19, 12), weekStartsOn).slice(0, 3).map((w) => w.count), [7, 7, 7]);
+      assert.equal(weeklyGoalStreak(daily, 7, at(12, 23), weekStartsOn), 7);
+    }
+    assert.deepEqual(weeklyCounts(daily, 8, at(6, 12), 0).slice(1, 7).map((w) => w.count), [7, 7, 7, 7, 7, 7], 'the bars before a week that starts late');
+    assert.equal(new Date(addDays(new Date(2026, 8, 6).getTime(), 1)).getHours(), 0);
+  } finally {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  }
 });

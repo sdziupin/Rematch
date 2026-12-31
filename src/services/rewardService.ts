@@ -3,7 +3,7 @@ import { localDateKey, specialDay, themeOn } from '../content/daily';
 import { dareById, dareFor, type Dare } from '../content/dares';
 import { hatsFor, type Hat, type HatProgress } from '../content/hats';
 import { STICKERS, stickerById, type Sticker, type StickerEvidence } from '../content/stickers';
-import { getDb, withTransaction } from '../db/client';
+import { getDb, withTransaction, type Db } from '../db/client';
 import { getMetaValue, setMetaValue } from '../db/repository';
 import * as schema from '../db/schema';
 import { withSwaps } from '../domain/body';
@@ -487,6 +487,25 @@ export function settleRewards(): Promise<void> {
     running = null;
   });
   return running;
+}
+
+/** Resolves once nobody is judging anything, or about to. */
+export async function settlingDone(): Promise<void> {
+  while (running || queued) await (queued ?? running)?.catch(() => undefined);
+}
+
+/**
+ * The reps of this session were put right, so it is judged again on the new number. What the
+ * athlete swore to stays, and so does a dare that took more than one session.
+ */
+export async function forgetVerdict(tx: Db, sessionId: string): Promise<void> {
+  const e = schema.workoutSessionEvents;
+  const own = await tx.select().from(e).where(and(eq(e.sessionId, sessionId), inArray(e.type, [SETTLED, DARE_DONE])));
+  const stale = own.filter((x) => {
+    const { dare } = payloadOf(x);
+    return x.type === SETTLED || (dare !== 'three-courses' && !!dareById(String(dare))?.check);
+  });
+  if (stale.length) await tx.delete(e).where(inArray(e.id, stale.map((x) => x.id)));
 }
 
 // ---------------------------------------------------------------------------

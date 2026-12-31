@@ -83,6 +83,18 @@ There's no leaderboard and no stranger to chase. Just you and the last version o
     <td align="center"><sub><b>Both sides</b><br/>The clock waits while you change over</sub></td>
     <td align="center"><sub><b>On your feet</b><br/>A chair, a wall and nobody on the floor</sub></td>
   </tr>
+  <tr>
+    <td><img src="./docs/screenshots/phone-count.png" alt="Counting the reps in the rest" /></td>
+    <td><img src="./docs/screenshots/phone-rematch.png" alt="The result of a rematch" /></td>
+    <td><img src="./docs/screenshots/phone-history.png" alt="History by month" /></td>
+    <td><img src="./docs/screenshots/phone-recap.png" alt="Recap of a month" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>Every rep counts</b><br/>Fight first, say how many in the rest</sub></td>
+    <td align="center"><sub><b>Past you</b><br/>Round by round, where you won it</sub></td>
+    <td align="center"><sub><b>History</b><br/>Month by month, down to the first one</sub></td>
+    <td align="center"><sub><b>Recap</b><br/>Everybody you beat, in one pile</sub></td>
+  </tr>
 </table>
 
 On wide screens the tab bar becomes a sidebar and every screen gets a two-column layout:
@@ -111,6 +123,7 @@ On wide screens the tab bar becomes a sidebar and every screen gets a two-column
 | **Surprise me** | One tap spins the reel and picks a monster for the minutes, level and equipment you have. |
 | **Checkpoint racing** | A split at every movement and round. The live delta compares you at the same checkpoint and flips the moment past-you reaches your next one first. |
 | **Hands on the fight** | Tap anywhere on the stage to count a rep, take back a set you ticked off by mistake, and land a critical hit when a set is clearly quicker than the ones before it. |
+| **Every rep counts** | An interval ends, your hands are free, and the rest asks how many you got: one tap on a strip of numbers, with the likely one in the middle. Reps you tapped on the stage are in already. Whatever you missed waits on the result, where every interval can be filled in or corrected, and the score, the medals and the race follow. |
 | **Any opponent** | Race your best, your last attempt, or any finished attempt. |
 | **Honest personal bests** | Kept separately for each workout version, size (full, ¾, ½, ¼) and scaling (RX, scaled, modified). Editing a workout creates a new version, so old results stay comparable. |
 | **Every format** | For time, chippers, ladders and pyramids, AMRAP, EMOM (and every 2 or 3 minutes), intervals, Tabata, Death by, time caps and prescribed rest. Timed holds and rests run their own clocks. |
@@ -122,11 +135,13 @@ On wide screens the tab bar becomes a sidebar and every screen gets a two-column
 | **Combat collection** | Strength built from fight moves, in its own tab: nine sessions from DOJO to KAIJU (horse stances, knuckle and explosive push-ups, uppercut squats, kicks, dumbbells and pull-ups), with a warm-up, a cool-down and the four-week FIGHT CAMP. |
 | **Builder** | Make your own benchmarks in any format, ladders and pyramids included. They race, version and track bests like the built-in ones. |
 | **Make it yours** | Four themes (Automatic, Graphite, Midnight for OLED, Daylight) and six accents, applied instantly. Choose who the Rematch button races, turn the live movement demos off, set the extra-rest step. |
-| **Progress** | Weekly goal and streaks, an 18-week calendar, a 30-day muscle map, first, latest and best for every benchmark, and full history. |
+| **Progress** | Weekly goal and streaks, twelve weeks of bars and an 18-week calendar that answer when you tap a week or a day, a 30-day muscle map, first, latest and best for every benchmark, and the full history by month: monsters, bests, helpers or everything. |
+| **Tell somebody** | A result turns into a picture for any chat: you, the monster on the floor, the time and what the medal took. Every month and every year has a recap with everybody you beat in one pile, and you on top of it. |
 | **Built for training** | Countdown beeps, punches, critical hits and a knockout that mix with your music, an optional voice coach, haptics, keep-awake, big touch targets, pause and resume. Motion is short and purposeful (springs under your finger, rings that glide, a burst for a new best) and steps aside when the phone asks for reduced motion. |
 | **Health sync** | Apple Health on iPhone, Health Connect on Android (so Google Fit, Fitbit and others see it too). Each finished workout is saved once with the right workout type, its pauses and an energy estimate from your weight, shown on the result; deleting a result removes it again. Recent sessions catch up on their own, and heart rate from your watch shows on every result. It reads too: a Health card on Progress shows today's steps, active energy and exercise minutes, seven days of active energy, your latest weight, resting heart rate and last night's sleep, and this week's training from every app and device, where a workout recorded twice, by REMATCH and a watch, counts once. Opt-in from Profile; if you connected before 1.7.0, the card asks once before it reads anything. |
 | **Coach sync** | Pair with your own coach, a server that speaks [REMATCH's small protocol](./src/domain/coachWire.ts) (written for Polyth's personal-coach package): point the phone's camera at its QR code, open its `rematch://coach` link or paste the link in Profile. The app shows the host and asks before anything is sent, and accepts only https. The coach gets finished workouts with scores and how they felt, personal bests, your plan answers and limits, a training summary and the exercises it may build with, never your display name. Health data (daily totals, latest readings and other apps' workouts without their source names) goes only after a separate switch, off by default. Workouts the coach makes are checked before they are saved, sit under Coach in the Workouts tab with its notes and the day they are meant for, and show on Today that day; the coach can update or withdraw them, while your history and bests stay. Syncs when you open or return to the app (at most every 15 minutes), a few seconds after a finished workout or its feedback, and on Sync now. The access token lives in the Keychain or Keystore (the browser's storage on the web), never in the database or a backup; Disconnect and Erase everything forget the coach. |
-| **On iPhone** | Home and Lock Screen widgets for this week's goal and your last race. A Live Activity with the clock and the delta on the Lock Screen and in the Dynamic Island. Rest alerts when the phone is in your pocket, and training reminders on days the week still needs you. All opt-in from Profile. |
+| **On iPhone** | Home and Lock Screen widgets for this week's goal and your last race. A Live Activity with the clock, the delta and the countdown of a rest or a timed set on the Lock Screen and in the Dynamic Island. Rest alerts when the phone is in your pocket, and training reminders on days the week still needs you. All opt-in from Profile. |
+| **For everybody** | VoiceOver and TalkBack hear what is chosen, what comes next and how long the rest is. Text follows the size set on the phone, right up to the largest, without falling off a button. Every theme and accent keeps its contrast (tested), and the smallest controls take a thumb. |
 | **Web app** | Responsive layout, keyboard shortcuts, installable as a PWA, works offline after the first visit. |
 | **Your data** | Sessions survive app kills and reloads. Export everything as one JSON file and restore it anywhere. There is no account and no server of the app's own: data leaves the phone only for a coach you connect, and for the health store when Health sync is on. |
 
@@ -169,7 +184,7 @@ Graphite tokens:
 | `background` | `#09090B` | Canvas |
 | `surface` / `surfaceRaised` | `#111113` / `#18181B` | Cards, controls |
 | `border` | `#1F1F23` | Hairlines |
-| `text` / `textSecondary` / `textMuted` | `#F4F4F1` / `#A1A1A8` / `#6A6A72` | Type |
+| `text` / `textSecondary` / `textMuted` | `#F4F4F1` / `#A1A1A8` / `#83838C` | Type, each at least 4.5:1 on every surface |
 | `accent` | `#D6F45B` | The one signal colour: primary actions, "you", ahead |
 | `behind` | `#FF7A59` | Behind, lost time |
 | `pb` | `#F3C766` | Personal bests |
@@ -277,7 +292,7 @@ Secrets: `IOS_DIST_P12_BASE64`, `IOS_DIST_P12_PASSWORD` (Apple Distribution cert
 ### Checks
 
 ```bash
-npm test           # 903 tests: engine, race, scoring, medals, dares, stats, daily plan, DB lifecycle, migrations, backup, content, animations, monsters, Health, coach sync, widgets, reminders
+npm test           # 955 tests: engine, race, scoring, medals, dares, stats, daily plan, DB lifecycle, migrations, backup, content, animations, monsters, Health, coach sync, widgets, reminders
 npm run typecheck
 ```
 

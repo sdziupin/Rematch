@@ -1,15 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import type { BottomTabBarProps } from 'expo-router/js-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fonts, layout, radius, spacing, typography, makeStyles } from '../theme';
 import { Icon, type IconName } from './Icon';
+import { Text } from './Text';
 import { Wordmark } from './Wordmark';
 import { PressableScale, SPRING } from './motion';
 import { haptic } from '../services/cues';
 
-export const TAB_ICONS: Record<string, IconName> = {
+const TAB_ICONS: Record<string, IconName> = {
   today: 'today',
   library: 'library',
   exercises: 'exercises',
@@ -54,7 +55,7 @@ export function AppTabBar({ state, descriptors, navigation, sidebar }: BottomTab
               key={route.key}
               onPress={onPress}
               accessibilityRole="tab"
-              accessibilityState={{ selected: focused }}
+              aria-selected={focused}
               accessibilityLabel={label}
               style={(s) => [styles.sideItem, focused && styles.sideItemActive, (s as { hovered?: boolean }).hovered && !focused && styles.sideItemHover]}
             >
@@ -109,12 +110,14 @@ function BottomBar({ items, bottomInset }: { items: TabItem[]; bottomInset: numb
             onPress={onPress}
             scaleTo={0.9}
             accessibilityRole="tab"
-            accessibilityState={{ selected: focused }}
+            aria-selected={focused}
             accessibilityLabel={label}
             style={styles.bottomItem}
           >
             <Icon name={icon} size={22} color={focused ? colors.text : colors.textMuted} strokeWidth={focused ? 2 : 1.75} />
-            <Text style={[styles.bottomLabel, focused && styles.bottomLabelActive]}>{label}</Text>
+            <Text style={[styles.bottomLabel, focused && styles.bottomLabelActive]} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+              {label}
+            </Text>
           </PressableScale>
         ))}
       </View>

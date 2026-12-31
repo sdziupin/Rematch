@@ -1,6 +1,7 @@
 import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-audio';
 import * as Haptics from 'expo-haptics';
 import * as Speech from 'expo-speech';
+import { AccessibilityInfo } from 'react-native';
 import { voiceOf } from '../content/monsters';
 import { useSettings } from '../store/settingsStore';
 
@@ -90,6 +91,12 @@ export function speak(text: string) {
   } catch {
     // ignore
   }
+}
+
+/** Said by the coach or, when nobody asked for one, by the screen reader: whoever cannot see it change has to hear it. */
+export function say(text: string) {
+  if (useSettings.getState().voice) speak(text);
+  else AccessibilityInfo.announceForAccessibility(text);
 }
 
 /** A monster talks: after the coach, never over them, and each in a voice of its own. */

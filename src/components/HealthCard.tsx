@@ -1,10 +1,11 @@
 import React from 'react';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 import { DAY_NAMES } from '../domain/athlete';
 import { dayAt, formatCount, formatSleep, freshReading, hasHealthData, lastSevenDays, otherWorkouts, shortDay, updatedLabel, weekLine, weekTotals, workoutLine, type HealthStrip } from '../domain/healthView';
 import type { HealthReadState, HealthSnapshot } from '../services/healthService';
 import { colors, fonts, makeStyles, spacing, typography, withAlpha } from '../theme';
 import { Button } from './Button';
+import { Text } from './Text';
 import { Card, Stat } from './ui';
 
 /** Older than this and a reading says nothing about today. */
@@ -131,7 +132,9 @@ function WeekStrip({ strip: { metric, bars } }: { strip: HealthStrip }) {
               <View style={styles.track}>
                 {value ? <View style={[styles.bar, { height: Math.max(4, Math.round((value / max) * BAR_HEIGHT)) }, isToday && styles.barToday]} /> : null}
               </View>
-              <Text style={[styles.initial, isToday && styles.initialToday]}>{name[0]}</Text>
+              <Text style={[styles.initial, isToday && styles.initialToday]} maxFontSizeMultiplier={1.35}>
+                {name[0]}
+              </Text>
             </View>
           );
         })}

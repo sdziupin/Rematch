@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { arenaTint, Bubble, FocusLines } from '../../src/components/Arena';
@@ -14,6 +14,7 @@ import { MEDAL_NAME, MedalMark } from '../../src/components/Medal';
 import { headroom, Monster, MonsterTile } from '../../src/components/Monster';
 import { DareLine, medalGoal, MedalRow } from '../../src/components/Rewards';
 import { StructurePreview } from '../../src/components/StructurePreview';
+import { Text, TextLimit } from '../../src/components/Text';
 import { Card, Chip, EmptyState, Pill, ProgressBar, Screen, ScreenHeader, SectionTitle, Segmented, Stat } from '../../src/components/ui';
 import { helpersFor } from '../../src/content/daily';
 import { banter, monsterCard } from '../../src/content/monsters';
@@ -34,6 +35,7 @@ import type { PartialKey, ScalingCategory, WorkoutStructure } from '../../src/do
 import { formatDuration, formatScore, minutesLabel, titleCase } from '../../src/domain/utils';
 import { minutesRange, structureLabel } from '../../src/engine/workoutEngine';
 import { useLayout } from '../../src/hooks/useLayout';
+import { useLoadFailed } from '../../src/hooks/useLoadFailed';
 import { haptic, playSound } from '../../src/services/cues';
 import { getCoachWorkoutInfo, markCoachWorkoutSeen, removeCoachWorkout, type CoachWorkoutInfo } from '../../src/services/coachService';
 import { archiveCustomWorkout } from '../../src/services/customWorkoutService';
@@ -57,6 +59,8 @@ type Plan = NonNullable<Awaited<ReturnType<typeof loadWorkoutPlan>>>;
 /** Who runs next to you: your best, your last attempt, or nobody. */
 type Rival = 'best' | 'last' | 'none';
 
+export { ScreenError as ErrorBoundary } from '../../src/components/ErrorScreen';
+
 export default function WorkoutDetailScreen() {
   const styles = useStyles();
   const defaultOpponent = useSettings((st) => st.defaultOpponent);
@@ -64,7 +68,7 @@ export default function WorkoutDetailScreen() {
   const athlete = useSettings((st) => st.athlete);
   const params = useLocalSearchParams<{ id: string; variant?: string; program?: string; key?: string }>();
   const router = useRouter();
-  const { isWide, height } = useLayout();
+  const { isWide, width, height, bigText } = useLayout();
   const insets = useSafeAreaInsets();
   const [chosenSize, setPartialKey] = useState<PartialKey | null>((VARIANTS as string[]).includes(params.variant ?? '') ? (params.variant as PartialKey) : null);
   const partialKey = chosenSize ?? 'full';
@@ -111,9 +115,11 @@ export default function WorkoutDetailScreen() {
 
   // No size in the link: open the one finished here last, because that is the one with a time to beat.
   useEffect(() => {
-    if (!chosenSize) void getLastSize(params.id).then((size) => setPartialKey((now) => now ?? size ?? 'full'));
+    // Not knowing it is no reason to stay away.
+    if (!chosenSize) void getLastSize(params.id).catch(() => null).then((size) => setPartialKey((now) => now ?? size ?? 'full'));
   }, [params.id, chosenSize]);
 
+  const failed = useLoadFailed(!plan);
   const load = useCallback(async () => {
     if (!chosenSize) return;
     const p = await loadWorkoutPlan(params.id, chosenSize);
@@ -147,8 +153,8 @@ export default function WorkoutDetailScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      void load();
-    }, [load]),
+      load().catch(failed);
+    }, [load, failed]),
   );
   useFocusEffect(
     useCallback(() => {
@@ -180,7 +186,7 @@ export default function WorkoutDetailScreen() {
     return (
       <Screen narrow>
         <ScreenHeader title="Not found" onBack={() => router.back()} />
-        <EmptyState title="This workout doesn't exist anymore." action={<Button title="Browse workouts" onPress={() => router.replace('/library')} />} />
+        <EmptyState title="This workout doesn’t exist anymore." action={<Button title="Browse workouts" onPress={() => router.replace('/library')} />} />
       </Screen>
     );
   }
@@ -392,12 +398,14 @@ export default function WorkoutDetailScreen() {
             key={key}
             onPress={() => setPartialKey(key)}
             accessibilityRole="radio"
-            accessibilityState={{ checked: on }}
+            aria-checked={on}
             accessibilityLabel={`${VARIANT_LABEL[key]} size, ${minutesLabel(minutes.min, minutes.max)}${medals?.sizes[key] ? `, ${medals.sizes[key]} medal` : ''}`}
             style={(st) => [styles.size, on && { backgroundColor: withAlpha(tint, 0.16), borderColor: tint }, st.pressed && styles.pressed]}
           >
-            <Text style={[styles.sizeLabel, on && { color: colors.text }]}>{VARIANT_LABEL[key]}</Text>
-            <Text style={styles.sizeMinutes}>{minutesLabel(minutes.min, minutes.max)}</Text>
+            <TextLimit max={1.35}>
+              <Text style={[styles.sizeLabel, on && { color: colors.text }]}>{VARIANT_LABEL[key]}</Text>
+              <Text style={styles.sizeMinutes}>{minutesLabel(minutes.min, minutes.max)}</Text>
+            </TextLimit>
             {medals?.sizes[key] ? <MedalMark medal={medals.sizes[key]!} size={20} style={styles.sizeMedal} /> : null}
           </Pressable>
         );
@@ -412,7 +420,7 @@ export default function WorkoutDetailScreen() {
     <Card onPress={() => router.push(`/workout/${warmup.id}`)} style={styles.warmup} accessibilityLabel={`Warm up with ${warmup.name} first`}>
       <MonsterTile workoutId={warmup.id} color={warmup.identityColor} size={44} />
       <View style={styles.flex}>
-        <Text style={styles.warmupTitle}>{warmFirst ? `Wake up ${warmup.name} first. Corner's orders.` : `Cold? Wake up ${warmup.name} first`}</Text>
+        <Text style={styles.warmupTitle}>{warmFirst ? `Wake up ${warmup.name} first. Corner’s orders.` : `Cold? Wake up ${warmup.name} first`}</Text>
         <Text style={styles.swapSub}>Warm-up, {minutesLabel(warmup.estimatedMinutesMin, warmup.estimatedMinutesMax)}</Text>
       </View>
       <Icon name="forward" size={16} color={colors.textMuted} />
@@ -445,7 +453,7 @@ export default function WorkoutDetailScreen() {
 
   const easierBlock = scalable.length > 0 && (
     <View style={styles.swapList}>
-      <Pressable onPress={() => setEasierOpen((v) => !v)} accessibilityRole="button" accessibilityState={{ expanded: easierOpen }} style={(st) => [styles.swapHead, st.pressed && styles.pressed]}>
+      <Pressable onPress={() => setEasierOpen((v) => !v)} accessibilityRole="button" aria-expanded={easierOpen} style={(st) => [styles.swapHead, st.pressed && styles.pressed]}>
         <Icon name="swap" size={18} color={colors.textSecondary} />
         <View style={styles.flex}>
           <Text style={styles.swapName}>Make it easier</Text>
@@ -457,12 +465,12 @@ export default function WorkoutDetailScreen() {
       </Pressable>
       {easierOpen ? (
         <>
-          <View style={styles.presets}>
-            <Chip label="As written" selected={scaling === 'rx'} onPress={() => setSwaps({})} />
-            {limited.length > 0 ? <Chip label="Fits you" selected={sameSwaps(swaps, limits)} onPress={() => setSwaps(limits)} /> : null}
+          <View style={styles.presets} accessibilityRole="radiogroup" accessibilityLabel="How hard">
+            <Chip role="radio" label="As written" selected={scaling === 'rx'} onPress={() => setSwaps({})} />
+            {limited.length > 0 ? <Chip role="radio" label="Fits you" selected={sameSwaps(swaps, limits)} onPress={() => setSwaps(limits)} /> : null}
             {/* Two sets of swaps can be the same one: the first name for it wins. */}
-            <Chip label="Easier" selected={sameSwaps(swaps, preset(1)) && !sameSwaps(swaps, limits)} onPress={() => setSwaps(preset(1))} />
-            <Chip label="Easiest" selected={sameSwaps(swaps, preset(2)) && !sameSwaps(swaps, preset(1)) && !sameSwaps(swaps, limits)} onPress={() => setSwaps(preset(2))} />
+            <Chip role="radio" label="Easier" selected={sameSwaps(swaps, preset(1)) && !sameSwaps(swaps, limits)} onPress={() => setSwaps(preset(1))} />
+            <Chip role="radio" label="Easiest" selected={sameSwaps(swaps, preset(2)) && !sameSwaps(swaps, preset(1)) && !sameSwaps(swaps, limits)} onPress={() => setSwaps(preset(2))} />
           </View>
           {scalable.map((rx) => {
             const chosen = swaps[rx] ?? rx;
@@ -509,7 +517,7 @@ export default function WorkoutDetailScreen() {
     <View style={styles.actions}>
       {rivals.length > 0 && rival ? (
         <View style={styles.rivals}>
-          <Text style={styles.rivalLabel}>Racing</Text>
+          {bigText || width < 350 ? null : <Text style={styles.rivalLabel}>Racing</Text>}
           <Segmented options={rivals.map((r) => ({ key: r.key, label: r.label }))} value={rival.key} onChange={setPicked} fill style={styles.flex} />
           {results.length > 2 ? (
             <Button
@@ -630,7 +638,7 @@ const useStyles = makeStyles(() => ({
   sizes: { flexDirection: 'row', gap: spacing.sm },
   size: { flex: 1, alignItems: 'center', paddingVertical: 9, borderRadius: radius.md + 2, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.surface },
   sizeLabel: { fontFamily: fonts.display, fontSize: 17, lineHeight: 21, color: colors.textSecondary },
-  sizeMinutes: { ...typography.caption, fontSize: 12, color: colors.textMuted },
+  sizeMinutes: { ...typography.caption, fontSize: 12, color: colors.textMuted, textAlign: 'center' },
   fit: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 2, marginBottom: spacing.sm + 4 },
   fitText: { ...typography.callout, color: colors.textSecondary, flex: 1 },
   warmup: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 4 },

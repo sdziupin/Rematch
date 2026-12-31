@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Modal, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, IconButton } from '../src/components/Button';
@@ -7,13 +7,15 @@ import { showToast } from '../src/components/Dialogs';
 import { ExerciseAnimation, useDrawnDemos } from '../src/components/ExerciseAnimation';
 import { Icon } from '../src/components/Icon';
 import { StructurePreview } from '../src/components/StructurePreview';
+import { Text } from '../src/components/Text';
 import { Card, Chip, ChipRow, Screen, ScreenHeader, SearchField, SectionTitle } from '../src/components/ui';
 import { MonsterTile } from '../src/components/Monster';
 import { getWorkoutById, listExercises, loadWorkoutPlan, parseJsonArray } from '../src/db/repository';
 import type { ExerciseRow } from '../src/db/schema';
+import { moveName } from '../src/content/moves';
 import type { Difficulty, WorkoutExerciseStep, WorkoutFormat } from '../src/domain/types';
 import { createId } from '../src/domain/id';
-import { minutesLabel, titleCase } from '../src/domain/utils';
+import { minutesLabel, searchable, titleCase } from '../src/domain/utils';
 import { DEATH_BY_DEFAULTS, TABATA_DEFAULTS, formatBlurb, formatLabel, isTimedIntervals, minutesRange } from '../src/engine/workoutEngine';
 import { useLayout } from '../src/hooks/useLayout';
 import { buildStructure, CUSTOM_COLORS, CUSTOM_SYMBOLS, saveCustomWorkout, validateStructure } from '../src/services/customWorkoutService';
@@ -36,7 +38,7 @@ function Stepper({ value, onChange, min = 0, max = 999, step = 1, suffix = '', l
   return (
     <View style={styles.stepper}>
       <IconButton icon="minus" label={`Decrease ${label}`} size={34} onPress={() => onChange(Math.max(min, value - step))} />
-      <Text style={styles.stepperValue}>
+      <Text style={styles.stepperValue} accessibilityLiveRegion="polite" accessibilityLabel={`${titleCase(label)}: ${value}${suffix === 's' ? ' seconds' : suffix}`}>
         {value}
         {suffix}
       </Text>
@@ -45,17 +47,19 @@ function Stepper({ value, onChange, min = 0, max = 999, step = 1, suffix = '', l
   );
 }
 
+export { ScreenError as ErrorBoundary } from '../src/components/ErrorScreen';
+
 export default function BuilderScreen() {
   const styles = useStyles();
   const { id } = useLocalSearchParams<{ id?: string }>();
   const router = useRouter();
-  const { isWide } = useLayout();
+  const { isWide, width } = useLayout();
   const [exercises, setExercises] = useState<ExerciseRow[]>([]);
   /** A workout's monster comes from its id, so a new workout can try on a few before it is saved. */
   const [draftId, setDraftId] = useState(() => id ?? `c-${createId()}`);
   const [name, setName] = useState('');
   const [symbol, setSymbol] = useState(CUSTOM_SYMBOLS[0]);
-  const [color, setColor] = useState(CUSTOM_COLORS[0]);
+  const [color, setColor] = useState<string>(CUSTOM_COLORS[0].hex);
   const [difficulty, setDifficulty] = useState<Difficulty>('intermediate');
   const [format, setFormat] = useState<(typeof FORMATS)[number]>('fixed_rounds');
   const [rounds, setRounds] = useState(3);
@@ -178,6 +182,7 @@ export default function BuilderScreen() {
         <TextInput
           value={name}
           onChangeText={setName}
+          maxFontSizeMultiplier={1.35}
           placeholder="NAME IT"
           placeholderTextColor={colors.textMuted}
           style={styles.nameInput}
@@ -186,17 +191,19 @@ export default function BuilderScreen() {
           accessibilityLabel="Workout name"
         />
         <Text style={styles.fieldLabel}>Colour</Text>
-        <View style={styles.wrap}>
-          {CUSTOM_COLORS.map((c) => (
-            <Pressable key={c} onPress={() => setColor(c)} style={[styles.colorDot, { backgroundColor: c }, color === c && styles.colorDotOn]} accessibilityRole="button" accessibilityLabel={`Colour ${c}`} />
+        <View style={[styles.colors, width < 360 && styles.colorsNarrow]} accessibilityRole="radiogroup" accessibilityLabel="Colour">
+          {CUSTOM_COLORS.map(({ hex, name: called }) => (
+            <Pressable key={hex} onPress={() => setColor(hex)} hitSlop={6} style={[styles.colorDot, { backgroundColor: hex }, color === hex && styles.colorDotOn]} accessibilityRole="radio" aria-checked={color === hex} accessibilityLabel={called}>
+              {color === hex ? <Icon name="check" size={15} color="#141218" strokeWidth={3} /> : null}
+            </Pressable>
           ))}
         </View>
         <Text style={styles.fieldLabel}>Level</Text>
-        <ChipRow options={DIFFICULTIES} value={difficulty} onChange={setDifficulty} format={titleCase} />
+        <ChipRow label="Level" options={DIFFICULTIES} value={difficulty} onChange={setDifficulty} format={titleCase} />
       </Card>
 
       <SectionTitle>Format</SectionTitle>
-      <ChipRow options={FORMATS} value={format} onChange={setFormat} format={(f) => formatLabel(f as WorkoutFormat)} />
+      <ChipRow label="Format" options={FORMATS} value={format} onChange={setFormat} format={(f) => formatLabel(f as WorkoutFormat)} />
       <Text style={styles.hint}>{formatBlurb(format)}</Text>
       <Card style={styles.stack}>
         {format === 'fixed_rounds' && (
@@ -216,9 +223,9 @@ export default function BuilderScreen() {
               <Stepper label="rungs" value={rungs} onChange={setRungs} min={2} max={15} />
             </Row>
             <Row label="Shape">
-              <View style={styles.wrap}>
-                <Chip label="Ladder" selected={!pyramid} onPress={() => setPyramid(false)} />
-                <Chip label="Pyramid" selected={pyramid} onPress={() => setPyramid(true)} />
+              <View style={styles.wrap} accessibilityRole="radiogroup" accessibilityLabel="Shape">
+                <Chip role="radio" label="Ladder" selected={!pyramid} onPress={() => setPyramid(false)} />
+                <Chip role="radio" label="Pyramid" selected={pyramid} onPress={() => setPyramid(true)} />
               </View>
             </Row>
             <Row label="Rest between rungs">
@@ -264,7 +271,7 @@ export default function BuilderScreen() {
             <Row label="Up to">
               <Stepper label="minutes" value={deathMax} onChange={setDeathMax} min={5} max={40} suffix=" min" />
             </Row>
-            <Text style={styles.hint}>Set the reps for minute 1. Minute n asks for n times as many. Miss a minute and it's over; your score is every rep you banked.</Text>
+            <Text style={styles.hint}>Set the reps for minute 1. Minute n asks for n times as many. Miss a minute and it’s over; your score is every rep you banked.</Text>
           </>
         )}
         {format === 'intervals' && (
@@ -284,7 +291,7 @@ export default function BuilderScreen() {
       </Card>
 
       <SectionTitle right={<Button title="Add movement" icon="plus" size="sm" variant="secondary" onPress={() => setPicking(true)} />}>Movements</SectionTitle>
-      {steps.length === 0 && <Text style={styles.hint}>Add the movements in the order you'll do them.</Text>}
+      {steps.length === 0 && <Text style={styles.hint}>Add the movements in the order you’ll do them.</Text>}
       {steps.map((s, i) => {
         const ex = byId.get(s.exerciseId);
         const timed = s.durationSec !== undefined;
@@ -292,11 +299,11 @@ export default function BuilderScreen() {
           <Card key={s.key} style={styles.stepRow}>
             <ExerciseAnimation exerciseId={s.exerciseId} category={ex?.category} size={48} playing={false} />
             <View style={styles.flex}>
-              <Text style={styles.stepName}>{ex?.name ?? s.exerciseId}</Text>
+              <Text style={styles.stepName}>{ex?.name ?? moveName(s.exerciseId)}</Text>
               {!isTimedIntervals(format) && format !== 'death_by' && (
-                <View style={styles.wrap}>
-                  <Chip label="Reps" selected={!timed} onPress={() => update(s.key, { reps: s.reps ?? 10, durationSec: undefined })} />
-                  <Chip label="Seconds" selected={timed} onPress={() => update(s.key, { durationSec: s.durationSec ?? 30, reps: undefined })} />
+                <View style={styles.wrap} accessibilityRole="radiogroup" accessibilityLabel="Counted in">
+                  <Chip role="radio" label="Reps" selected={!timed} onPress={() => update(s.key, { reps: s.reps ?? 10, durationSec: undefined })} />
+                  <Chip role="radio" label="Seconds" selected={timed} onPress={() => update(s.key, { durationSec: s.durationSec ?? 30, reps: undefined })} />
                 </View>
               )}
               {format === 'death_by' && <Text style={styles.hint}>Reps in minute 1</Text>}
@@ -317,7 +324,7 @@ export default function BuilderScreen() {
       {errors.length > 0 && (
         <Card accent={colors.danger}>
           {errors.map((e) => (
-            <Text key={e} style={styles.error}>
+            <Text key={e} style={styles.error} accessibilityRole="alert" accessibilityLiveRegion="polite">
               {e}
             </Text>
           ))}
@@ -335,7 +342,7 @@ export default function BuilderScreen() {
           <Text style={styles.previewName} numberOfLines={1}>
             {name || 'Untitled'}
           </Text>
-          <Text style={styles.hint}>About {minutesLabel(minutes.min, minutes.max)}</Text>
+          <Text style={styles.hint}>{steps.length ? `About ${minutesLabel(minutes.min, minutes.max)}` : 'No movements yet. Easy win.'}</Text>
         </View>
         {id ? null : <Button title="Another face" icon="swap" variant="ghost" size="sm" onPress={() => setDraftId(`c-${createId()}`)} />}
       </View>
@@ -347,7 +354,7 @@ export default function BuilderScreen() {
 
   return (
     <Screen>
-      <ScreenHeader title={id ? 'Edit workout' : 'Build a workout'} subtitle="Your own monster. Every attempt races the last." onBack={() => router.back()} />
+      <ScreenHeader title={id ? 'Edit your monster' : 'Build your own monster'} subtitle="Pick the moves, set the format, then race every attempt." onBack={() => router.back()} />
       {isWide ? (
         <View style={styles.columns}>
           <View style={styles.flex}>{editor}</View>
@@ -378,19 +385,21 @@ function ExercisePicker({ visible, exercises, onPick, onClose, accent }: { visib
   const styles = useStyles();
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<(typeof CATEGORIES)[number]>('all');
-  const list = exercises.filter((e) => (category === 'all' || e.category === category) && e.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const list = exercises.filter((e) => (category === 'all' || e.category === category) && searchable(e.name).includes(searchable(query.trim())));
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose} transparent>
       <View style={styles.modalBackdrop}>
-        <SafeAreaView style={styles.modal}>
+        <SafeAreaView style={styles.modal} accessibilityViewIsModal aria-modal onAccessibilityEscape={onClose}>
           <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle}>Add a movement</Text>
+            <Text style={styles.modalTitle} accessibilityRole="header">
+              Add a movement
+            </Text>
             <IconButton icon="close" label="Close" onPress={onClose} />
           </View>
           <View style={styles.searchRow}>
             <SearchField value={query} onChange={setQuery} label="Search movements" />
           </View>
-          <ChipRow options={CATEGORIES} value={category} onChange={setCategory} format={(c) => (c === 'all' ? 'All' : titleCase(c))} scroll />
+          <ChipRow label="Kind of movement" options={CATEGORIES} value={category} onChange={setCategory} format={(c) => (c === 'all' ? 'All' : titleCase(c))} scroll />
           <PickList exercises={list} onPick={onPick} accent={accent} />
         </SafeAreaView>
       </View>
@@ -426,7 +435,10 @@ const useStyles = makeStyles(() => ({
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   fieldLabel: { ...typography.overline, color: colors.textMuted, marginTop: spacing.xs },
   nameInput: { ...typography.title, letterSpacing: 0.5, color: colors.text, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: colors.border, marginBottom: spacing.xs },
-  colorDot: { width: 30, height: 30, borderRadius: 15, borderWidth: 2, borderColor: colors.surface },
+  colors: { flexDirection: 'row', justifyContent: 'space-between', maxWidth: 368 },
+  /** Two rows of four. */
+  colorsNarrow: { flexWrap: 'wrap', columnGap: 24, rowGap: 12, maxWidth: 220 },
+  colorDot: { width: 32, height: 32, borderRadius: 16, borderWidth: 2, borderColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
   colorDotOn: { borderColor: colors.text },
   optionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   optionLabel: { ...typography.callout, fontFamily: fonts.semibold, color: colors.text },

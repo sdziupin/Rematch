@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { DailyPlan, SessionStage, StageKey } from '../content/daily';
 import { banter, monsterCard } from '../content/monsters';
@@ -20,6 +20,7 @@ import { MedalMark } from './Medal';
 import { headroom, Monster, MonsterTile } from './Monster';
 import { PressableScale } from './motion';
 import { DareLine } from './Rewards';
+import { Text, TextLimit } from './Text';
 import { Card, Pill } from './ui';
 
 export const STAGE_LABEL: Record<StageKey, string> = { warmup: 'Warm-up', workout: 'Fight', cooldown: 'Cool-down' };
@@ -83,7 +84,7 @@ interface DailyCardProps {
 /** The workout of the day: today's monster, what it has to say, and one button that always starts the next part. */
 export function DailyCard({ plan, workout, stages, next, sizes, best, wins, medal, dare, dayOff, onDayOff, canFight, swapped, warmUpFirst, confirming, onConfirmDare, starting, onStart, onOpen, onSize, onSwap }: DailyCardProps) {
   const styles = useStyles();
-  const { height, isWide } = useLayout();
+  const { height, isWide, bigText } = useLayout();
   const insets = useSafeAreaInsets();
   const { size, dareFirst } = isWide ? { size: 210, dareFirst: true } : fold(height - insets.top - Math.max(0, insets.bottom - 8), !!dare, !!swapped);
   const color = workout.identityColor;
@@ -103,12 +104,13 @@ export function DailyCard({ plan, workout, stages, next, sizes, best, wins, meda
   const direct = nextStage?.key === 'warmup' && !warmUpFirst ? fightStage : undefined;
 
   const dareRow = dare ? <DareLine today={dare} busy={confirming} onConfirm={onConfirmDare} style={styles.dare} /> : null;
+  const beside = bigText ? undefined : styles.flex;
   const startRow =
     nextStage && start ? (
-      <View style={styles.start}>
-        <Button title={start} icon="play" size="lg" loading={starting === nextStage.key} onPress={() => onStart(nextStage)} style={styles.flex} />
-        {dayOff === 'rest' && canFight ? <Button title="Fight instead" icon="bolt" size="lg" variant="secondary" onPress={() => onDayOff(true)} style={styles.flex} accessibilityHint="Turns the day off into a training day" /> : null}
-        {direct ? <Button title={fight ? 'Fight now' : 'Skip it'} icon={fight ? 'bolt' : 'skip'} size="lg" variant="secondary" loading={starting === 'workout'} onPress={() => onStart(direct)} style={styles.flex} accessibilityHint="Skips the warm-up" /> : null}
+      <View style={[styles.start, bigText && styles.startTall]}>
+        <Button title={start} icon="play" size="lg" loading={starting === nextStage.key} onPress={() => onStart(nextStage)} style={beside} />
+        {dayOff === 'rest' && canFight ? <Button title="Fight instead" icon="bolt" size="lg" variant="secondary" onPress={() => onDayOff(true)} style={beside} accessibilityHint="Turns the day off into a training day" /> : null}
+        {direct ? <Button title={fight ? 'Fight now' : 'Skip it'} icon={fight ? 'bolt' : 'skip'} size="lg" variant="secondary" loading={starting === 'workout'} onPress={() => onStart(direct)} style={beside} accessibilityHint="Skips the warm-up" /> : null}
       </View>
     ) : null;
 
@@ -144,7 +146,7 @@ export function DailyCard({ plan, workout, stages, next, sizes, best, wins, meda
       {startRow}
       {dareFirst ? null : dareRow}
       {swapped && !beaten ? (
-        <Pressable onPress={() => onOpen(workout.id)} accessibilityRole="button" accessibilityHint="Shows the moves" style={(st) => [styles.swapped, st.pressed && styles.pressed]}>
+        <Pressable onPress={() => onOpen(workout.id)} accessibilityRole="button" accessibilityHint="Shows the moves" hitSlop={{ top: 6, bottom: 12 }} style={(st) => [styles.swapped, st.pressed && styles.pressed]}>
           <Icon name="swap" size={14} color={tint} strokeWidth={2.2} />
           <Text style={styles.swappedText} numberOfLines={1}>
             {swapped.count} {swapped.count === 1 ? 'move' : 'moves'} swapped: {swapped.why}
@@ -165,12 +167,14 @@ export function DailyCard({ plan, workout, stages, next, sizes, best, wins, meda
                 onPress={() => onSize(s.key)}
                 scaleTo={0.96}
                 accessibilityRole="radio"
-                accessibilityState={{ checked: on }}
+                aria-checked={on}
                 accessibilityLabel={`${s.name}, ${minutesLabel(min, max)}`}
                 style={[styles.size, on && { backgroundColor: withAlpha(tint, 0.18), borderColor: tint }]}
               >
-                <Text style={[styles.sizeLabel, on && { color: colors.text }]}>{s.label}</Text>
-                <Text style={styles.sizeMinutes}>{minutesLabel(min, max)}</Text>
+                <TextLimit max={1.35}>
+                  <Text style={[styles.sizeLabel, on && { color: colors.text }]}>{s.label}</Text>
+                  <Text style={styles.sizeMinutes}>{minutesLabel(min, max)}</Text>
+                </TextLimit>
               </PressableScale>
             );
           })}
@@ -198,10 +202,12 @@ export function DailyCard({ plan, workout, stages, next, sizes, best, wins, meda
                       </View>
                     ) : null}
                   </View>
-                  <Text style={[styles.stopLabel, current && { color: colors.text }]}>{STAGE_LABEL[s.key]}</Text>
-                  <Text style={styles.stopName} numberOfLines={1}>
-                    {s.workout.name}
-                  </Text>
+                  <TextLimit max={1.2}>
+                    <Text style={[styles.stopLabel, current && { color: colors.text }]}>{STAGE_LABEL[s.key]}</Text>
+                    <Text style={styles.stopName} numberOfLines={1}>
+                      {s.workout.name}
+                    </Text>
+                  </TextLimit>
                 </Pressable>
               </React.Fragment>
             );
@@ -250,7 +256,7 @@ const useStyles = makeStyles(() => ({
   tomorrowMore: { ...typography.caption, color: colors.textSecondary, marginTop: 2 },
   card: { borderRadius: radius.xl + 6, borderWidth: 1, paddingHorizontal: spacing.md + 2, paddingTop: spacing.md, paddingBottom: spacing.md, overflow: 'hidden', ...elevation(1) },
   pressed: { opacity: 0.65 },
-  tags: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, justifyContent: 'space-between', alignItems: 'center' },
   stage: { alignItems: 'center', marginTop: 12 },
   stamp: { position: 'absolute', bottom: 18 },
   names: { alignItems: 'center', gap: 2, marginTop: 2 },
@@ -259,7 +265,7 @@ const useStyles = makeStyles(() => ({
   sizes: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md },
   size: { flex: 1, alignItems: 'center', paddingVertical: 8, borderRadius: radius.md + 2, borderWidth: 1.5, borderColor: colors.border, backgroundColor: withAlpha(colors.background, 0.35) },
   sizeLabel: { fontFamily: fonts.display, fontSize: 16, lineHeight: 20, color: colors.textSecondary },
-  sizeMinutes: { ...typography.caption, fontSize: 12, color: colors.textMuted },
+  sizeMinutes: { ...typography.caption, fontSize: 12, color: colors.textMuted, textAlign: 'center' },
   stages: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'center', marginTop: spacing.md + 2 },
   stop: { width: 88, alignItems: 'center' },
   stopFace: { padding: 3, borderRadius: 19, borderWidth: 2, borderColor: 'transparent' },
@@ -268,9 +274,10 @@ const useStyles = makeStyles(() => ({
   stopName: { ...typography.caption, fontSize: 11.5, lineHeight: 15, color: colors.textMuted },
   rail: { flex: 1, maxWidth: 34, height: 2, borderRadius: 1, backgroundColor: colors.borderStrong, marginTop: 25, marginHorizontal: -10 },
   start: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md },
+  startTall: { flexDirection: 'column' },
   record: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   dare: { marginTop: spacing.md - 2 },
   more: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: spacing.sm, marginTop: 6 },
-  swapped: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: SWAP_ROW - 8, marginTop: 8 },
+  swapped: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: SWAP_ROW - 8, marginTop: 8 },
   swappedText: { ...typography.caption, color: colors.textSecondary, flexShrink: 1 },
 }));

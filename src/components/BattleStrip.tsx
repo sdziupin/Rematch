@@ -1,5 +1,5 @@
 import React, { memo } from 'react';
-import { Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { View } from 'react-native';
 import { damageFor, type BattleStyle, type Health } from '../domain/battle';
 import type { Mood } from '../monsters/face';
 import { colors, fonts, makeStyles, radius, readable, spacing, typography, withAlpha } from '../theme';
@@ -7,6 +7,7 @@ import { arenaTint, Bubble, COMIC, FocusLines, HealthBar, Impact } from './Arena
 import { IconButton } from './Button';
 import { Monster } from './Monster';
 import { Bump } from './motion';
+import { Text } from './Text';
 
 /** One blow. `n` makes each of them new; without a label the monster only flinches. */
 export interface Blow {
@@ -35,16 +36,15 @@ interface BattleStripProps {
   onPause?: () => void;
   /** False while the monster is on the big stage itself. */
   portrait?: boolean;
-  containerStyle?: StyleProp<ViewStyle>;
 }
 
 /** The monster's corner during a workout: how it is holding up, and what it thinks about that. */
-export const BattleStrip = memo(function BattleStrip({ workoutId, name, color, style, health, notches, label, mood, line, blow, points = true, onPause, portrait = true, containerStyle }: BattleStripProps) {
+export const BattleStrip = memo(function BattleStrip({ workoutId, name, color, style, health, notches, label, mood, line, blow, points = true, onPause, portrait = true }: BattleStripProps) {
   const styles = useStyles();
   const tint = readable(color);
   const fight = style === 'fight';
   return (
-    <View style={[styles.strip, !portrait && styles.stripSlim, { backgroundColor: arenaTint(color, 0.13), borderColor: withAlpha(tint, 0.28) }, containerStyle]}>
+    <View style={[styles.strip, !portrait && styles.stripSlim, { backgroundColor: arenaTint(color, 0.13), borderColor: withAlpha(tint, 0.28) }]}>
       <FocusLines color={tint} x={15} inner={12} opacity={colors.scheme === 'light' ? 0.18 : 0.11} />
       {portrait ? <View style={styles.monster}>
         <Monster workoutId={workoutId} color={color} size={92} mood={mood} alive hit={style === 'calm' ? 0 : blow?.n} damage={fight ? damageFor(health.ratio) : 0} accessibilityLabel={name} />

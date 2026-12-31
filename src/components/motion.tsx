@@ -302,26 +302,34 @@ export function useFillStyle(progress: number) {
 // Counting numbers
 // ---------------------------------------------------------------------------
 
-/** Counts from 0 to `to` over `durationMs` with an ease-out, for the big reveal moments. */
-export function useCountUp(to: number, { durationMs = 900, enabled = true }: { durationMs?: number; enabled?: boolean } = {}) {
+/**
+ * Counts up to `to` over `durationMs` with an ease-out, for the big reveal moments. A number that
+ * changes afterwards goes on from where it stood, unless something else is counted now (`unit`).
+ */
+export function useCountUp(to: number, { durationMs = 900, enabled = true, unit = '' }: { durationMs?: number; enabled?: boolean; unit?: string } = {}) {
   const reduce = useReducedMotionSetting();
   const [value, setValue] = useState(enabled && !reduce ? 0 : to);
+  const shown = useRef({ value: 0, unit });
   useEffect(() => {
+    const show = (next: number) => {
+      shown.current = { value: next, unit };
+      setValue(next);
+    };
     if (!enabled || reduce || !Number.isFinite(to)) {
-      setValue(to);
+      show(to);
       return;
     }
     let raf = 0;
+    const from = shown.current.unit === unit ? shown.current.value : 0;
     const start = Date.now();
     const step = () => {
       const t = Math.min(1, (Date.now() - start) / durationMs);
-      const eased = 1 - Math.pow(1 - t, 3);
-      setValue(to * eased);
+      show(t < 1 ? from + (to - from) * (1 - Math.pow(1 - t, 3)) : to);
       if (t < 1) raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [to, durationMs, enabled, reduce]);
+  }, [to, durationMs, enabled, reduce, unit]);
   return value;
 }
 

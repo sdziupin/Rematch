@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withDelay, withSpring } from 'react-native-reanimated';
 import { HAT_RISE } from '../animation/hats';
 import { HERO_ACTS } from '../animation/motions/hero';
@@ -8,7 +8,7 @@ import { HATS, hatById, type Hat, type HatId, type HatProgress } from '../conten
 import { WORKOUT_SEEDS } from '../content/seed';
 import type { Sticker } from '../content/stickers';
 import { MEDALS, MEDAL_RANK, nextMedal, type Medal, type MedalTargets } from '../domain/medals';
-import { formatDuration } from '../domain/utils';
+import { formatDuration, formatReps, plural } from '../domain/utils';
 import { haptic, playSound, type Sound } from '../services/cues';
 import type { DareOutcome, DareToday } from '../services/rewardService';
 import { saveDeviceSettings } from '../services/deviceSettings';
@@ -20,6 +20,7 @@ import { Icon } from './Icon';
 import { MEDAL_NAME, MedalMark } from './Medal';
 import { MonsterSticker } from './Monster';
 import { SPRING_SOFT, useReducedMotionSetting } from './motion';
+import { Text } from './Text';
 import { Card, ProgressBar } from './ui';
 
 // ---------------------------------------------------------------------------
@@ -35,7 +36,7 @@ interface DropProps {
 }
 
 /** Slaps something onto its place, loudly enough to be noticed. */
-export function Drop({ after, sound, children, style }: DropProps) {
+function Drop({ after, sound, children, style }: DropProps) {
   const reduce = useReducedMotionSetting();
   const [first] = useState(after);
   const at = useSharedValue(first === null || reduce ? 1 : 0);
@@ -57,13 +58,13 @@ export function Drop({ after, sound, children, style }: DropProps) {
 // ---------------------------------------------------------------------------
 
 /** What a medal asks for: a time to finish within or reps to reach. */
-export const medalGoal = (targets: MedalTargets, medal: Medal) => (targets.type === 'time' ? formatDuration(targets[medal] * 1000) : `${targets[medal]} reps`);
+export const medalGoal = (targets: MedalTargets, medal: Medal) => (targets.type === 'time' ? formatDuration(targets[medal] * 1000) : formatReps(targets[medal]));
 
 /** "22 seconds" ("22 sec" where there is no room), "1:40", "12 reps": how far a medal still is. */
 export const medalGap = (targets: MedalTargets, missing: number, short = false) => {
-  if (targets.type !== 'time') return `${missing} ${missing === 1 ? 'rep' : 'reps'}`;
+  if (targets.type !== 'time') return formatReps(missing);
   if (missing >= 60) return formatDuration(missing * 1000);
-  return short ? `${missing} sec` : `${missing} ${missing === 1 ? 'second' : 'seconds'}`;
+  return short ? `${missing} sec` : plural(missing, 'second');
 };
 
 /** The three medals with what each one takes. The ones still to be won are only outlined. */
@@ -100,7 +101,7 @@ const COLOR_OF = new Map(WORKOUT_SEEDS.map((w) => [w.slug, w.identityColor]));
 /** Nobody sticks them on straight. */
 const tiltOf = (id: string) => (([...id].reduce((sum, c) => sum + c.charCodeAt(0), 0) % 7) - 3) * 2.2;
 
-export function StickerMark({ sticker, size = 84, earned = true }: { sticker: Sticker; size?: number; earned?: boolean }) {
+function StickerMark({ sticker, size = 84, earned = true }: { sticker: Sticker; size?: number; earned?: boolean }) {
   return <MonsterSticker workoutId={`w-${sticker.slug}`} color={COLOR_OF.get(sticker.slug) ?? colors.accent} mood={sticker.mood} size={size} earned={earned} style={earned ? { transform: [{ rotate: `${tiltOf(sticker.id)}deg` }] } : undefined} />;
 }
 
@@ -260,7 +261,7 @@ export function NewHat({ hat, after }: { hat: Hat; after: number | null }) {
         <HatHead hat={hat.id} size={104} />
       </Drop>
       <View style={styles.flex}>
-        <Text style={styles.title}>New hat: {hat.name.toLowerCase()}</Text>
+        <Text style={styles.title}>New hat: {hat.name}</Text>
         <Text style={styles.hatLine}>{hat.line}</Text>
         <Button title={on ? 'Wearing it' : 'Wear it'} size="sm" variant={on ? 'secondary' : 'primary'} icon={on ? 'check' : 'hat'} disabled={on} onPress={wear} style={styles.wear} />
       </View>

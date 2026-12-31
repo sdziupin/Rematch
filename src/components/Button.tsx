@@ -1,8 +1,9 @@
 import React from 'react';
-import { ActivityIndicator, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { ActivityIndicator, View, type StyleProp, type ViewStyle } from 'react-native';
 import { colors, fonts, radius, spacing, withAlpha, makeStyles } from '../theme';
 import { Icon, type IconName } from './Icon';
 import { PressableScale } from './motion';
+import { Text } from './Text';
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'outline';
 type Size = 'sm' | 'md' | 'lg';
@@ -20,6 +21,8 @@ interface ButtonProps {
   accessibilityHint?: string;
 }
 
+/** The least a fingertip needs. */
+const TARGET = 44;
 const HEIGHT: Record<Size, number> = { sm: 36, md: 48, lg: 56 };
 const FONT: Record<Size, number> = { sm: 13.5, md: 15, lg: 16 };
 
@@ -32,10 +35,12 @@ export function Button({ title, onPress, variant = 'primary', size = 'md', disab
   return (
     <PressableScale
       scaleTo={size === 'sm' ? 0.96 : 0.975}
+      hitSlop={Math.max(0, (TARGET - HEIGHT[size]) / 2)}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? title}
       accessibilityHint={accessibilityHint}
-      accessibilityState={{ disabled: !!inactive, busy: !!loading }}
+      aria-disabled={!!inactive}
+      aria-busy={!!loading}
       onPress={onPress}
       disabled={inactive}
       style={(state) => {
@@ -51,22 +56,23 @@ export function Button({ title, onPress, variant = 'primary', size = 'md', disab
           { minHeight: HEIGHT[size], backgroundColor: hovered ? hoverBg : bg, opacity: inactive ? 0.45 : 1 },
           variant === 'outline' && styles.outline,
           variant === 'secondary' && styles.secondary,
-          size === 'sm' && styles.small,
           state.pressed && styles.pressed,
           style,
         ];
       }}
     >
+      <View style={[styles.edge, size === 'sm' && styles.edgeSmall]} />
       {loading ? (
         <ActivityIndicator color={textColor} />
       ) : (
         <View style={styles.row}>
           {icon && <Icon name={icon} size={size === 'sm' ? 16 : 18} color={textColor} strokeWidth={2} />}
-          <Text style={[styles.text, { fontSize: FONT[size], color: textColor }]} numberOfLines={1}>
+          <Text style={[styles.text, { fontSize: FONT[size], color: textColor }]} numberOfLines={1} maxFontSizeMultiplier={1.35}>
             {title}
           </Text>
         </View>
       )}
+      <View style={[styles.edge, size === 'sm' && styles.edgeSmall]} />
     </PressableScale>
   );
 }
@@ -113,16 +119,19 @@ export function IconButton({ icon, onPress, label, size = 48, color = colors.tex
 
 const useStyles = makeStyles(() => ({
   base: {
+    flexDirection: 'row',
     borderRadius: radius.full,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: 4,
   },
   secondary: { borderWidth: 1, borderColor: colors.border },
   outline: { borderWidth: 1, borderColor: colors.borderStrong },
-  small: { paddingHorizontal: 14 },
+  // The room at the ends goes to the label before the label is cut.
+  edge: { width: spacing.lg - 4, flexShrink: 1e6 },
+  edgeSmall: { width: 10 },
   pressed: { opacity: 0.86 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  text: { fontFamily: fonts.semibold, letterSpacing: -0.15 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexShrink: 1 },
+  text: { fontFamily: fonts.semibold, letterSpacing: -0.15, flexShrink: 1 },
   iconButton: { alignItems: 'center', justifyContent: 'center' },
 }));

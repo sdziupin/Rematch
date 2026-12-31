@@ -21,9 +21,29 @@ export function bragFor({ name, score, outcome, style, medal, crits, dare }: Bra
     `I knocked out ${name}: ${score}.`,
     medal ? `${medal[0].toUpperCase()}${medal.slice(1)} medal.` : '',
     crits > 0 ? `${crits} critical ${crits === 1 ? 'hit' : 'hits'}.` : '',
-    dare ? `And the dare is done: "${dare}"` : '',
+    dare ? `And the dare is done: “${dare}”` : '',
     'Your turn.',
   ]
     .filter(Boolean)
     .join(' ');
+}
+
+export interface Gain {
+  outcome: Brag['outcome'];
+  style: BattleStyle;
+  /** Nobody fought this one before. */
+  first: boolean;
+  /** How much better than the best before it: "0:48 faster", "6 more reps". */
+  better: string | null;
+  crits: number;
+}
+
+/** The one line under the score on the picture. */
+export function posterLine({ outcome, style, first, better, crits }: Gain): string {
+  if (outcome !== 'won') return 'It is not over.';
+  if (style === 'wake') return 'Neither of us is a morning person.';
+  if (style === 'calm') return 'Nobody was hurt.';
+  if (better) return `${better} than past me.`;
+  if (first) return 'First try.';
+  return crits > 0 ? `${crits} critical ${crits === 1 ? 'hit' : 'hits'}.` : 'It had it coming.';
 }

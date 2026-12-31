@@ -1,6 +1,7 @@
 import React from 'react';
-import { Platform, Switch, Text, View } from 'react-native';
+import { Platform, Switch, View } from 'react-native';
 import { colors, makeStyles, spacing, typography } from '../theme';
+import { Text } from './Text';
 
 /** One switch in a group of settings, with a line on what it does. */
 export function Setting({ label, hint, value, onChange, disabled, last }: { label: string; hint?: string; value: boolean; onChange: (v: boolean) => void; disabled?: boolean; last?: boolean }) {
@@ -21,6 +22,7 @@ export function Setting({ label, hint, value, onChange, disabled, last }: { labe
         // In the browser the knob is taller than its track, so it has to stand out from the card as well.
         {...(Platform.OS === 'web' ? { activeThumbColor: colors.text } : null)}
         accessibilityLabel={label}
+        accessibilityHint={hint}
       />
     </View>
   );

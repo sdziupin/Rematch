@@ -17,14 +17,21 @@ export function startOfWeek(ts: number, weekStartsOn = 1): number {
   const d = new Date(startOfDay(ts));
   const diff = (d.getDay() - weekStartsOn + 7) % 7;
   d.setDate(d.getDate() - diff);
-  return d.getTime();
+  return startOfDay(d.getTime());
 }
 
-function addDays(ts: number, days: number): number {
+/**
+ * The start of the day `days` away. Where the clock changes at midnight (Chile, Egypt, Cuba) one
+ * day a year starts at 01:00; without starting over, every day counted from there would too.
+ */
+export function addDays(ts: number, days: number): number {
   const d = new Date(ts);
   d.setDate(d.getDate() + days);
-  return d.getTime();
+  return startOfDay(d.getTime());
 }
+
+/** Whether something counts as a session: anything finished, and anything given up after a minute of trying. */
+export const isSession = (r: { isAbandoned: boolean; completionMs: number }): boolean => !r.isAbandoned || r.completionMs > 60_000;
 
 export interface WeekBucket {
   weekStart: number;

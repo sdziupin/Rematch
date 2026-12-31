@@ -119,10 +119,10 @@ export async function saveAnswers(a: Answers, now = Date.now()): Promise<void> {
   useSettings.getState().applyProfile(await getProfile());
 }
 
-/** Back to the day the app was installed: nothing done, nothing said, and no setting that followed from an answer. */
+/** Back to the day the app was installed: nothing done, nothing said, no setting that followed from an answer, and no hat that was earned. */
 export async function startOver(): Promise<void> {
   await resetAllData();
-  await saveDeviceSettings({ neckFriendly: DEFAULT_SETTINGS.neckFriendly, switchPace: DEFAULT_SETTINGS.switchPace });
+  await saveDeviceSettings({ neckFriendly: DEFAULT_SETTINGS.neckFriendly, switchPace: DEFAULT_SETTINGS.switchPace, hat: DEFAULT_SETTINGS.hat });
   useSettings.getState().applyProfile(await getProfile());
 }
 

@@ -1,12 +1,13 @@
 import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
+import type { WorkoutAlert } from '../domain/fightAlerts';
 import type { PlannedReminder } from '../domain/glance';
 
 /** Local notifications only: nothing here talks to a server. */
 export const notificationsSupported = Platform.OS === 'ios' || Platform.OS === 'android';
 
 const CHANNEL = 'training';
-/** A change of sides, the end of the step after it, and one to spare. */
+/** A change of sides, the end of the step after it, and the bell. */
 const REST_IDS = ['rest-alert', 'rest-alert-1', 'rest-alert-2'];
 const REMINDER_PREFIX = 'reminder-';
 const MAX_REMINDERS = 7;
@@ -42,12 +43,6 @@ export async function ensureNotificationPermission(): Promise<boolean> {
 async function hasPermission(): Promise<boolean> {
   if (!notificationsSupported) return false;
   return (await Notifications.getPermissionsAsync()).granted;
-}
-
-export interface WorkoutAlert {
-  at: number;
-  title: string;
-  body: string;
 }
 
 /** What the workout would say while the app is in the background: "Rest is over", "Switch sides". Replaces any earlier ones. */

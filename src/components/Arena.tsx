@@ -1,15 +1,16 @@
 import React, { useEffect, useMemo, useId } from 'react';
-import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withDelay, withSequence, withSpring, withTiming } from 'react-native-reanimated';
 import Svg, { Defs, Path, RadialGradient, Stop } from 'react-native-svg';
 import { colors, fonts, makeStyles, mixHex, readable, typography, withAlpha } from '../theme';
 import { EASE_OUT, SPRING, useReducedMotionSetting } from './motion';
+import { Text } from './Text';
 
 /** The comic-book parts of a fight: speed lines, speech bubbles, health bars, stamps. */
 
 const TAU = Math.PI * 2;
 /** Thin wedges pointing at the centre, a little uneven, as if inked by hand. */
-function focusPath(cx: number, cy: number, inner: number): string {
+export function focusPath(cx: number, cy: number, inner: number): string {
   const n = 54;
   let d = '';
   for (let i = 0; i < n; i++) {
@@ -29,7 +30,7 @@ export function FocusLines({ color, x = 50, y = 50, inner = 34, opacity = 0.16, 
   const d = useMemo(() => focusPath(x, y, inner), [x, y, inner]);
   const id = `halo-${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   return (
-    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+    <View pointerEvents="none" aria-hidden style={StyleSheet.absoluteFill}>
       <Svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice">
         {halo ? (
           <Defs>
@@ -93,7 +94,7 @@ export function HealthBar({ ratio, color, notches = [], height = 12, style, acce
       accessible
       accessibilityRole="progressbar"
       accessibilityLabel={accessibilityLabel}
-      accessibilityValue={{ min: 0, max: 100, now: Math.round(ratio * 100) }}
+      aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(ratio * 100)}
     >
       <Animated.View style={[styles.fill, { borderRadius: height / 2, backgroundColor: withAlpha(colors.text, 0.55) }, ghost]} />
       <Animated.View style={[styles.fill, { borderRadius: height / 2, backgroundColor: low ? colors.behind : readable(color) }, front]}>
@@ -124,7 +125,7 @@ export function Stamp({ label, color = colors.accent, size = 30, delay = 0, styl
 export const COMIC = { yellow: '#FFD23F', lime: '#D6F45B' } as const;
 
 /** A burst with sixteen uneven spikes in a 100 by 76 box. */
-const BURST = (() => {
+export const BURST = (() => {
   let d = '';
   for (let i = 0; i < 32; i++) {
     const a = (i / 32) * TAU - Math.PI / 2;
@@ -150,7 +151,7 @@ export function Impact({ label, color = COMIC.yellow, size = 78, style }: { labe
   }));
   const fontSize = Math.min(size * 0.3, (size * 0.98) / Math.max(3, label.length));
   return (
-    <Animated.View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.impact, { width: size, height: size * 0.76 }, look, style]}>
+    <Animated.View pointerEvents="none" aria-hidden style={[styles.impact, { width: size, height: size * 0.76 }, look, style]}>
       <Svg width={size} height={size * 0.76} viewBox="0 0 100 76" style={StyleSheet.absoluteFill}>
         <Path d={BURST} fill={color} stroke="#141218" strokeWidth={3} strokeLinejoin="round" />
       </Svg>

@@ -1,11 +1,12 @@
 import React, { useEffect } from 'react';
-import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Modal, Platform, Pressable, View } from 'react-native';
 import Animated, { FadeInDown, FadeOutDown, Keyframe, ReduceMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { create } from 'zustand';
 import { colors, elevation, radius, spacing, typography, makeStyles } from '../theme';
 import { Button } from './Button';
 import { EASE_OUT, SPRING, nativeKeyframe } from './motion';
+import { Text } from './Text';
 
 const DIALOG_ENTER = nativeKeyframe(
   new Keyframe({
@@ -66,6 +67,8 @@ export function isConfirmOpen(): boolean {
 
 let toastId = 0;
 export function showToast(message: string, options: { tone?: ToastState['tone']; actionLabel?: string; onAction?: () => void } = {}) {
+  // Live regions are an Android thing.
+  if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(message);
   useDialogStore.setState({ toast: { id: ++toastId, message, tone: options.tone ?? 'info', actionLabel: options.actionLabel, onAction: options.onAction } });
 }
 
@@ -78,9 +81,10 @@ function ConfirmModal() {
   };
   return (
     <Modal visible={!!request} transparent animationType="fade" onRequestClose={() => close(false)}>
-      <Pressable style={styles.backdrop} onPress={() => close(false)} accessibilityLabel="Dismiss">
+      {/* Neither of the two is something to focus on: VoiceOver would read them out as one and never get to the buttons. */}
+      <Pressable style={styles.backdrop} onPress={() => close(false)} accessible={false} focusable={false}>
         <Animated.View entering={DIALOG_ENTER} style={styles.dialogWrap}>
-        <Pressable style={styles.dialog} onPress={() => undefined} accessibilityViewIsModal>
+        <Pressable style={styles.dialog} onPress={() => undefined} accessible={false} focusable={false} accessibilityViewIsModal aria-modal onAccessibilityEscape={() => close(false)}>
           <Text style={styles.title} accessibilityRole="header">
             {request?.title}
           </Text>
@@ -129,7 +133,7 @@ function Toast() {
               useDialogStore.setState({ toast: null });
             }}
             accessibilityRole="button"
-            hitSlop={10}
+            hitSlop={12}
           >
             <Text style={[styles.toastAction, { color: tone }]}>{toast.actionLabel}</Text>
           </Pressable>

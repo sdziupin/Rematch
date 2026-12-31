@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { IconButton } from '../../src/components/Button';
 import { BodyMap } from '../../src/components/charts';
@@ -8,6 +8,7 @@ import { getMotion } from '../../src/animation/motions';
 import { ExerciseAnimation } from '../../src/components/ExerciseAnimation';
 import { Icon } from '../../src/components/Icon';
 import { Flip } from '../../src/components/Sides';
+import { Text } from '../../src/components/Text';
 import { WorkoutTile } from '../../src/components/WorkoutCard';
 import { Card, EmptyState, Grid, Screen, ScreenHeader, SectionTitle, Segmented } from '../../src/components/ui';
 import { EQUIPMENT_LABELS, MUSCLE_LABELS, type EquipmentId, type MuscleId } from '../../src/content/types';
@@ -17,11 +18,14 @@ import { avoidedBy, limitLabel, swapFor } from '../../src/domain/body';
 import { isMirrored, isOneSided, sideName, switchSeconds, type Side } from '../../src/domain/sides';
 import { titleCase } from '../../src/domain/utils';
 import { useLayout } from '../../src/hooks/useLayout';
+import { useLoadFailed } from '../../src/hooks/useLoadFailed';
 import { equipmentInUse } from '../../src/services/dailyService';
 import { useSettings } from '../../src/store/settingsStore';
 import { colors, fonts, radius, spacing, typography, makeStyles } from '../../src/theme';
 
 const SPEEDS = [0.5, 1, 1.5] as const;
+
+export { ScreenError as ErrorBoundary } from '../../src/components/ErrorScreen';
 
 export default function ExerciseDetailScreen() {
   const styles = useStyles();
@@ -38,6 +42,7 @@ export default function ExerciseDetailScreen() {
   const hat = useSettings((s) => s.hat);
   const athlete = useSettings((s) => s.athlete);
   const pace = useSettings((s) => s.switchPace);
+  const failed = useLoadFailed(ex === undefined);
 
   useEffect(() => {
     (async () => {
@@ -48,8 +53,8 @@ export default function ExerciseDetailScreen() {
       setUsedIn(await findWorkoutsUsingExercise(row.id, 6));
       const swap = athlete ? swapFor(row.id, avoidedBy(athlete), { equipment: await equipmentInUse(), timed: false, taken: new Set() }) : null;
       setInstead(swap ? await getExercise(swap) : null);
-    })();
-  }, [id, athlete]);
+    })().catch(failed);
+  }, [id, athlete, failed]);
 
   if (ex === undefined) return <Screen>{null}</Screen>;
   if (ex === null) {

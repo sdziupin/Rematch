@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Button } from '../src/components/Button';
 import { LINK_PROBLEM } from '../src/components/coachText';
 import { Icon } from '../src/components/Icon';
 import { Setting } from '../src/components/Setting';
+import { Text } from '../src/components/Text';
 import { Card, EmptyState, Screen, ScreenHeader } from '../src/components/ui';
 import { parseCoachLink, type CoachLink } from '../src/domain/coach';
 import { haptic } from '../src/services/cues';
@@ -56,7 +57,7 @@ function failed(reason: Extract<CoachSyncResult, { ok: false }>['reason']): Step
     case 'offline':
       return { at: 'failed', retry: true, message: 'Could not reach the coach. Check your connection and try again.' };
     case 'server':
-      return { at: 'failed', retry: true, message: "The coach's server has a problem right now. Try again in a moment." };
+      return { at: 'failed', retry: true, message: 'The coach’s server has a problem right now. Try again in a moment.' };
     case 'rate-limited':
       return { at: 'failed', retry: true, message: 'The coach is busy. Wait a minute and try again.' };
     default:

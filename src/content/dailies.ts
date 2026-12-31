@@ -85,7 +85,7 @@ const TURBO: WorkoutDraft[] = [
   daily({
     slug: 'parcel', name: 'PARCEL', symbol: '📦', focus: 'cardio', difficulty: 'intermediate', identityColor: '#D79A5B',
     description: 'The courier says you were not at home. You were. A twelve-scene chase across town, on quiet feet, for a cardboard box.',
-    notes: ['It is a long chase: start at a jog, not at a sprint.', 'Land on soft feet all the way. The parcel says "fragile". The neighbours say worse.'],
+    notes: ['It is a long chase: start at a jog, not at a sprint.', 'Land on soft feet all the way. The parcel says “fragile”. The neighbours say worse.'],
     structure: chipper([
       rep('march', 70), rep('step-jack', 40), rep('skater-step', 34), rep('lunge-knee-drive', 14), rep('sneak-walk', 16), rep('march', 90),
       rep('knee-strike', 36), rep('duck-walk', 20), rep('front-kick', 24), rep('top-shelf', 14), rep('skater-step', 34), hold('victory-dance', 45),
@@ -100,7 +100,7 @@ const TURBO: WorkoutDraft[] = [
   daily({
     slug: 'traffic', name: 'TRAFFIC', symbol: '🚦', focus: 'conditioning', difficulty: 'beginner', identityColor: '#F2B53C',
     description: 'Green: go. Yellow: slow. Red: freeze. Eighteen changes of the light, and nobody is allowed to honk.',
-    notes: ['On red you stand still for real. That is where you get your breath back.', 'Yellow means deep and slow, not "faster before it turns".'],
+    notes: ['On red you stand still for real. That is where you get your breath back.', 'Yellow means deep and slow, not “faster before it turns”.'],
     structure: intervals(30, 15, 18, ['step-jack', 'sumo-squat', 'horse-stance', 'skater-step', 'knee-push-up', 'crane-stance']),
   }),
 ];

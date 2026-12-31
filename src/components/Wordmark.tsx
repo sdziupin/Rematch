@@ -1,9 +1,10 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { View } from 'react-native';
 import { colors, fonts, makeStyles } from '../theme';
+import { Text } from './Text';
 
 /** The REMATCH wordmark: two offset marks (you and past you) and the name. */
-export function Wordmark({ size = 18 }: { size?: number }) {
+export function Wordmark({ size = 18, short }: { size?: number; /** Only the marks, where the name does not fit. */ short?: boolean }) {
   const styles = useStyles();
   return (
     <View style={styles.wordmark} accessibilityRole="header" accessibilityLabel="REMATCH">
@@ -11,7 +12,7 @@ export function Wordmark({ size = 18 }: { size?: number }) {
         <View style={[styles.markBack, { width: size * 0.62, height: size * 0.62, borderRadius: size * 0.31 }]} />
         <View style={[styles.markFront, { width: size * 0.62, height: size * 0.62, borderRadius: size * 0.31 }]} />
       </View>
-      <Text style={[styles.brand, { fontSize: size, lineHeight: size * 1.2 }]}>REMATCH</Text>
+      {short ? null : <Text style={[styles.brand, { fontSize: size, lineHeight: size * 1.2 }]}>REMATCH</Text>}
     </View>
   );
 }

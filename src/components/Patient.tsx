@@ -44,7 +44,7 @@ export function Patient({ areas, onToggle, height = 320 }: { areas: readonly Are
   };
 
   return (
-    <Pressable onPress={press} accessible={false} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden aria-hidden tabIndex={-1} style={{ width, height }}>
+    <Pressable onPress={press} accessible={false} aria-hidden tabIndex={-1} style={{ width, height }}>
       <View pointerEvents="none">
         <Svg width={width} height={height + over * scale} viewBox={`${b.x} ${b.y - over} ${b.width} ${b.height + over}`} style={over ? { marginTop: -over * scale } : undefined}>
           <Ellipse cx={50} cy={GROUND_Y + 0.4} rx={22} ry={2.6} fill={tones.stage} />

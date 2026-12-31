@@ -1,10 +1,11 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Button } from '../../src/components/Button';
 import { Icon } from '../../src/components/Icon';
 import { medalGap } from '../../src/components/Rewards';
 import { Poster, Shelf } from '../../src/components/Shelf';
+import { Text } from '../../src/components/Text';
 import { MonsterLineup, WorkoutTile } from '../../src/components/WorkoutCard';
 import { Card, Chip, ChipRow, EmptyState, FilterButton, FilterGroup, Grid, ListScreen, Pill, ScreenHeader, SearchField, Segmented, type ListSection } from '../../src/components/ui';
 import { monsterCard } from '../../src/content/monsters';
@@ -17,8 +18,10 @@ import type { ProgramSeed, WorkoutCollection } from '../../src/content/types';
 import { getProfile, listWorkouts, parseJsonArray, profileEquipment } from '../../src/db/repository';
 import type { WorkoutRow } from '../../src/db/schema';
 import type { WorkoutStructure } from '../../src/domain/types';
+import { searchable } from '../../src/domain/utils';
 import { formatLabel } from '../../src/engine/workoutEngine';
 import { useLayout } from '../../src/hooks/useLayout';
+import { useLoadFailed } from '../../src/hooks/useLoadFailed';
 import { listCoachWorkouts } from '../../src/services/coachService';
 import { getActiveEnrollment, listPrograms } from '../../src/services/programService';
 import { difficultyLabel } from '../../src/services/recommendationService';
@@ -81,6 +84,8 @@ const QUICK = [
 ] as const;
 type QuickKey = (typeof QUICK)[number]['key'] | 'new' | 'fits';
 
+export { ScreenError as ErrorBoundary } from '../../src/components/ErrorScreen';
+
 export default function LibraryScreen() {
   const styles = useStyles();
   const router = useRouter();
@@ -110,6 +115,7 @@ export default function LibraryScreen() {
   const [duration, setDuration] = useState<(typeof DURATIONS)[number]>('any');
   const [onlyOwned, setOnlyOwned] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
+  const failed = useLoadFailed(workouts.length === 0);
 
   useFocusEffect(
     useCallback(() => {
@@ -124,8 +130,8 @@ export default function LibraryScreen() {
         const [won, due] = await Promise.all([getMedals(), getGrudges()]);
         setMedals(won);
         setGrudges(due);
-      })().catch((error) => console.error('[rematch] library failed to load', error));
-    }, [revision]),
+      })().catch(failed);
+    }, [revision, failed]),
   );
 
   React.useEffect(() => {
@@ -136,7 +142,7 @@ export default function LibraryScreen() {
   const fitting = useMemo(() => new Set(limited ? WORKOUT_SEEDS.filter((w) => limitedShare(w.structure, athlete) === 0).map((w) => w.id) : []), [limited, athlete]);
   const collection = tab in COLLECTIONS ? COLLECTIONS[tab as WorkoutCollection] : null;
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = searchable(query.trim());
     // Your own workouts and the coach's have no quick chips, so the ones picked elsewhere do not hide them.
     const chips: readonly QuickKey[] = tab === 'mine' || tab === 'coach' ? [] : quick;
     return workouts.filter((w) => {
@@ -147,7 +153,7 @@ export default function LibraryScreen() {
       if (tab === 'coach' && !isCoach(w)) return false;
       if (tab === 'prep' && kind === 'benchmark') return false;
       // Movements and monsters are searchable too: "wall sit", "walrus".
-      if (q && !`${w.name} ${w.focus} ${w.description ?? ''} ${insideOf(w.id)?.moves ?? ''} ${monsterCard(w.id).species}`.toLowerCase().includes(q)) return false;
+      if (q && !searchable(`${w.name} ${w.focus} ${w.description ?? ''} ${insideOf(w.id)?.moves ?? ''} ${monsterCard(w.id).species}`).includes(q)) return false;
       if (chips.includes('new') && beaten.has(w.id)) return false;
       if (chips.includes('fits') && !fitting.has(w.id)) return false;
       if (!QUICK.every((f) => !chips.includes(f.key) || f.fits(w))) return false;
@@ -250,15 +256,15 @@ export default function LibraryScreen() {
               {tab !== 'prep' && (
                 <>
                   <FilterGroup label="Format">
-                    <ChipRow options={FORMATS} value={format} onChange={setFormat} format={(f) => (f === 'all' ? 'All' : formatLabel(f as WorkoutStructure['format']))} />
+                    <ChipRow label="Format" options={FORMATS} value={format} onChange={setFormat} format={(f) => (f === 'all' ? 'Any' : formatLabel(f as WorkoutStructure['format']))} />
                   </FilterGroup>
                   <FilterGroup label="Level">
-                    <ChipRow options={DIFFICULTIES} value={difficulty} onChange={setDifficulty} format={(d) => (d === 'all' ? 'Any' : difficultyLabel(d))} />
+                    <ChipRow label="Level" options={DIFFICULTIES} value={difficulty} onChange={setDifficulty} format={(d) => (d === 'all' ? 'Any' : difficultyLabel(d))} />
                   </FilterGroup>
                 </>
               )}
               <FilterGroup label="Length">
-                <ChipRow options={DURATIONS} value={duration} onChange={setDuration} format={(d) => (d === 'any' ? 'Any' : `${d} min`)} />
+                <ChipRow label="Length" options={DURATIONS} value={duration} onChange={setDuration} format={(d) => (d === 'any' ? 'Any' : `${d} min`)} />
               </FilterGroup>
               <View style={styles.filterFooter}>
                 <Chip label="Only my equipment" icon="check" selected={onlyOwned} onPress={() => setOnlyOwned((v) => !v)} />
@@ -277,8 +283,8 @@ export default function LibraryScreen() {
             <EmptyState
               icon="edit"
               title="Build your own monster"
-              body="Pick movements, set the format, and race every attempt like any other workout."
-              action={<Button title="Create a workout" icon="plus" onPress={() => router.push('/builder')} />}
+              body="Pick the moves, set the format, and race every attempt like any other."
+              action={<Button title="Build your own" icon="plus" onPress={() => router.push('/builder')} />}
             />
           ) : (
             <EmptyState icon="search" title="They are all hiding" body="Nothing matches. Try fewer filters or another word." />
@@ -305,7 +311,7 @@ export default function LibraryScreen() {
           onPress={() => router.push(`/workout/${w.id}`)}
         />
       )}
-      footer={!isWide && tab !== 'programs' && tab !== 'coach' && !noneBuilt ? <Button title="Build your own workout" icon="plus" variant="secondary" onPress={() => router.push('/builder')} /> : null}
+      footer={!isWide && tab !== 'programs' && tab !== 'coach' && !noneBuilt ? <Button title="Build your own" icon="plus" variant="secondary" onPress={() => router.push('/builder')} /> : null}
     />
   );
 }
