@@ -47,6 +47,12 @@ async function shot(page, name) {
   console.log('  ✓', name);
 }
 
+/** The result of a fight, once the last blow has landed. */
+async function shotOfResult(page, name) {
+  await page.clock.runFor(4000);
+  await shot(page, name);
+}
+
 async function go(page, path) {
   await page.evaluate((p) => {
     window.history.pushState({}, '', p);
@@ -70,7 +76,8 @@ async function tap(page, name) {
 /** Opens a workout and sits the countdown out. */
 async function begin(page, id, countdown) {
   await go(page, `/workout/${id}`);
-  await tap(page, /^(fight|start|rematch)/i);
+  // Today is still there underneath, with a "Fight now" of its own.
+  await tap(page, /^(fight (?!now|instead)|start |rematch:)/i);
   if (countdown) {
     await page.clock.runFor(1200);
     await shot(page, countdown);
@@ -102,11 +109,17 @@ async function fight(page, pace, pose) {
   await settle(page, 700);
 }
 
-/** The monster of that day, knocked out, with its dare kept and any new hat put on. */
-async function win(page, id, seconds) {
+/** The monster of that day, knocked out, with its dare kept and any new hat put on. `asks` photographs the first rest that wants to know how many. */
+async function win(page, id, seconds, asks) {
   // The day is settled, dare included, once Today has been opened.
   await go(page, '/today');
   await begin(page, id);
+  if (asks) {
+    const question = page.getByText(/^how many/i).first();
+    for (let i = 0; i < 90 && !(await question.isVisible().catch(() => false)); i++) await page.clock.runFor(1000);
+    await wait(700);
+    await shot(page, asks);
+  }
   await fight(page, () => seconds);
   for (const name of ['I did it', 'Wear it']) {
     const b = page.getByRole('button', { name, exact: true }).first();
@@ -139,6 +152,8 @@ async function answer(page, kind) {
   await tap(page, /none of these/i);
   await shot(page, `${kind}-plan`);
   await tap(page, /meet today/i);
+  // The plan is written down first, and only then does Today open.
+  await button(page, /fight now/i).waitFor({ timeout: 30000 });
 }
 
 async function capture(kind, viewport, scale) {
@@ -161,23 +176,24 @@ async function capture(kind, viewport, scale) {
   await begin(page, 'w-tempest');
   await fight(page, (i) => [41, 38, 35][i % 3] + Math.floor(i / 3) * 2);
   for (const [id, seconds] of [['w-jackpot', 30], ['w-lava-lamp', 45], ['w-gargoyle', 32], ['w-turbo', 20], ['w-zephyr', 30]]) {
-    await win(page, id, seconds);
+    await win(page, id, seconds, id === 'w-turbo' ? `${kind}-count` : undefined);
     await page.clock.fastForward(DAY);
   }
 
   // Thursday: a mission.
   await go(page, '/today');
+  await button(page, /fight now/i).waitFor({ timeout: 30000 });
   await shot(page, `${kind}-today`);
   await go(page, '/workout/w-raccoon');
   await shot(page, `${kind}-workout`);
   await begin(page, 'w-raccoon', `${kind}-countdown`);
   await fight(page, () => 38, { set: 2, at: 8, name: `${kind}-mission` });
-  await shot(page, `${kind}-result`);
+  await shotOfResult(page, `${kind}-result`);
 
   // And a rematch: faster early, fading late.
   await begin(page, 'w-tempest');
   await fight(page, (i) => [30, 28, 27][i % 3] + Math.floor(i / 3) * 2.6, { set: 7, reps: 9, name: `${kind}-active` });
-  await shot(page, `${kind}-rematch`);
+  await shotOfResult(page, `${kind}-rematch`);
 
   // One side at a time: the clock waits in the middle of the calf stretch.
   await begin(page, 'w-slippers');
@@ -187,8 +203,9 @@ async function capture(kind, viewport, scale) {
   await shot(page, `${kind}-sides`);
   await fight(page, () => 30);
 
-  for (const [path, name] of [['/library', 'library'], ['/library?tab=standing', 'standing'], ['/exercises', 'exercises'], ['/exercise/burpee', 'exercise'], ['/progress', 'progress'], ['/progress?tab=monsters', 'monsters'], ['/progress?tab=rewards', 'rewards'], ['/program/p-first-rematch', 'program'], ['/profile', 'profile']]) {
+  for (const [path, name] of [['/library', 'library'], ['/library?tab=standing', 'standing'], ['/exercises', 'exercises'], ['/exercise/burpee', 'exercise'], ['/progress', 'progress'], ['/progress?tab=history', 'history'], ['/recap?of=2027-01', 'recap'], ['/progress?tab=monsters', 'monsters'], ['/progress?tab=rewards', 'rewards'], ['/program/p-first-rematch', 'program'], ['/profile', 'profile']]) {
     await go(page, path);
+    await page.waitForFunction(() => [...document.querySelectorAll('[role=heading],h1,h2')].some((h) => h.checkVisibility() && h.getBoundingClientRect().width > 0));
     await shot(page, `${kind}-${name}`);
   }
 
