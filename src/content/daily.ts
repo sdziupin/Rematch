@@ -145,14 +145,14 @@ interface SpecialDay {
 
 /** Days that bring their own monster. Keys are MM-DD. */
 const HOLIDAYS: Record<string, SpecialDay> = {
-  '01-01': { title: "New Year's Day", line: 'Day one. Nobody sets records today.', workout: 'hatchling' },
-  '02-14': { title: "Valentine's Day", line: 'Fourteen of everything. With love.', workout: 'cupid' },
+  '01-01': { title: 'New Year’s Day', line: 'Day one. Nobody sets records today.', workout: 'hatchling' },
+  '02-14': { title: 'Valentine’s Day', line: 'Fourteen of everything. With love.', workout: 'cupid' },
   '03-14': { title: 'Pi Day', line: 'Three, one, four, and so on, forever. We stop after three laps.', workout: 'pie' },
-  '04-01': { title: "April Fools' Day", line: 'Pick a card, any card.', workout: 'joker' },
+  '04-01': { title: 'April Fools’ Day', line: 'Pick a card, any card.', workout: 'joker' },
   '10-31': { title: 'Halloween', line: 'Something is knocking. It has a candle in it.', workout: 'pumpkin' },
   '12-24': { title: 'Christmas Eve', line: 'Earn the biscuits before they earn you.', workout: 'gingerbread' },
   '12-25': { title: 'Christmas Day', line: 'Twelve minutes, then back to the biscuits.', workout: 'gingerbread' },
-  '12-31': { title: "New Year's Eve", line: 'Ten, nine, eight. You know the rest.', workout: 'midnight' },
+  '12-31': { title: 'New Year’s Eve', line: 'Ten, nine, eight. You know the rest.', workout: 'midnight' },
 };
 
 const FRIDAY_13: SpecialDay = { title: 'Friday the 13th', line: 'Nothing bad will happen. Thirteen times.', workout: 'mirror' };

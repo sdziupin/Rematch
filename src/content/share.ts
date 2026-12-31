@@ -21,7 +21,7 @@ export function bragFor({ name, score, outcome, style, medal, crits, dare }: Bra
     `I knocked out ${name}: ${score}.`,
     medal ? `${medal[0].toUpperCase()}${medal.slice(1)} medal.` : '',
     crits > 0 ? `${crits} critical ${crits === 1 ? 'hit' : 'hits'}.` : '',
-    dare ? `And the dare is done: "${dare}"` : '',
+    dare ? `And the dare is done: “${dare}”` : '',
     'Your turn.',
   ]
     .filter(Boolean)

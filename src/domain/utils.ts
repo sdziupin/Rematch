@@ -1,5 +1,12 @@
 import type { CompatibilityKey, ScoreType } from './types';
 
+/** Text as it is searched: the case and the shape of a quote do not matter. */
+export const searchable = (text: string): string =>
+  text
+    .toLowerCase()
+    .replace(/[‘’]/g, "'")
+    .replace(/[“”]/g, '"');
+
 export function makeCompatibilityKey(key: CompatibilityKey): string {
   return `${key.workoutId}|${key.workoutVersionId}|${key.workoutVariantId}|${key.scalingCategory}`;
 }

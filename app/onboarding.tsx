@@ -234,7 +234,7 @@ function Wizard({ q }: { q: Questionnaire }) {
         {firstFight ? <Button title={`Start on ${DAY_NAMES[weekdayOf(firstFight)]}`} variant="ghost" onPress={() => void save()} loading={saving === 'later'} /> : null}
       </>
     ) : (
-      <Button title="Meet today's monster" icon="forward" size="lg" onPress={() => void save()} loading={!!saving} />
+      <Button title="Meet today’s monster" icon="forward" size="lg" onPress={() => void save()} loading={!!saving} />
     );
 
   const at = step === 'plan' ? QUESTIONS.length : QUESTIONS.indexOf(step as Question) + 1;

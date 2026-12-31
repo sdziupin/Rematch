@@ -126,9 +126,9 @@ export default function RootLayout() {
   if (boot_.status === 'no-storage') {
     return (
       <View style={styles.center}>
-        <Text style={styles.title}>Storage isn't available</Text>
+        <Text style={styles.title}>Storage isn’t available</Text>
         <Text style={styles.body}>
-          REMATCH keeps your workouts in this browser's private storage, which this window doesn't allow (private browsing often blocks it). Open REMATCH in a regular window.
+          REMATCH keeps your workouts in this browser’s private storage, which this window doesn’t allow (private browsing often blocks it). Open REMATCH in a regular window.
         </Text>
       </View>
     );
@@ -137,7 +137,7 @@ export default function RootLayout() {
   if (boot_.status === 'error') {
     return (
       <View style={styles.center}>
-        <Text style={styles.title}>REMATCH couldn't start</Text>
+        <Text style={styles.title}>REMATCH couldn’t start</Text>
         <Text style={styles.body}>Your local database failed to open. Nothing has been deleted.</Text>
         <Text style={styles.detail}>{boot_.message}</Text>
         <Button title="Try again" onPress={() => (Platform.OS === 'web' ? window.location.reload() : start())} style={{ marginTop: spacing.lg }} />

@@ -15,7 +15,7 @@ import type { ExerciseRow } from '../src/db/schema';
 import { moveName } from '../src/content/moves';
 import type { Difficulty, WorkoutExerciseStep, WorkoutFormat } from '../src/domain/types';
 import { createId } from '../src/domain/id';
-import { minutesLabel, titleCase } from '../src/domain/utils';
+import { minutesLabel, searchable, titleCase } from '../src/domain/utils';
 import { DEATH_BY_DEFAULTS, TABATA_DEFAULTS, formatBlurb, formatLabel, isTimedIntervals, minutesRange } from '../src/engine/workoutEngine';
 import { useLayout } from '../src/hooks/useLayout';
 import { buildStructure, CUSTOM_COLORS, CUSTOM_SYMBOLS, saveCustomWorkout, validateStructure } from '../src/services/customWorkoutService';
@@ -271,7 +271,7 @@ export default function BuilderScreen() {
             <Row label="Up to">
               <Stepper label="minutes" value={deathMax} onChange={setDeathMax} min={5} max={40} suffix=" min" />
             </Row>
-            <Text style={styles.hint}>Set the reps for minute 1. Minute n asks for n times as many. Miss a minute and it's over; your score is every rep you banked.</Text>
+            <Text style={styles.hint}>Set the reps for minute 1. Minute n asks for n times as many. Miss a minute and it’s over; your score is every rep you banked.</Text>
           </>
         )}
         {format === 'intervals' && (
@@ -291,7 +291,7 @@ export default function BuilderScreen() {
       </Card>
 
       <SectionTitle right={<Button title="Add movement" icon="plus" size="sm" variant="secondary" onPress={() => setPicking(true)} />}>Movements</SectionTitle>
-      {steps.length === 0 && <Text style={styles.hint}>Add the movements in the order you'll do them.</Text>}
+      {steps.length === 0 && <Text style={styles.hint}>Add the movements in the order you’ll do them.</Text>}
       {steps.map((s, i) => {
         const ex = byId.get(s.exerciseId);
         const timed = s.durationSec !== undefined;
@@ -385,7 +385,7 @@ function ExercisePicker({ visible, exercises, onPick, onClose, accent }: { visib
   const styles = useStyles();
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<(typeof CATEGORIES)[number]>('all');
-  const list = exercises.filter((e) => (category === 'all' || e.category === category) && e.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const list = exercises.filter((e) => (category === 'all' || e.category === category) && searchable(e.name).includes(searchable(query.trim())));
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose} transparent>
       <View style={styles.modalBackdrop}>

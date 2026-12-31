@@ -181,7 +181,7 @@ async function capture(kind, viewport, scale) {
 
   // One side at a time: the clock waits in the middle of the calf stretch.
   await begin(page, 'w-slippers');
-  const ready = button(page, /i'm ready/i);
+  const ready = button(page, /i.m ready/i);
   for (let i = 0; i < 150 && !(await ready.isVisible().catch(() => false)); i++) await page.clock.runFor(1000);
   await wait(900);
   await shot(page, `${kind}-sides`);

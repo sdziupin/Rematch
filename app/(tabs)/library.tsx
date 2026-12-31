@@ -18,6 +18,7 @@ import type { ProgramSeed, WorkoutCollection } from '../../src/content/types';
 import { getProfile, listWorkouts, parseJsonArray, profileEquipment } from '../../src/db/repository';
 import type { WorkoutRow } from '../../src/db/schema';
 import type { WorkoutStructure } from '../../src/domain/types';
+import { searchable } from '../../src/domain/utils';
 import { formatLabel } from '../../src/engine/workoutEngine';
 import { useLayout } from '../../src/hooks/useLayout';
 import { listCoachWorkouts } from '../../src/services/coachService';
@@ -139,7 +140,7 @@ export default function LibraryScreen() {
   const fitting = useMemo(() => new Set(limited ? WORKOUT_SEEDS.filter((w) => limitedShare(w.structure, athlete) === 0).map((w) => w.id) : []), [limited, athlete]);
   const collection = tab in COLLECTIONS ? COLLECTIONS[tab as WorkoutCollection] : null;
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = searchable(query.trim());
     // Your own workouts and the coach's have no quick chips, so the ones picked elsewhere do not hide them.
     const chips: readonly QuickKey[] = tab === 'mine' || tab === 'coach' ? [] : quick;
     return workouts.filter((w) => {
@@ -150,7 +151,7 @@ export default function LibraryScreen() {
       if (tab === 'coach' && !isCoach(w)) return false;
       if (tab === 'prep' && kind === 'benchmark') return false;
       // Movements and monsters are searchable too: "wall sit", "walrus".
-      if (q && !`${w.name} ${w.focus} ${w.description ?? ''} ${insideOf(w.id)?.moves ?? ''} ${monsterCard(w.id).species}`.toLowerCase().includes(q)) return false;
+      if (q && !searchable(`${w.name} ${w.focus} ${w.description ?? ''} ${insideOf(w.id)?.moves ?? ''} ${monsterCard(w.id).species}`).includes(q)) return false;
       if (chips.includes('new') && beaten.has(w.id)) return false;
       if (chips.includes('fits') && !fitting.has(w.id)) return false;
       if (!QUICK.every((f) => !chips.includes(f.key) || f.fits(w))) return false;

@@ -9,7 +9,7 @@ import { EQUIPMENT, EQUIPMENT_LABELS, MUSCLE_LABELS, MUSCLES, type MuscleId } fr
 import { listExercises, parseJsonArray } from '../../src/db/repository';
 import type { ExerciseRow } from '../../src/db/schema';
 import { isTooMuch, limitLabel } from '../../src/domain/body';
-import { titleCase } from '../../src/domain/utils';
+import { searchable, titleCase } from '../../src/domain/utils';
 import { useLayout } from '../../src/hooks/useLayout';
 import { useSettings } from '../../src/store/settingsStore';
 import { colors, fonts, radius, spacing, typography, makeStyles } from '../../src/theme';
@@ -40,9 +40,9 @@ export default function ExercisesScreen() {
   );
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = searchable(query.trim());
     return rows.filter((e) => {
-      if (q && !`${e.name} ${e.description}`.toLowerCase().includes(q)) return false;
+      if (q && !searchable(`${e.name} ${e.description}`).includes(q)) return false;
       if (category !== 'all' && e.category !== category) return false;
       if (muscle && ![...parseJsonArray(e.primaryMusclesJson), ...parseJsonArray(e.secondaryMusclesJson)].includes(muscle)) return false;
       if (onlyFitting && isTooMuch(e.id, athlete)) return false;

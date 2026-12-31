@@ -63,7 +63,7 @@ export default function ProgramScreen() {
       const other = getProgram(active.programId);
       const ok = await confirmAction({
         title: `Switch to ${program.name}?`,
-        message: `You're on ${other?.name ?? 'another program'}. Switching ends it (your results stay).`,
+        message: `You’re on ${other?.name ?? 'another program'}. Switching ends it (your results stay).`,
         confirmLabel: 'Switch',
       });
       if (!ok) {

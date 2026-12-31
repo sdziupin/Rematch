@@ -107,7 +107,7 @@ export default function ProfileScreen() {
       const backup = parseBackup(text);
       const ok = await confirmAction({
         title: 'Restore this backup?',
-        message: `It replaces your current history with ${plural(backup.data.results.length, 'result')} from ${new Date(backup.exportedAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}. Export first if you want to keep what's here.`,
+        message: `It replaces your current history with ${plural(backup.data.results.length, 'result')} from ${new Date(backup.exportedAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}. Export first if you want to keep what’s here.`,
         confirmLabel: 'Restore',
         destructive: true,
       });
@@ -300,7 +300,7 @@ export default function ProfileScreen() {
             />
             <Setting
               label="Training reminders"
-              hint="A nudge on your fight days if you haven't trained yet, until this week's goal is met."
+              hint="A nudge on your fight days if you haven’t trained yet, until this week’s goal is met."
               value={reminders}
               onChange={(v) => void toggleNotifications({ reminders: v })}
             />

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { byMonth, dayInMonth, filterHistory } from './history';
-import { dayLabel, weekLabel } from './utils';
+import { dayLabel, searchable, weekLabel } from './utils';
 
 const entry = (at: Date, kind = 'benchmark', isPb = false) => ({ result: { createdAt: at.getTime(), completionMs: 10 * 60_000 }, workout: { kind }, isPb });
 const jan1 = new Date(2027, 0, 1, 0, 5);
@@ -23,6 +23,13 @@ test('the filters keep helpers and monsters apart', () => {
   assert.deepEqual(filterHistory(all, 'monsters').map((e) => e.workout?.kind), ['benchmark', 'flow', undefined]);
   assert.deepEqual(filterHistory(all, 'helpers').map((e) => e.workout?.kind), ['warmup', 'cooldown']);
   assert.deepEqual(filterHistory(all, 'bests').map((e) => e.workout?.kind), ['benchmark'], 'nobody races a warm-up');
+});
+
+test('search finds both kinds of apostrophe', () => {
+  const names = ['World’s Greatest Stretch'];
+  assert.deepEqual(names.filter((n) => searchable(n).includes(searchable("world's"))), ['World’s Greatest Stretch']);
+  assert.deepEqual(names.filter((n) => searchable(n).includes(searchable('world’s'))), ['World’s Greatest Stretch']);
+  assert.equal(searchable('DON’T “STOP”'), 'don\'t "stop"');
 });
 
 test('days and weeks are named in one language', () => {

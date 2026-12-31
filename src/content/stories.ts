@@ -25,7 +25,7 @@ export const STORIES: Record<string, Story> = {
     brief: 'Monday, 9:00. You sit down. The number in the red circle goes up by one, then by forty.',
     scenes: [
       'Newsletter. Newsletter. Newsletter. Squash them all.',
-      '"Quick question." It is never quick.',
+      '“Quick question.” It is never quick.',
       'You are on hold. The music has started again.',
       'Drag the whole weekend into the archive.',
       'Somebody replied to all. Reply to all of them.',
@@ -40,7 +40,7 @@ export const STORIES: Record<string, Story> = {
   },
   parcel: {
     kind: 'mission',
-    brief: 'A card on the door: "Sorry we missed you." You were behind that door. You heard them write it.',
+    brief: 'A card on the door: “Sorry we missed you.” You were behind that door. You heard them write it.',
     scenes: [
       'Down the stairs, in socks. Go.',
       'There is the van! Wave with everything you have.',
@@ -79,13 +79,13 @@ export const STORIES: Record<string, Story> = {
   },
   burger: {
     kind: 'mission',
-    brief: 'It arrived with a flag on top. The flag says "good luck".',
+    brief: 'It arrived with a flag on top. The flag says “good luck”.',
     scenes: ['Top bun', 'Lettuce', 'Tomato', 'Onion', 'First patty', 'Cheese', 'Second patty', 'More onion', 'More tomato', 'Lettuce again', 'Bottom bun'],
     end: 'Finished, flag included. Would you like to see the dessert menu?',
   },
   manager: {
     kind: 'boss',
-    brief: 'It is Saturday. The calendar says "quick sync". There are four of them.',
+    brief: 'It is Saturday. The calendar says “quick sync”. There are four of them.',
     phases: [
       { title: 'The quick sync', line: 'Just five minutes of your time!' },
       { title: 'A meeting about the meeting', line: 'Please have a seat. For a while.' },
@@ -96,11 +96,11 @@ export const STORIES: Record<string, Story> = {
   },
   cerberus: {
     kind: 'boss',
-    brief: 'The gate says "Beware of the dog". Somebody added an "s". Then somebody underlined it.',
+    brief: 'The gate says “Beware of the dog”. Somebody added an “s”. Then somebody underlined it.',
     phases: [
       { title: 'The head that wants to play', line: 'BALL? Is that a ball? Throw the ball!' },
       { title: 'The head that wants to fight', line: 'Grrr. (Tail still wagging.)' },
-      { title: 'The head that wants a walk', line: 'Did somebody say... walk?' },
+      { title: 'The head that wants a walk', line: 'Did somebody say… walk?' },
     ],
     end: 'All three are asleep in one pile. You may close the gate now.',
   },
@@ -108,7 +108,7 @@ export const STORIES: Record<string, Story> = {
     kind: 'boss',
     brief: 'The spell book got left on the bus. So these are from memory.',
     phases: [
-      { title: 'The spell of heavy legs', line: 'Gravitas maximus! It... yes, it worked!' },
+      { title: 'The spell of heavy legs', line: 'Gravitas maximus! It… yes, it worked!' },
       { title: 'The spell of tiny arms', line: 'Noodlus! Behold, noodles.' },
       { title: 'The spell of no floor', line: 'And now the floor is optional.' },
       { title: 'The whole book at once', line: 'I remember! I remember ALL of them!' },

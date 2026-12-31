@@ -93,7 +93,7 @@ export function CoachSection({ connection, onChange }: { connection: CoachConnec
       ) : (
         <Card style={styles.pitch}>
           {lost ? <Text style={styles.title}>{FORGOTTEN}</Text> : null}
-          <Text style={styles.hint}>Connect to your coach's server: they see your training, and the workouts they make for you appear under Workouts.</Text>
+          <Text style={styles.hint}>Connect to your coach’s server: they see your training, and the workouts they make for you appear under Workouts.</Text>
           <Button title="Paste link" variant="secondary" onPress={() => setPasting(true)} style={styles.pitchButton} />
         </Card>
       )}

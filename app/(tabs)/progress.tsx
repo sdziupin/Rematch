@@ -363,7 +363,7 @@ export default function ProgressScreen() {
             <EmptyState
               icon="progress"
               title="Your progress lives here"
-              body="Streaks, weekly goals, a training calendar, the muscles you've worked and how every workout is trending."
+              body="Streaks, weekly goals, a training calendar, the muscles you’ve worked and how every workout is trending."
               action={<Button title="Start a workout" icon="play" onPress={() => router.push('/today')} />}
             />
             {view === 'overview' && healthCard}

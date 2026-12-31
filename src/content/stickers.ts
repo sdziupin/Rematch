@@ -74,7 +74,7 @@ export const STICKERS: readonly Sticker[] = [
   { id: 'unfinished', name: 'Unfinished Business', how: 'Beat a monster you once walked away from.', slug: 'undertow', mood: 'worried', check: (e) => fight(e) && e.so.fled },
   { id: 'old-friends', name: 'Old Friends', how: 'Beat the same monster five times.', slug: 'couch', mood: 'laugh', check: (e) => fight(e) && e.so.wins >= 5 },
   { id: 'gold', name: 'Struck Gold', how: 'Win a gold medal.', slug: 'jackpot', mood: 'hurt', check: (e) => e.medal === 'gold' },
-  { id: 'hoard', name: "Dragon's Hoard", how: 'Win gold against ten different monsters.', slug: 'hydra', mood: 'worried', check: (e) => e.so.golds >= 10 },
+  { id: 'hoard', name: 'Dragon’s Hoard', how: 'Win gold against ten different monsters.', slug: 'hydra', mood: 'worried', check: (e) => e.so.golds >= 10 },
   { id: 'zookeeper', name: 'Zookeeper', how: 'Beat twelve different animals.', slug: 'tiger', mood: 'idle', check: (e) => fight(e) && count(e.so.beaten, animals) >= 12 },
   { id: 'full-menu', name: 'Full Menu', how: 'Beat six monsters you could eat.', slug: 'burger', mood: 'laugh', check: (e) => count(e.so.beaten, FOOD) >= 6 },
   { id: 'forecast', name: 'Weather Report', how: 'Beat ten kinds of weather.', slug: 'tempest', mood: 'idle', check: (e) => fight(e) && count(e.so.beaten, weather) >= 10 },

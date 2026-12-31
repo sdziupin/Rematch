@@ -57,7 +57,7 @@ function failed(reason: Extract<CoachSyncResult, { ok: false }>['reason']): Step
     case 'offline':
       return { at: 'failed', retry: true, message: 'Could not reach the coach. Check your connection and try again.' };
     case 'server':
-      return { at: 'failed', retry: true, message: "The coach's server has a problem right now. Try again in a moment." };
+      return { at: 'failed', retry: true, message: 'The coach’s server has a problem right now. Try again in a moment.' };
     case 'rate-limited':
       return { at: 'failed', retry: true, message: 'The coach is busy. Wait a minute and try again.' };
     default:

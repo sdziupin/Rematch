@@ -183,7 +183,7 @@ export default function WorkoutDetailScreen() {
     return (
       <Screen narrow>
         <ScreenHeader title="Not found" onBack={() => router.back()} />
-        <EmptyState title="This workout doesn't exist anymore." action={<Button title="Browse workouts" onPress={() => router.replace('/library')} />} />
+        <EmptyState title="This workout doesn’t exist anymore." action={<Button title="Browse workouts" onPress={() => router.replace('/library')} />} />
       </Screen>
     );
   }
@@ -417,7 +417,7 @@ export default function WorkoutDetailScreen() {
     <Card onPress={() => router.push(`/workout/${warmup.id}`)} style={styles.warmup} accessibilityLabel={`Warm up with ${warmup.name} first`}>
       <MonsterTile workoutId={warmup.id} color={warmup.identityColor} size={44} />
       <View style={styles.flex}>
-        <Text style={styles.warmupTitle}>{warmFirst ? `Wake up ${warmup.name} first. Corner's orders.` : `Cold? Wake up ${warmup.name} first`}</Text>
+        <Text style={styles.warmupTitle}>{warmFirst ? `Wake up ${warmup.name} first. Corner’s orders.` : `Cold? Wake up ${warmup.name} first`}</Text>
         <Text style={styles.swapSub}>Warm-up, {minutesLabel(warmup.estimatedMinutesMin, warmup.estimatedMinutesMax)}</Text>
       </View>
       <Icon name="forward" size={16} color={colors.textMuted} />

@@ -109,7 +109,7 @@ export function planReminders(input: GlanceInput & { hour: number; waiting?: (at
     const who = input.waiting?.(day);
     out.push(
       who
-        ? { at, title: `${who.theme}: ${left}`, body: `${who.name} says: "${who.taunt}"${who.dare ? ` The dare: ${who.dare}` : ''}` }
+        ? { at, title: `${who.theme}: ${left}`, body: `${who.name} says: “${who.taunt}”${who.dare ? ` The dare: ${who.dare}` : ''}` }
         : { at, title: left.charAt(0).toUpperCase() + left.slice(1), body: `${week !== currentWeek ? 0 : count} of ${goal} done.` },
     );
   }

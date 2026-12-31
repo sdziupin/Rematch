@@ -408,7 +408,7 @@ export default function TodayScreen() {
         <Text style={styles.cardTitle}>Make this plan yours</Text>
         <Text style={styles.secondary}>Your days, your goal, and whatever your knees have to say about it. One minute.</Text>
       </View>
-      <Button title="Let's go" size="sm" onPress={() => router.push('/onboarding')} />
+      <Button title="Let’s go" size="sm" onPress={() => router.push('/onboarding')} />
       <IconButton
         icon="close"
         label="Not now"

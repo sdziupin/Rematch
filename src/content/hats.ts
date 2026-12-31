@@ -13,7 +13,7 @@ export const HATS: readonly Hat[] = [
   { id: 'headband', name: 'Headband', from: 1, line: 'Adds ten percent effort. Feels like ninety.' },
   { id: 'party', name: 'Party hat', from: 3, line: 'For people who celebrate finishing the warm-up.' },
   { id: 'cone', name: 'Traffic cone', from: 5, line: 'Work in progress.' },
-  { id: 'chef', name: "Chef's hat", from: 8, line: 'Today we are serving squats.' },
+  { id: 'chef', name: 'Chef’s hat', from: 8, line: 'Today we are serving squats.' },
   { id: 'cat', name: 'Cat ears', from: 12, line: 'Lands on their feet. Mostly.' },
   { id: 'viking', name: 'Viking helmet', from: 17, line: 'Historically inaccurate. Emotionally perfect.' },
   { id: 'duck', name: 'Rubber duck', from: 22, line: 'It has opinions about your form.' },

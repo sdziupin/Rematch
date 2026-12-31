@@ -1325,7 +1325,7 @@ function Fight() {
     controls = changing ? (
       <View style={styles.row}>
         <Button title="10 sec" variant="secondary" icon="plus" size="lg" onPress={onMoreSwitch} style={styles.flex} accessibilityLabel="Ten more seconds to change over" />
-        <Button title="I'm ready" icon="play" size="lg" onPress={onReady} style={styles.flex} />
+        <Button title="I’m ready" icon="play" size="lg" onPress={onReady} style={styles.flex} />
       </View>
     ) : (
       <View style={styles.controls}>
@@ -1427,7 +1427,7 @@ function Fight() {
 function DareReminder({ text }: { text: string }) {
   const styles = useStyles();
   return (
-    <View style={styles.dare} accessible accessibilityLabel={`Today's dare: ${text}`}>
+    <View style={styles.dare} accessible accessibilityLabel={`Today’s dare: ${text}`}>
       <Icon name="dare" size={16} color={colors.accent} />
       <Text style={styles.dareText} numberOfLines={3}>
         {text}

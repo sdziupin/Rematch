@@ -613,8 +613,8 @@ export default function ResultScreen() {
     <View style={styles.onward}>
       {upNext ? (
         <>
-          <Button title="Not now" variant="secondary" size="lg" onPress={() => router.replace('/today')} accessibilityHint="The rest of today's session waits on Today" />
-          <Button title={`${upNext.label}: ${upNext.workout.name}`} icon="play" size="lg" loading={starting} onPress={startNext} style={styles.grow} accessibilityHint="Starts the next part of today's session" />
+          <Button title="Not now" variant="secondary" size="lg" onPress={() => router.replace('/today')} accessibilityHint="The rest of today’s session waits on Today" />
+          <Button title={`${upNext.label}: ${upNext.workout.name}`} icon="play" size="lg" loading={starting} onPress={startNext} style={styles.grow} accessibilityHint="Starts the next part of today’s session" />
         </>
       ) : (
         <>
