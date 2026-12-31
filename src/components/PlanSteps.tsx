@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { Text, TextInput, View } from 'react-native';
+import { TextInput, View } from 'react-native';
 import { WORKOUT_SEEDS } from '../content/workouts';
 import type { DailyPlan } from '../content/daily';
 import { EQUIPMENT, EQUIPMENT_LABELS, type EquipmentId } from '../content/types';
@@ -12,6 +12,7 @@ import { ExerciseAnimation } from './ExerciseAnimation';
 import { Icon } from './Icon';
 import { Monster, MonsterTile } from './Monster';
 import { PressableScale } from './motion';
+import { Text } from './Text';
 import { Chip, ChipRow } from './ui';
 
 /** The answers while they are being given: goal and level wait for a choice. */
@@ -223,7 +224,7 @@ export function GearStep({ draft, set }: StepProps) {
   const tile = (id: EquipmentId, label: string, on: boolean, onPress: () => void) => (
     <PressableScale key={id} onPress={onPress} scaleTo={0.97} accessibilityRole="checkbox" aria-checked={on} accessibilityLabel={label} style={(s) => [styles.tile, s.hovered && styles.optionHover, on && styles.optionOn]}>
       <ExerciseAnimation exerciseId={GEAR_DEMO[id]} size={width < 360 ? 38 : 52} playing={on && id !== 'bodyweight'} background={null} />
-      <Text style={[styles.tileLabel, on && { color: colors.text }]} numberOfLines={2}>
+      <Text style={[styles.tileLabel, on && { color: colors.text }]} numberOfLines={2} maxFontSizeMultiplier={1.35}>
         {label}
       </Text>
     </PressableScale>
@@ -301,6 +302,7 @@ const sentence = (parts: string[]) => parts.map((p, i) => (i ? p.charAt(0).toLow
 /** Every answer on its own row; a tap changes just that one. */
 export function PlanRows({ answers: a, weekStartsOn, onOpen }: { answers: Answers; weekStartsOn: number; onOpen: (q: Question) => void }) {
   const styles = useStyles();
+  const { bigText } = useLayout();
   const gear = a.equipment.filter((e) => e !== 'bodyweight').map((e) => EQUIPMENT_LABELS[e]);
   const quoted = (words: string | undefined) => (words?.trim() ? `“${words.trim()}”` : undefined);
   const rows: { q: Question; label: string; value: string; extra?: string }[] = [
@@ -315,10 +317,12 @@ export function PlanRows({ answers: a, weekStartsOn, onOpen }: { answers: Answer
     <View style={styles.rows}>
       {rows.map((r, i) => (
         <PressableScale key={r.q} onPress={() => onOpen(r.q)} scaleTo={0.99} accessibilityRole="button" accessibilityLabel={`${r.label}: ${r.value}${r.extra ? `. ${r.extra}` : ''}`} accessibilityHint="Changes this answer" style={(s) => [styles.rowItem, i > 0 && styles.rowLine, s.hovered && styles.optionHover]}>
-          <Text style={styles.rowLabel}>{r.label}</Text>
-          <View style={styles.flex}>
-            <Text style={styles.rowValue}>{r.value}</Text>
-            {r.extra ? <Text style={styles.rowExtra}>{r.extra}</Text> : null}
+          <View style={[styles.rowWords, bigText && styles.rowTall]}>
+            <Text style={[styles.rowLabel, bigText && styles.rowLabelTall]}>{r.label}</Text>
+            <View style={bigText ? null : styles.flex}>
+              <Text style={styles.rowValue}>{r.value}</Text>
+              {r.extra ? <Text style={styles.rowExtra}>{r.extra}</Text> : null}
+            </View>
           </View>
           <Icon name="forward" size={16} color={colors.textMuted} />
         </PressableScale>
@@ -370,7 +374,10 @@ const useStyles = makeStyles(() => ({
   rows: { borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, overflow: 'hidden' },
   rowItem: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 4, minHeight: 52, paddingHorizontal: spacing.md, paddingVertical: spacing.sm + 3 },
   rowLine: { borderTopWidth: 1, borderTopColor: colors.border },
+  rowWords: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 4 },
+  rowTall: { flexDirection: 'column', alignItems: 'flex-start', gap: 2 },
   rowLabel: { ...typography.callout, color: colors.textMuted, width: 92 },
+  rowLabelTall: { width: 'auto' },
   rowValue: { ...typography.bodyStrong, color: colors.text },
   rowExtra: { ...typography.caption, color: colors.textSecondary, marginTop: 2 },
 }));

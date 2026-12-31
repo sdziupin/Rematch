@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Share, Text, TextInput, View } from 'react-native';
+import { Share, TextInput, View } from 'react-native';
 import Animated, { Keyframe, ReduceMotion } from 'react-native-reanimated';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,6 +9,7 @@ import { sharePoster } from '../../src/components/PictureHost';
 import { FightPoster } from '../../src/components/Poster';
 import { CheckpointBreakdown } from '../../src/components/RaceRails';
 import { confirmAction, showToast } from '../../src/components/Dialogs';
+import { Text } from '../../src/components/Text';
 import { Card, Chip, EmptyState, Pill, ProgressBar, Screen, ScreenHeader, Stat } from '../../src/components/ui';
 import { Burst, EASE_OUT, Rise, nativeKeyframe, useCountUp } from '../../src/components/motion';
 import { arenaTint, FocusLines } from '../../src/components/Arena';

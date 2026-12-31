@@ -1,5 +1,5 @@
 import React, { memo, useEffect } from 'react';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 import Animated, { Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { HERO_ACTS } from '../animation/motions/hero';
 import { colors, typography, makeStyles } from '../theme';
@@ -7,6 +7,7 @@ import { formatDelta, formatRepDelta } from '../domain/utils';
 import type { Medal } from '../domain/medals';
 import { MotionFigure } from './ExerciseAnimation';
 import { MedalMark } from './Medal';
+import { Text } from './Text';
 
 /** The hero's face, cut out of his drawing. */
 const FACE = { x: 41.4, y: 15, size: 14.8 };

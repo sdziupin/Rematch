@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { FocusLines } from '../../src/components/Arena';
 import { Button, IconButton } from '../../src/components/Button';
@@ -10,6 +10,7 @@ import { Icon } from '../../src/components/Icon';
 import { MonsterTile } from '../../src/components/Monster';
 import { LiveDot, PressableScale, Rise } from '../../src/components/motion';
 import { RecapCard } from '../../src/components/RecapCard';
+import { Text } from '../../src/components/Text';
 import { Card, ProgressBar, Screen, SectionTitle } from '../../src/components/ui';
 import { WeekStrip } from '../../src/components/WeekStrip';
 import { Wordmark } from '../../src/components/Wordmark';
@@ -79,7 +80,7 @@ export { ScreenError as ErrorBoundary } from '../../src/components/ErrorScreen';
 export default function TodayScreen() {
   const styles = useStyles();
   const router = useRouter();
-  const { isWide, width } = useLayout();
+  const { isWide, width, bigText } = useLayout();
   const revision = useSettings((s) => s.revision);
   const weeklyGoal = useSettings((s) => s.weeklyGoal);
   const weekStartsOn = useSettings((s) => s.weekStartsOn);
@@ -231,7 +232,7 @@ export default function TodayScreen() {
   const header = (
     <Rise key="header" style={styles.header}>
       <View style={styles.headerRow}>
-        {isWide ? <View /> : <Wordmark size={15} short={width < 360} />}
+        {isWide ? <View /> : <Wordmark size={15} short={width < 360 || bigText} />}
         <PressableScale
           onPress={() => router.push({ pathname: '/progress', params: { tab: 'monsters' } })}
           accessibilityRole="button"
@@ -243,7 +244,9 @@ export default function TodayScreen() {
           <Text style={styles.rankText} numberOfLines={1}>
             {rank.rank.title}
           </Text>
-          <Text style={styles.rankCount}>{fights}</Text>
+          <Text style={styles.rankCount} numberOfLines={1}>
+            {fights}
+          </Text>
         </PressableScale>
       </View>
       <Text style={styles.theme} accessibilityRole="header">
@@ -482,7 +485,7 @@ function streakLine({ dayStreak, weekStreak }: Pick<TrainingStats, 'dayStreak' |
 /** The day is known before the database answers; only its monster is still putting its shoes on. */
 function Waiting() {
   const styles = useStyles();
-  const { isWide, width } = useLayout();
+  const { isWide, width, bigText } = useLayout();
   const [theme] = useState(() => {
     const { athlete, goal } = useSettings.getState();
     return planDay(new Date(), { level: 'intermediate', minutes: 15, equipment: [], neck: true, push: 0, painAt: null, ...(athlete && { week: { days: athlete.days, goal } }) }).theme;
@@ -490,7 +493,7 @@ function Waiting() {
   return (
     <Screen>
       <View style={styles.header}>
-        <View style={styles.headerRow}>{isWide ? null : <Wordmark size={15} short={width < 360} />}</View>
+        <View style={styles.headerRow}>{isWide ? null : <Wordmark size={15} short={width < 360 || bigText} />}</View>
         <Text style={styles.theme}>{theme.title}</Text>
         <Text style={styles.themeLine}>
           <Text style={styles.date}>{new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}</Text>  {theme.line}
@@ -524,7 +527,7 @@ const useStyles = makeStyles(() => ({
   headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, minHeight: 30 },
   rank: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colors.surface, borderRadius: radius.full, borderWidth: 1, borderColor: colors.border, paddingLeft: 11, paddingRight: 5, paddingVertical: 4 },
   rankText: { ...typography.caption, fontFamily: fonts.semibold, color: colors.text, flexShrink: 1 },
-  rankCount: { ...typography.caption, fontFamily: fonts.display, color: colors.pb, backgroundColor: colors.surfaceRaised, borderRadius: radius.full, minWidth: 24, textAlign: 'center', paddingHorizontal: 7, overflow: 'hidden', fontVariant: ['tabular-nums'] },
+  rankCount: { ...typography.caption, flexShrink: 0, fontFamily: fonts.display, color: colors.pb, backgroundColor: colors.surfaceRaised, borderRadius: radius.full, minWidth: 24, textAlign: 'center', paddingHorizontal: 7, overflow: 'hidden', fontVariant: ['tabular-nums'] },
   date: { fontFamily: fonts.semibold, color: colors.text },
   theme: { ...typography.display, color: colors.text, marginTop: spacing.sm + 2 },
   themeLine: { ...typography.callout, color: colors.textSecondary, marginTop: 2 },

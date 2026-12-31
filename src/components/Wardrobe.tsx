@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { HATS, hatById, hatsFor, type Hat, type HatId } from '../content/hats';
 import { haptic, playSound } from '../services/cues';
 import { saveDeviceSettings } from '../services/deviceSettings';
@@ -9,6 +9,7 @@ import { FocusLines } from './Arena';
 import { HeroFigure } from './ExerciseAnimation';
 import { Icon } from './Icon';
 import { HatHead, HatRoad } from './Rewards';
+import { Text } from './Text';
 
 const TILE = 56;
 

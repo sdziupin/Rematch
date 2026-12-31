@@ -1,11 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 import { formatReps } from '../domain/utils';
 import type { OpenSet } from '../engine/count';
 import { colors, fonts, makeStyles, spacing, typography } from '../theme';
 import { CountStrip } from './CountStrip';
 import { ExerciseAnimation } from './ExerciseAnimation';
 import { PressableScale } from './motion';
+import { Text } from './Text';
 import { Card } from './ui';
 
 const keyOf = (s: OpenSet) => `${s.round}-${s.step}`;

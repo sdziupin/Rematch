@@ -1,5 +1,5 @@
 import React, { memo } from 'react';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 import { damageFor, type BattleStyle, type Health } from '../domain/battle';
 import type { Mood } from '../monsters/face';
 import { colors, fonts, makeStyles, radius, readable, spacing, typography, withAlpha } from '../theme';
@@ -7,6 +7,7 @@ import { arenaTint, Bubble, COMIC, FocusLines, HealthBar, Impact } from './Arena
 import { IconButton } from './Button';
 import { Monster } from './Monster';
 import { Bump } from './motion';
+import { Text } from './Text';
 
 /** One blow. `n` makes each of them new; without a label the monster only flinches. */
 export interface Blow {

@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Text, View } from 'react-native';
+import { AccessibilityInfo, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { arenaTint, Bubble, FocusLines } from '../src/components/Arena';
 import { Button } from '../src/components/Button';
 import { showToast } from '../src/components/Dialogs';
 import { headroom, Monster } from '../src/components/Monster';
 import { useReducedMotionSetting } from '../src/components/motion';
+import { Text } from '../src/components/Text';
 import { Pill, Screen, ScreenHeader, Segmented } from '../src/components/ui';
 import { monsterCard } from '../src/content/monsters';
 import { insideOf, movesOf } from '../src/content/moves';

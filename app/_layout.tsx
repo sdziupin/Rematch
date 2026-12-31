@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, AppState, Platform, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, Platform, View } from 'react-native';
 import { Stack, useRouter, type Href } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import Constants from 'expo-constants';
@@ -27,6 +27,7 @@ import { syncWorkoutActivity } from '../src/widgets';
 import { DialogHost } from '../src/components/Dialogs';
 import { PictureHost } from '../src/components/PictureHost';
 import { Button } from '../src/components/Button';
+import { Text } from '../src/components/Text';
 import { colors, spacing, makeStyles, useScheme } from '../src/theme';
 
 type Boot = { status: 'loading' } | { status: 'ready' } | { status: 'error'; message: string } | { status: 'elsewhere' } | { status: 'no-storage' };

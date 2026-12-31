@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Button, IconButton } from '../src/components/Button';
 import { showToast } from '../src/components/Dialogs';
@@ -7,6 +7,7 @@ import { Icon, type IconName } from '../src/components/Icon';
 import { MonsterTile } from '../src/components/Monster';
 import { sharePoster } from '../src/components/PictureHost';
 import { posterHeight, RecapPoster } from '../src/components/Poster';
+import { Text } from '../src/components/Text';
 import { Card, Screen, ScreenHeader, Segmented } from '../src/components/ui';
 import { monthOf, neighbour, periodOf, recapOf, yearOf, type Period } from '../src/domain/recap';
 import { dayLabel, formatDuration, formatMinutes, plural } from '../src/domain/utils';

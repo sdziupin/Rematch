@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Button } from '../src/components/Button';
 import { LINK_PROBLEM } from '../src/components/coachText';
 import { Icon } from '../src/components/Icon';
 import { Setting } from '../src/components/Setting';
+import { Text } from '../src/components/Text';
 import { Card, EmptyState, Screen, ScreenHeader } from '../src/components/ui';
 import { parseCoachLink, type CoachLink } from '../src/domain/coach';
 import { haptic } from '../src/services/cues';

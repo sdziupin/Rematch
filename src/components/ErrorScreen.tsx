@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
-import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, View } from 'react-native';
 import { useRouter, type ErrorBoundaryProps } from 'expo-router';
+import { Text } from './Text';
 import { dropSplash } from '../services/splash';
 import { colors, fonts, makeStyles, radius, spacing, typography } from '../theme';
 

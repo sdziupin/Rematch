@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, BackHandler, ScrollView, Text, View } from 'react-native';
+import { AccessibilityInfo, BackHandler, ScrollView, View } from 'react-native';
 import Animated, { FadeInLeft, FadeInRight, ReduceMotion } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -9,6 +9,7 @@ import { confirmAction, showToast } from '../src/components/Dialogs';
 import { VersusScene } from '../src/components/FightScene';
 import { MonsterTile } from '../src/components/Monster';
 import { BodyStep, GearStep, GoalStep, LevelStep, NeedsStep, Option, PlanRows, PlanWeek, QUESTIONS, STEP_WIDTH, WeekStep, weekdayOf, type Draft, type Question } from '../src/components/PlanSteps';
+import { Text } from '../src/components/Text';
 import { Wordmark } from '../src/components/Wordmark';
 import { ChipRow } from '../src/components/ui';
 import { monsterCard } from '../src/content/monsters';

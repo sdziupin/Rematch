@@ -1,9 +1,10 @@
 import React, { useCallback, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Button } from '../../src/components/Button';
 import { confirmAction, showToast } from '../../src/components/Dialogs';
 import { Icon } from '../../src/components/Icon';
+import { Text } from '../../src/components/Text';
 import { Card, EmptyState, Grid, Pill, ProgressBar, Screen, ScreenHeader, SectionTitle } from '../../src/components/ui';
 import { MonsterTile } from '../../src/components/Monster';
 import { MonsterLineup } from '../../src/components/WorkoutCard';

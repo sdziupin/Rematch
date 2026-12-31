@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, TextInput, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { parseCoachLink } from '../domain/coach';
 import { updatedLabel } from '../domain/healthView';
@@ -10,6 +10,7 @@ import { Button } from './Button';
 import { FORGOTTEN, LINK_PROBLEM, syncProblem } from './coachText';
 import { confirmAction, showToast } from './Dialogs';
 import { Setting } from './Setting';
+import { Text } from './Text';
 import { Card, SectionTitle } from './ui';
 
 const count = (n: number) => `${n} workout${n === 1 ? '' : 's'}`;

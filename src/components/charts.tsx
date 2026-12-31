@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
-import { Platform, Text, useWindowDimensions, View, type GestureResponderEvent, type StyleProp, type ViewStyle } from 'react-native';
+import { Platform, View, type GestureResponderEvent, type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Circle, Ellipse, G, Line, Path, Polyline, Rect, Text as SvgText } from 'react-native-svg';
 import type { HeatmapCell, WeekBucket } from '../domain/stats';
 import { dayLabel, plural, weekLabel } from '../domain/utils';
+import { useLayout } from '../hooks/useLayout';
 import { colors, typography, withAlpha, makeStyles } from '../theme';
+import { Text } from './Text';
 
 // ---------------------------------------------------------------------------
 // Progress ring
@@ -19,7 +21,8 @@ export { ProgressRing } from './motion';
 export function ChartHeader({ title, note }: { title: string; note?: string }) {
   const styles = useChartStyles();
   // Side by side they need more room than the smallest phones have.
-  const stacked = useWindowDimensions().width < 360;
+  const { width, bigText } = useLayout();
+  const stacked = width < 360 || bigText;
   return (
     <View style={stacked ? styles.headerStacked : styles.header}>
       <Text style={styles.title}>{title}</Text>

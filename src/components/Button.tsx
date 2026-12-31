@@ -1,8 +1,10 @@
 import React from 'react';
-import { ActivityIndicator, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { ActivityIndicator, View, type StyleProp, type ViewStyle } from 'react-native';
+import { useLayout } from '../hooks/useLayout';
 import { colors, fonts, radius, spacing, withAlpha, makeStyles } from '../theme';
 import { Icon, type IconName } from './Icon';
 import { PressableScale } from './motion';
+import { Text } from './Text';
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'outline';
 type Size = 'sm' | 'md' | 'lg';
@@ -31,6 +33,9 @@ export function Button({ title, onPress, variant = 'primary', size = 'md', disab
   const textColor =
     variant === 'primary' ? colors.onAccent : variant === 'danger' ? colors.text : variant === 'outline' ? colors.text : variant === 'ghost' ? colors.textSecondary : colors.text;
   const inactive = disabled || loading;
+  const { width, bigText } = useLayout();
+  // The label needs the room more than the edges do.
+  const tight = width < 360 || bigText;
   return (
     <PressableScale
       scaleTo={size === 'sm' ? 0.96 : 0.975}
@@ -38,7 +43,8 @@ export function Button({ title, onPress, variant = 'primary', size = 'md', disab
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? title}
       accessibilityHint={accessibilityHint}
-      aria-disabled={!!inactive} aria-busy={!!loading}
+      aria-disabled={!!inactive}
+      aria-busy={!!loading}
       onPress={onPress}
       disabled={inactive}
       style={(state) => {
@@ -54,6 +60,7 @@ export function Button({ title, onPress, variant = 'primary', size = 'md', disab
           { minHeight: HEIGHT[size], backgroundColor: hovered ? hoverBg : bg, opacity: inactive ? 0.45 : 1 },
           variant === 'outline' && styles.outline,
           variant === 'secondary' && styles.secondary,
+          tight && styles.tight,
           size === 'sm' && styles.small,
           state.pressed && styles.pressed,
           style,
@@ -65,7 +72,7 @@ export function Button({ title, onPress, variant = 'primary', size = 'md', disab
       ) : (
         <View style={styles.row}>
           {icon && <Icon name={icon} size={size === 'sm' ? 16 : 18} color={textColor} strokeWidth={2} />}
-          <Text style={[styles.text, { fontSize: FONT[size], color: textColor }]} numberOfLines={1}>
+          <Text style={[styles.text, { fontSize: FONT[size], color: textColor }]} numberOfLines={1} maxFontSizeMultiplier={1.35}>
             {title}
           </Text>
         </View>
@@ -124,8 +131,9 @@ const useStyles = makeStyles(() => ({
   secondary: { borderWidth: 1, borderColor: colors.border },
   outline: { borderWidth: 1, borderColor: colors.borderStrong },
   small: { paddingHorizontal: 14 },
+  tight: { paddingHorizontal: 12 },
   pressed: { opacity: 0.86 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  text: { fontFamily: fonts.semibold, letterSpacing: -0.15 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, maxWidth: '100%' },
+  text: { fontFamily: fonts.semibold, letterSpacing: -0.15, flexShrink: 1 },
   iconButton: { alignItems: 'center', justifyContent: 'center' },
 }));

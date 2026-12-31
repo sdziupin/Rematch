@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Platform, Pressable, Text, View, type GestureResponderEvent, type StyleProp, type ViewStyle } from 'react-native';
+import { AccessibilityInfo, Platform, Pressable, View, type GestureResponderEvent, type StyleProp, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { banter } from '../content/monsters';
 import type { Mood } from '../monsters/face';
@@ -10,6 +10,7 @@ import type { Blow } from './BattleStrip';
 import { Icon } from './Icon';
 import { Monster } from './Monster';
 import { Bump, fadeIn, ProgressRing } from './motion';
+import { Text, useGrowth } from './Text';
 
 const BURST = 74;
 
@@ -92,13 +93,16 @@ export function RestScene({ workoutId, name, color, mood, damage, line, blow, le
   }, [blow]);
 
   const talks = stageTalks(height);
-  const ring = Math.max(104, Math.min(width, height - (talks ? 58 : 0) - 24, max));
+  // One line of talk always has its place. A longer one, or bigger letters, take theirs from the ring.
+  const [bubble, setBubble] = useState(0);
+  const clock = 24 + 50 * (useGrowth(42) - 1);
+  const ring = Math.max(104, Math.min(width, height - (talks ? Math.max(58, bubble + 14) : 0) - clock, max));
   const seconds = Math.ceil(leftMs / 1000);
   const big = ring >= 170;
   return (
     <View style={styles.rest}>
       {talks && (said ?? line) ? (
-        <Animated.View key={said ?? line} entering={fadeIn(0, 180)} style={styles.says}>
+        <Animated.View key={said ?? line} entering={fadeIn(0, 180)} onLayout={(e) => setBubble(e.nativeEvent.layout.height)} style={styles.says}>
           <Bubble>{(said ?? line)!}</Bubble>
         </Animated.View>
       ) : null}

@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { Platform, Text, View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import Constants from 'expo-constants';
 import { Button } from '../../src/components/Button';
@@ -7,6 +7,7 @@ import { CoachSection } from '../../src/components/CoachSection';
 import { confirmAction, showToast } from '../../src/components/Dialogs';
 import { Icon } from '../../src/components/Icon';
 import { Setting } from '../../src/components/Setting';
+import { Text } from '../../src/components/Text';
 import { Wordmark } from '../../src/components/Wordmark';
 import { Card, ChipRow, Grid, Screen, ScreenHeader, SectionTitle } from '../../src/components/ui';
 import { AppearancePicker } from '../../src/components/AppearancePicker';

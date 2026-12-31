@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { IconButton } from '../../src/components/Button';
 import { BodyMap } from '../../src/components/charts';
@@ -8,6 +8,7 @@ import { getMotion } from '../../src/animation/motions';
 import { ExerciseAnimation } from '../../src/components/ExerciseAnimation';
 import { Icon } from '../../src/components/Icon';
 import { Flip } from '../../src/components/Sides';
+import { Text } from '../../src/components/Text';
 import { WorkoutTile } from '../../src/components/WorkoutCard';
 import { Card, EmptyState, Grid, Screen, ScreenHeader, SectionTitle, Segmented } from '../../src/components/ui';
 import { EQUIPMENT_LABELS, MUSCLE_LABELS, type EquipmentId, type MuscleId } from '../../src/content/types';

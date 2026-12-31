@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import type { ExerciseRow } from '../db/schema';
 import { moveName } from '../content/moves';
 import { eachSide, isOneSided } from '../domain/sides';
@@ -9,6 +9,7 @@ import { DEATH_BY_DEFAULTS, TABATA_DEFAULTS, describeStructure, roundNoun } from
 import { colors, fonts, radius, spacing, typography, makeStyles } from '../theme';
 import { ExerciseAnimation } from './ExerciseAnimation';
 import { Icon } from './Icon';
+import { Text } from './Text';
 
 interface Props {
   structure: WorkoutStructure;

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { AppState, Pressable, Text, View } from 'react-native';
+import { AppState, Pressable, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { arenaTint, FocusLines } from '../../src/components/Arena';
 import { Button } from '../../src/components/Button';
@@ -12,6 +12,7 @@ import { MedalMark } from '../../src/components/Medal';
 import { MonsterTile } from '../../src/components/Monster';
 import { RecapCard } from '../../src/components/RecapCard';
 import { MedalCount, StickerCell } from '../../src/components/Rewards';
+import { Text, useGrowth } from '../../src/components/Text';
 import { Wardrobe } from '../../src/components/Wardrobe';
 import { Card, ChipRow, EmptyState, Grid, ListScreen, Pill, ProgressBar, Screen, ScreenHeader, Segmented, Stat, type ListSection } from '../../src/components/ui';
 import { STICKERS, type Sticker } from '../../src/content/stickers';
@@ -221,7 +222,9 @@ export default function ProgressScreen() {
               .slice(0, 6)
               .map(([m, v]) => (
                 <View key={m} style={styles.loadRow}>
-                  <Text style={styles.loadLabel}>{MUSCLE_LABELS[m as MuscleId] ?? m.replace(/_/g, ' ')}</Text>
+                  <Text style={styles.loadLabel} maxFontSizeMultiplier={1.2}>
+                    {MUSCLE_LABELS[m as MuscleId] ?? m.replace(/_/g, ' ')}
+                  </Text>
                   <ProgressBar progress={v} style={styles.flex} />
                 </View>
               ))}
@@ -443,11 +446,13 @@ function Trophy({ workout: w, wins, medal, size, onPress }: { workout: WorkoutRo
       <MonsterTile workoutId={w.id} color={w.identityColor} size={size} mood={wins ? finalMood(battleStyle(w.kind), true) : 'idle'} silhouette={wins ? undefined : outline} style={wins ? undefined : styles.unknown} />
       {wins > 1 ? (
         <View style={styles.wins}>
-          <Text style={styles.winsText}>×{wins}</Text>
+          <Text style={styles.winsText} maxFontSizeMultiplier={1.2}>
+            ×{wins}
+          </Text>
         </View>
       ) : null}
       {medal ? <MedalMark medal={medal} size={24} style={styles.trophyMedal} /> : null}
-      <Text style={[styles.trophyName, { fontSize: Math.min(11.5, (size + 8) / (w.name.length * 0.76)) }, !wins && { color: colors.textMuted }]} numberOfLines={1}>
+      <Text style={[styles.trophyName, { fontSize: Math.min(11.5, (size + 8) / (w.name.length * 0.76)) }, !wins && { color: colors.textMuted }]} numberOfLines={1} maxFontSizeMultiplier={1.1}>
         {w.name}
       </Text>
     </Pressable>
@@ -474,12 +479,12 @@ function HistoryRow({ item: { result, workout, isPb }, first, last, onPress }: {
       <MonsterTile workoutId={result.workoutId} color={workout?.identityColor ?? colors.accent} size={42} mood={finalMood(battleStyle(workout?.kind), !result.isAbandoned && !result.timeCapped)} />
       <View style={styles.flex}>
         <View style={styles.historyTop}>
-          <Text style={styles.historyName} numberOfLines={1}>
+          <Text style={styles.historyName} numberOfLines={1} maxFontSizeMultiplier={1.5}>
             {workout?.name ?? 'Workout'}
           </Text>
           {isPb ? <Pill label="PB" color={colors.pb} style={styles.historyPb} /> : null}
         </View>
-        <Text style={styles.caption} numberOfLines={1}>
+        <Text style={styles.caption} numberOfLines={2}>
           {[dayInMonth(result.createdAt), SCALING_LABELS[result.scalingCategory as ScalingCategory] ?? result.scalingCategory, state].filter(Boolean).join(' · ')}
         </Text>
       </View>
@@ -491,14 +496,15 @@ function HistoryRow({ item: { result, workout, isPb }, first, last, onPress }: {
 function Total({ label, value, color, half }: { label: string; value: string; color?: string; half?: boolean }) {
   const styles = useStyles();
   const { width } = useLayout();
+  const grown = Math.max(1, useGrowth(30));
   // Half a phone has room for "14 h 9 min" at full size, not for "214 h 39 min".
-  const size = half ? Math.min(30, (width / 2 - 44) / (value.length * 0.5)) : 30;
+  const size = half ? Math.min(30, (width / 2 - 44) / (value.length * 0.5 * grown)) : 30;
   return (
     <View style={[styles.total, half && styles.totalHalf]}>
-      <Text style={styles.totalLabel} numberOfLines={1}>
+      <Text style={styles.totalLabel} numberOfLines={1} maxFontSizeMultiplier={1.2}>
         {label}
       </Text>
-      <Text style={[styles.totalValue, { fontSize: size }, color ? { color } : null]} numberOfLines={1}>
+      <Text style={[styles.totalValue, { fontSize: size }, color ? { color } : null]} numberOfLines={1} maxFontSizeMultiplier={grown}>
         {value}
       </Text>
     </View>

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { arenaTint, Bubble, FocusLines } from '../../src/components/Arena';
@@ -14,6 +14,7 @@ import { MEDAL_NAME, MedalMark } from '../../src/components/Medal';
 import { headroom, Monster, MonsterTile } from '../../src/components/Monster';
 import { DareLine, medalGoal, MedalRow } from '../../src/components/Rewards';
 import { StructurePreview } from '../../src/components/StructurePreview';
+import { Text, TextLimit } from '../../src/components/Text';
 import { Card, Chip, EmptyState, Pill, ProgressBar, Screen, ScreenHeader, SectionTitle, Segmented, Stat } from '../../src/components/ui';
 import { helpersFor } from '../../src/content/daily';
 import { banter, monsterCard } from '../../src/content/monsters';
@@ -66,7 +67,7 @@ export default function WorkoutDetailScreen() {
   const athlete = useSettings((st) => st.athlete);
   const params = useLocalSearchParams<{ id: string; variant?: string; program?: string; key?: string }>();
   const router = useRouter();
-  const { isWide, height } = useLayout();
+  const { isWide, height, bigText } = useLayout();
   const insets = useSafeAreaInsets();
   const [chosenSize, setPartialKey] = useState<PartialKey | null>((VARIANTS as string[]).includes(params.variant ?? '') ? (params.variant as PartialKey) : null);
   const partialKey = chosenSize ?? 'full';
@@ -398,8 +399,10 @@ export default function WorkoutDetailScreen() {
             accessibilityLabel={`${VARIANT_LABEL[key]} size, ${minutesLabel(minutes.min, minutes.max)}${medals?.sizes[key] ? `, ${medals.sizes[key]} medal` : ''}`}
             style={(st) => [styles.size, on && { backgroundColor: withAlpha(tint, 0.16), borderColor: tint }, st.pressed && styles.pressed]}
           >
-            <Text style={[styles.sizeLabel, on && { color: colors.text }]}>{VARIANT_LABEL[key]}</Text>
-            <Text style={styles.sizeMinutes}>{minutesLabel(minutes.min, minutes.max)}</Text>
+            <TextLimit max={1.35}>
+              <Text style={[styles.sizeLabel, on && { color: colors.text }]}>{VARIANT_LABEL[key]}</Text>
+              <Text style={styles.sizeMinutes}>{minutesLabel(minutes.min, minutes.max)}</Text>
+            </TextLimit>
             {medals?.sizes[key] ? <MedalMark medal={medals.sizes[key]!} size={20} style={styles.sizeMedal} /> : null}
           </Pressable>
         );
@@ -511,7 +514,7 @@ export default function WorkoutDetailScreen() {
     <View style={styles.actions}>
       {rivals.length > 0 && rival ? (
         <View style={styles.rivals}>
-          <Text style={styles.rivalLabel}>Racing</Text>
+          {bigText ? null : <Text style={styles.rivalLabel}>Racing</Text>}
           <Segmented options={rivals.map((r) => ({ key: r.key, label: r.label }))} value={rival.key} onChange={setPicked} fill style={styles.flex} />
           {results.length > 2 ? (
             <Button
@@ -632,7 +635,7 @@ const useStyles = makeStyles(() => ({
   sizes: { flexDirection: 'row', gap: spacing.sm },
   size: { flex: 1, alignItems: 'center', paddingVertical: 9, borderRadius: radius.md + 2, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.surface },
   sizeLabel: { fontFamily: fonts.display, fontSize: 17, lineHeight: 21, color: colors.textSecondary },
-  sizeMinutes: { ...typography.caption, fontSize: 12, color: colors.textMuted },
+  sizeMinutes: { ...typography.caption, fontSize: 12, color: colors.textMuted, textAlign: 'center' },
   fit: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 2, marginBottom: spacing.sm + 4 },
   fitText: { ...typography.callout, color: colors.textSecondary, flex: 1 },
   warmup: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 4 },

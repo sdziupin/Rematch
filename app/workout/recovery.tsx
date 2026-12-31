@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { arenaTint, Bubble, FocusLines, HealthBar } from '../../src/components/Arena';
 import { Button } from '../../src/components/Button';
 import { confirmAction, showToast } from '../../src/components/Dialogs';
 import { headroom, Monster } from '../../src/components/Monster';
+import { Text } from '../../src/components/Text';
 import { Screen } from '../../src/components/ui';
 import { banter } from '../../src/content/monsters';
 import { getWorkoutById } from '../../src/db/repository';

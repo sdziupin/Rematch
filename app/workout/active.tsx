@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, AppState, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, AppState, Platform, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { Redirect, useNavigation, useRouter, type Href } from 'expo-router';
 import { usePreventRemove } from 'expo-router/react-navigation';
@@ -18,6 +18,7 @@ import { RaceTrack } from '../../src/components/RaceRails';
 import { Flip, SidePips } from '../../src/components/Sides';
 import { Bump, fadeIn, popIn, ProgressRing, riseIn, useFlash } from '../../src/components/motion';
 import { confirmAction, isConfirmOpen } from '../../src/components/Dialogs';
+import { Text, TextLimit } from '../../src/components/Text';
 import { banter, monsterCard } from '../../src/content/monsters';
 import { phaseAt, sceneAt, storyOf } from '../../src/content/stories';
 import { getExercisesByIds, getWorkoutById, parseJsonArray } from '../../src/db/repository';
@@ -174,10 +175,20 @@ function spokenStep(ex: ActiveWorkoutState['rounds'][number]['exercises'][number
 
 export { FightError as ErrorBoundary } from '../../src/components/ErrorScreen';
 
+/** The fight cannot scroll: its text grows only as far as the screen has room. */
 export default function ActiveWorkoutScreen() {
+  const { height } = useWindowDimensions();
+  return (
+    <TextLimit max={height < 700 ? 1.15 : 1.35}>
+      <Fight />
+    </TextLimit>
+  );
+}
+
+function Fight() {
   const styles = useStyles();
   const router = useRouter();
-  const { isWide, gutter, width, height } = useLayout();
+  const { isWide, gutter, width, height, bigText } = useLayout();
   const sessionId = useWorkoutStore((s) => s.sessionId);
   const state = useWorkoutStore((s) => s.state);
   const timer = useWorkoutStore((s) => s.timer);
@@ -1019,7 +1030,7 @@ export default function ActiveWorkoutScreen() {
             <VersusScene workoutId={workout.id} name={workout.name} color={color} style={style} width={Math.min(420, width - gutter * 2)} line={openingWords(state.workoutId, seed, !!wins && style === 'fight')} />
           ) : null}
           <ProgressRing progress={state.countdownRemaining / Math.max(1, useSettings.getState().countdownSec)} size={height < 720 ? 116 : 148} stroke={5} glideMs={1000}>
-            <Animated.Text key={state.countdownRemaining} entering={popIn()} style={styles.countdown}>
+            <Animated.Text key={state.countdownRemaining} entering={popIn()} style={styles.countdown} maxFontSizeMultiplier={1.15}>
               {state.countdownRemaining > 0 ? state.countdownRemaining : 'Go'}
             </Animated.Text>
           </ProgressRing>
@@ -1208,7 +1219,7 @@ export default function ActiveWorkoutScreen() {
       !windowed && state.phase === 'rest' ? (
         <View style={styles.row}>
           <Button title={`${restStepSec} sec`} variant="secondary" icon="plus" size="lg" onPress={onExtendRest} style={styles.flex} accessibilityLabel={`Add ${restStepSec} seconds of rest`} />
-          <Button title="Skip rest" icon="skip" size="lg" onPress={onSkipRest} style={styles.flex} />
+          <Button title={width < 360 && bigText ? 'Skip' : 'Skip rest'} accessibilityLabel="Skip rest" icon="skip" size="lg" onPress={onSkipRest} style={styles.flex} />
         </View>
       ) : null;
   } else {

@@ -1,10 +1,11 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Button } from '../../src/components/Button';
 import { Icon } from '../../src/components/Icon';
 import { medalGap } from '../../src/components/Rewards';
 import { Poster, Shelf } from '../../src/components/Shelf';
+import { Text } from '../../src/components/Text';
 import { MonsterLineup, WorkoutTile } from '../../src/components/WorkoutCard';
 import { Card, Chip, ChipRow, EmptyState, FilterButton, FilterGroup, Grid, ListScreen, Pill, ScreenHeader, SearchField, Segmented, type ListSection } from '../../src/components/ui';
 import { monsterCard } from '../../src/content/monsters';

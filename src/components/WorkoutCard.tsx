@@ -1,5 +1,5 @@
 import React, { memo } from 'react';
-import { Pressable, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Pressable, View, type StyleProp, type ViewStyle } from 'react-native';
 import { insideOf } from '../content/moves';
 import { WORKOUT_SEEDS } from '../content/seed';
 import type { WorkoutRow } from '../db/schema';
@@ -11,6 +11,7 @@ import { colors, fonts, makeStyles, radius, readable, spacing, typography } from
 import { Icon } from './Icon';
 import { MedalMark } from './Medal';
 import { MonsterTile } from './Monster';
+import { Text } from './Text';
 import { Pill } from './ui';
 
 interface WorkoutTileProps {
@@ -50,12 +51,12 @@ export const WorkoutTile = memo(function WorkoutTile({ workout: w, pb, beaten = 
       </View>
       <View style={styles.fill}>
         <View style={styles.titleRow}>
-          <Text style={styles.name} numberOfLines={1}>
+          <Text style={styles.name} numberOfLines={1} maxFontSizeMultiplier={1.5}>
             {w.name}
           </Text>
           {tag ? <Pill label={tag} /> : null}
           {mark ? (
-            <Text style={styles.kind} numberOfLines={1}>
+            <Text style={styles.kind} numberOfLines={1} maxFontSizeMultiplier={1.35}>
               {mark}
             </Text>
           ) : null}

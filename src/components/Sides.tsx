@@ -1,9 +1,10 @@
 import React, { useEffect } from 'react';
-import { Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { sideName, type Side } from '../domain/sides';
 import { colors, fonts, makeStyles, radius, typography } from '../theme';
 import { Icon } from './Icon';
+import { Text } from './Text';
 
 /** Turns a drawing round to its other side, the way a card is turned over. */
 export function Flip({ mirrored, children, style }: { mirrored: boolean; children: React.ReactNode; style?: StyleProp<ViewStyle> }) {

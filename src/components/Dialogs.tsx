@@ -1,11 +1,12 @@
 import React, { useEffect } from 'react';
-import { AccessibilityInfo, Modal, Platform, Pressable, Text, View } from 'react-native';
+import { AccessibilityInfo, Modal, Platform, Pressable, View } from 'react-native';
 import Animated, { FadeInDown, FadeOutDown, Keyframe, ReduceMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { create } from 'zustand';
 import { colors, elevation, radius, spacing, typography, makeStyles } from '../theme';
 import { Button } from './Button';
 import { EASE_OUT, SPRING, nativeKeyframe } from './motion';
+import { Text } from './Text';
 
 const DIALOG_ENTER = nativeKeyframe(
   new Keyframe({

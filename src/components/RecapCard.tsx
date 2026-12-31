@@ -1,5 +1,5 @@
 import React from 'react';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { finalMood } from '../domain/battle';
 import type { Period, Recap } from '../domain/recap';
@@ -7,6 +7,7 @@ import { useLayout } from '../hooks/useLayout';
 import { colors, makeStyles, radius, spacing, typography } from '../theme';
 import { Icon } from './Icon';
 import { MonsterTile } from './Monster';
+import { Text } from './Text';
 import { Card } from './ui';
 
 /** The way to the look back at a month or a year: the last few who fell, and how many there were. */

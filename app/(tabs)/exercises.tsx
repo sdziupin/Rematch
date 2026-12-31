@@ -1,8 +1,9 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { BodyMap } from '../../src/components/charts';
 import { ExerciseAnimation, useDrawnDemos } from '../../src/components/ExerciseAnimation';
+import { Text } from '../../src/components/Text';
 import { Chip, ChipRow, EmptyState, FilterButton, FilterGroup, Grid, Screen, ScreenHeader, SearchField } from '../../src/components/ui';
 import { EQUIPMENT, EQUIPMENT_LABELS, MUSCLE_LABELS, MUSCLES, type MuscleId } from '../../src/content/types';
 import { listExercises, parseJsonArray } from '../../src/db/repository';

@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useId } from 'react';
-import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withDelay, withSequence, withSpring, withTiming } from 'react-native-reanimated';
 import Svg, { Defs, Path, RadialGradient, Stop } from 'react-native-svg';
 import { colors, fonts, makeStyles, mixHex, readable, typography, withAlpha } from '../theme';
 import { EASE_OUT, SPRING, useReducedMotionSetting } from './motion';
+import { Text } from './Text';
 
 /** The comic-book parts of a fight: speed lines, speech bubbles, health bars, stamps. */
 

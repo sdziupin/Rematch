@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Modal, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, IconButton } from '../src/components/Button';
@@ -7,6 +7,7 @@ import { showToast } from '../src/components/Dialogs';
 import { ExerciseAnimation, useDrawnDemos } from '../src/components/ExerciseAnimation';
 import { Icon } from '../src/components/Icon';
 import { StructurePreview } from '../src/components/StructurePreview';
+import { Text } from '../src/components/Text';
 import { Card, Chip, ChipRow, Screen, ScreenHeader, SearchField, SectionTitle } from '../src/components/ui';
 import { MonsterTile } from '../src/components/Monster';
 import { getWorkoutById, listExercises, loadWorkoutPlan, parseJsonArray } from '../src/db/repository';
@@ -181,6 +182,7 @@ export default function BuilderScreen() {
         <TextInput
           value={name}
           onChangeText={setName}
+          maxFontSizeMultiplier={1.35}
           placeholder="NAME IT"
           placeholderTextColor={colors.textMuted}
           style={styles.nameInput}

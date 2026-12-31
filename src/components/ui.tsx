@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, ScrollView, SectionList, StyleSheet, Text, TextInput, View, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import { Platform, Pressable, ScrollView, SectionList, StyleSheet, TextInput, View, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
 import { useLayout } from '../hooks/useLayout';
 import { colors, elevation, fonts, layout, radius, spacing, typography, withAlpha, makeStyles } from '../theme';
 import { Icon, type IconName } from './Icon';
 import { PressableScale, SPRING, useFillStyle } from './motion';
+import { Text } from './Text';
 
 interface ScreenProps {
   children: React.ReactNode;
@@ -236,7 +237,7 @@ export function Segmented<T extends string>({
   style?: StyleProp<ViewStyle>;
 }) {
   const styles = useStyles();
-  const { gutter, contentWidth } = useLayout();
+  const { gutter, contentWidth, bigText } = useLayout();
   const scroller = useRef<ScrollView>(null);
   const scrolled = useRef(0);
   const [frames, setFrames] = useState<Record<string, { x: number; width: number }>>({});
@@ -286,9 +287,9 @@ export function Segmented<T extends string>({
             hitSlop={SEGMENT_SLOP}
             accessibilityRole="tab"
             aria-selected={active}
-            style={(s) => [styles.segment, fill && styles.segmentFill, fill && contentWidth < 360 && styles.segmentTight, !active && (s as { hovered?: boolean }).hovered && styles.segmentHover]}
+            style={(s) => [styles.segment, fill && styles.segmentFill, fill && (contentWidth < 360 || bigText) && styles.segmentTight, !active && (s as { hovered?: boolean }).hovered && styles.segmentHover]}
           >
-            <Text style={[styles.segmentText, active && styles.segmentTextActive]} numberOfLines={1}>
+            <Text style={[styles.segmentText, active && styles.segmentTextActive]} numberOfLines={1} maxFontSizeMultiplier={1.35}>
               {o.label}
             </Text>
           </Pressable>
@@ -345,7 +346,9 @@ export function Pill({ label, color, style, textStyle }: { label: string; color?
   const styles = useStyles();
   return (
     <View style={[styles.pill, { backgroundColor: color ? withAlpha(color, 0.13) : colors.surfaceRaised }, style]}>
-      <Text style={[styles.pillText, { color: color ?? colors.textSecondary }, textStyle]}>{label}</Text>
+      <Text style={[styles.pillText, { color: color ?? colors.textSecondary }, textStyle]} maxFontSizeMultiplier={1.5}>
+        {label}
+      </Text>
     </View>
   );
 }
@@ -376,6 +379,7 @@ export function SearchField({ value, onChange, placeholder = 'Search', label }: 
         style={styles.searchInput}
         accessibilityLabel={label}
         returnKeyType="search"
+        maxFontSizeMultiplier={1.5}
         keyboardAppearance={colors.scheme}
         selectionColor={colors.accent}
       />

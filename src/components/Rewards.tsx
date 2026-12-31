@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withDelay, withSpring } from 'react-native-reanimated';
 import { HAT_RISE } from '../animation/hats';
 import { HERO_ACTS } from '../animation/motions/hero';
@@ -20,6 +20,7 @@ import { Icon } from './Icon';
 import { MEDAL_NAME, MedalMark } from './Medal';
 import { MonsterSticker } from './Monster';
 import { SPRING_SOFT, useReducedMotionSetting } from './motion';
+import { Text } from './Text';
 import { Card, ProgressBar } from './ui';
 
 // ---------------------------------------------------------------------------

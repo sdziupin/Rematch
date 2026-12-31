@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ScrollView, Text, View, type AccessibilityActionEvent, type StyleProp, type ViewStyle } from 'react-native';
+import { ScrollView, View, type AccessibilityActionEvent, type StyleProp, type ViewStyle } from 'react-native';
 import { formatReps } from '../domain/utils';
 import { colors, fonts, makeStyles, spacing, typography } from '../theme';
 import { PressableScale, useReducedMotionSetting } from './motion';
+import { Text } from './Text';
 
 const CELL = 48;
 

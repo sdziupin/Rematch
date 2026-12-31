@@ -1,10 +1,11 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { ACCENTS, ACCENT_SPECS, APPEARANCES, APPEARANCE_LABELS, buildPalette, colors, fonts, makeStyles, radius, spacing, typography, useThemeStore, withAlpha, type AccentId, type Appearance } from '../theme';
 import { haptic } from '../services/cues';
 import { saveAccent, saveAppearance } from '../services/themeService';
 import { Icon } from './Icon';
 import { PressableScale } from './motion';
+import { Text } from './Text';
 
 /** A miniature of the app in a theme: canvas, a card, a line of text and the accent. */
 function ThemePreview({ appearance, accent }: { appearance: Appearance; accent: AccentId }) {
