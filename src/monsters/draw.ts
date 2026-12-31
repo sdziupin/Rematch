@@ -16,7 +16,7 @@ export interface MonsterColors {
   belly?: string;
 }
 
-const FLOOR = 92;
+export const FLOOR = 92;
 
 /** Where a point lands when the monster is knocked flat. */
 const FLATTENED = (x: number, y: number): Pt => {

@@ -9,7 +9,7 @@ import { EASE_OUT, SPRING, useReducedMotionSetting } from './motion';
 
 const TAU = Math.PI * 2;
 /** Thin wedges pointing at the centre, a little uneven, as if inked by hand. */
-function focusPath(cx: number, cy: number, inner: number): string {
+export function focusPath(cx: number, cy: number, inner: number): string {
   const n = 54;
   let d = '';
   for (let i = 0; i < n; i++) {
@@ -124,7 +124,7 @@ export function Stamp({ label, color = colors.accent, size = 30, delay = 0, styl
 export const COMIC = { yellow: '#FFD23F', lime: '#D6F45B' } as const;
 
 /** A burst with sixteen uneven spikes in a 100 by 76 box. */
-const BURST = (() => {
+export const BURST = (() => {
   let d = '';
   for (let i = 0; i < 32; i++) {
     const a = (i / 32) * TAU - Math.PI / 2;

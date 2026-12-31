@@ -7,6 +7,7 @@ import { getDb } from '../db/client';
 import * as schema from '../db/schema';
 import { limitSwaps, withSwaps } from '../domain/body';
 import { planReminders, weekWidgetTimeline, type GlanceInput, type Waiting } from '../domain/glance';
+import { isSession } from '../domain/stats';
 import { formatScore } from '../domain/utils';
 import { useSettings } from '../store/settingsStore';
 import { readable } from '../theme';
@@ -19,7 +20,7 @@ import { helperWorkoutIds, racedWorkoutIds } from './statsService';
 export async function loadGlanceInput(): Promise<GlanceInput> {
   const db = getDb();
   const results = await db.select().from(schema.workoutResults).orderBy(desc(schema.workoutResults.createdAt));
-  const counted = results.filter((r) => !r.isAbandoned || r.completionMs > 60_000);
+  const counted = results.filter(isSession);
   const raced = await racedWorkoutIds();
   const lastResult = results.find((r) => raced.has(r.workoutId) && !r.isAbandoned && (r.isComplete || r.timeCapped)) ?? null;
   let last: GlanceInput['last'] = null;

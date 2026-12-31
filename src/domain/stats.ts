@@ -30,6 +30,9 @@ export function addDays(ts: number, days: number): number {
   return startOfDay(d.getTime());
 }
 
+/** Whether something counts as a session: anything finished, and anything given up after a minute of trying. */
+export const isSession = (r: { isAbandoned: boolean; completionMs: number }): boolean => !r.isAbandoned || r.completionMs > 60_000;
+
 export interface WeekBucket {
   weekStart: number;
   count: number;

@@ -9,6 +9,7 @@ import { confirmAction, isConfirmOpen, showToast } from '../../src/components/Di
 import { Icon } from '../../src/components/Icon';
 import { MonsterTile } from '../../src/components/Monster';
 import { LiveDot, PressableScale, Rise } from '../../src/components/motion';
+import { RecapCard } from '../../src/components/RecapCard';
 import { Card, ProgressBar, Screen, SectionTitle } from '../../src/components/ui';
 import { WeekStrip } from '../../src/components/WeekStrip';
 import { Wordmark } from '../../src/components/Wordmark';
@@ -18,6 +19,7 @@ import { getMetaValue, listWorkouts, loadWorkoutPlan, setMetaValue } from '../..
 import type { WorkoutRow } from '../../src/db/schema';
 import type { Medal } from '../../src/domain/medals';
 import { monstersBeaten, rankFor } from '../../src/domain/ranks';
+import { recapInSeason, recapOf, type Period, type Recap } from '../../src/domain/recap';
 import type { PartialKey, WorkoutStructure } from '../../src/domain/types';
 import { formatScore } from '../../src/domain/utils';
 import { useLayout } from '../../src/hooks/useLayout';
@@ -33,7 +35,7 @@ import { haptic, playSound } from '../../src/services/cues';
 import { quickStart } from '../../src/services/quickStart';
 import { dropSplash } from '../../src/services/splash';
 import { confirmDare, daresDone, dareToday, getMedalCase, settleRewards, takeHaul, type DareToday } from '../../src/services/rewardService';
-import { getActiveSession, getBeaten, getWorkoutStatsMap, type Beaten } from '../../src/services/sessionService';
+import { getActiveSession, getBeaten, getWorkoutStatsMap, listHistory, type Beaten } from '../../src/services/sessionService';
 import { getRecentPbs, getTrainingStats, type TrainingStats } from '../../src/services/statsService';
 import { useSettings } from '../../src/store/settingsStore';
 import { colors, fonts, makeStyles, radius, spacing, typography } from '../../src/theme';
@@ -63,6 +65,8 @@ interface Loaded {
   pbs: Awaited<ReturnType<typeof getRecentPbs>>;
   /** What the coach wants done today and is not done yet. */
   fromCoach: WorkoutRow | null;
+  /** The month or the year that is worth a look back today. */
+  lookBack: { period: Period; recap: Recap } | null;
   inProgress: string | null;
   bandPrompt: boolean;
   planPrompt: boolean;
@@ -105,6 +109,7 @@ export default function TodayScreen() {
       listCoachWorkouts(),
     ]);
     const workouts = new Map(rows.map((w) => [w.id, w]));
+    const season = recapInSeason(now.getTime());
     const today = localDateKey(now);
     const doneToday = (id: string) => {
       const won = beaten.get(id);
@@ -128,6 +133,7 @@ export default function TodayScreen() {
       program: activeProgram && !activeProgram.progress.complete ? activeProgram : null,
       pbs,
       fromCoach: wanted ? workouts.get(wanted.workoutId)! : null,
+      lookBack: season ? { period: season, recap: recapOf(await listHistory(), season) } : null,
       inProgress: active ? workouts.get(active.workoutId)?.name ?? 'Workout' : null,
       bandPrompt: prompt === null && !daily.prefs.equipment.includes('band') && BAND_DAYS.has(daily.plan.theme.key),
       planPrompt: planPrompt === null && !daily.prefs.week,
@@ -387,6 +393,9 @@ export default function TodayScreen() {
     </Card>
   );
 
+  // Around New Year, and in the first days of a month.
+  const recapCard = !!data.lookBack?.recap.downed.length && <RecapCard {...data.lookBack} />;
+
   const planCard = data.planPrompt && (
     <Card style={styles.bar}>
       <View style={styles.flex}>
@@ -452,10 +461,10 @@ export default function TodayScreen() {
       {isWide ? (
         <View style={styles.columns}>
           <View style={styles.main}>{stagger([resumeCard, coachRow, dayCard], 1)}</View>
-          <View style={styles.side}>{stagger([strip, advice, tomorrowCard, planCard, weekCard, programCard, bandCard, extras, pbStrip], 2)}</View>
+          <View style={styles.side}>{stagger([strip, advice, tomorrowCard, recapCard, planCard, weekCard, programCard, bandCard, extras, pbStrip], 2)}</View>
         </View>
       ) : (
-        <View style={styles.stack}>{stagger([resumeCard, top, dayCard, advice, tomorrowCard, planCard, weekCard, programCard, bandCard, extras, pbStrip], 1)}</View>
+        <View style={styles.stack}>{stagger([resumeCard, top, dayCard, advice, tomorrowCard, recapCard, planCard, weekCard, programCard, bandCard, extras, pbStrip], 1)}</View>
       )}
     </Screen>
   );

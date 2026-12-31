@@ -25,6 +25,7 @@ import { useWorkoutStore } from '../src/store/workoutStore';
 import { dropSplash, holdSplash } from '../src/services/splash';
 import { syncWorkoutActivity } from '../src/widgets';
 import { DialogHost } from '../src/components/Dialogs';
+import { PictureHost } from '../src/components/PictureHost';
 import { Button } from '../src/components/Button';
 import { colors, spacing, makeStyles, useScheme } from '../src/theme';
 
@@ -154,6 +155,7 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <StatusBar style={scheme === 'light' ? 'dark' : 'light'} />
+      <PictureHost />
       <Stack
         screenOptions={{
           headerShown: false,
@@ -176,6 +178,7 @@ export default function RootLayout() {
         <Stack.Screen name="program/[id]" />
         <Stack.Screen name="builder" />
         <Stack.Screen name="coach" />
+        <Stack.Screen name="recap" />
       </Stack>
       <DialogHost />
       <Glances />

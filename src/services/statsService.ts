@@ -3,7 +3,7 @@ import { getDb } from '../db/client';
 import * as schema from '../db/schema';
 import { parseJsonArray } from '../db/repository';
 import { hasMedals } from '../domain/medals';
-import { dayStreak, heatmap, muscleLoad, weeklyCounts, weeklyGoalStreak, type HeatmapCell, type MuscleInfo, type MuscleWork, type WeekBucket } from '../domain/stats';
+import { dayStreak, heatmap, isSession, muscleLoad, weeklyCounts, weeklyGoalStreak, type HeatmapCell, type MuscleInfo, type MuscleWork, type WeekBucket } from '../domain/stats';
 import type { ActiveWorkoutState, ScoreType } from '../domain/types';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -54,7 +54,7 @@ export async function racedWorkoutIds(): Promise<Set<string>> {
 export async function getTrainingStats(options: { weeklyGoal: number; weekStartsOn: number; muscleDays?: number }): Promise<TrainingStats> {
   const db = getDb();
   const results = await db.select().from(schema.workoutResults).orderBy(asc(schema.workoutResults.createdAt));
-  const counted = results.filter((r) => !r.isAbandoned || r.completionMs > 60_000);
+  const counted = results.filter(isSession);
   const timestamps = counted.map((r) => r.createdAt);
   // A warm-up or a cool-down is part of a day, not another workout towards the goal.
   const helpers = await helperWorkoutIds();

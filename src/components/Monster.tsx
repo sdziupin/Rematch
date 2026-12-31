@@ -77,25 +77,30 @@ function useBlink(on: boolean): boolean {
 
 type PictureProps = Required<Pick<MonsterProps, 'workoutId' | 'color' | 'size' | 'mood' | 'damage'>> & Pick<MonsterProps, 'silhouette'> & { blink?: boolean; roomy: boolean };
 
+/** A drawing's shapes in its colours, or all in one. Goes inside an Svg. */
+export function MonsterPaths({ workoutId, color, mood = 'idle', small = false, blink = false, damage = 0, silhouette, surface, light }: { workoutId: string; color: string; mood?: Mood; small?: boolean; blink?: boolean; damage?: 0 | 1 | 2; silhouette?: string; /** What it stands on, for its shadow. */ surface: string; light: boolean }) {
+  const tones = useMemo(() => monsterTones(monsterOf(workoutId, color).colors, { surface, light }), [workoutId, color, surface, light]);
+  return shapesOf(workoutId, color, mood, small, blink, damage, !!silhouette).map((s, i) => (
+    <Path
+      key={i}
+      d={s.d}
+      fill={s.fill ? (silhouette ?? tones[s.fill]) : 'none'}
+      stroke={s.stroke ? (silhouette ?? tones[s.stroke]) : 'none'}
+      strokeWidth={s.stroke ? (s.width ?? 1) : 0}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      opacity={s.opacity ?? 1}
+    />
+  ));
+}
+
 /** The drawing alone. Lists show dozens of these, so nothing in here animates or subscribes to more than the theme. */
 const Picture = memo(function Picture({ workoutId, color, size, mood, damage, silhouette, blink = false, roomy }: PictureProps) {
-  const version = useThemeStore((s) => s.version);
   // `colors` is rewritten in place, so the theme version stands in for it.
-  const tones = useMemo(() => monsterTones(monsterOf(workoutId, color).colors, { surface: colors.surfaceRaised, light: colors.scheme === 'light' }), [workoutId, color, version]);
+  useThemeStore((s) => s.version);
   return (
     <Svg width={size} height={size} viewBox={roomy ? ROOMY : TIGHT}>
-      {shapesOf(workoutId, color, mood, size < SMALL, blink, damage, !!silhouette).map((s, i) => (
-        <Path
-          key={i}
-          d={s.d}
-          fill={s.fill ? (silhouette ?? tones[s.fill]) : 'none'}
-          stroke={s.stroke ? (silhouette ?? tones[s.stroke]) : 'none'}
-          strokeWidth={s.stroke ? (s.width ?? 1) : 0}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          opacity={s.opacity ?? 1}
-        />
-      ))}
+      <MonsterPaths workoutId={workoutId} color={color} mood={mood} small={size < SMALL} blink={blink} damage={damage} silhouette={silhouette} surface={colors.surfaceRaised} light={colors.scheme === 'light'} />
     </Svg>
   );
 });

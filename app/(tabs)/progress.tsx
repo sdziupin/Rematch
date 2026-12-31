@@ -10,6 +10,7 @@ import { HealthCard } from '../../src/components/HealthCard';
 import { Icon } from '../../src/components/Icon';
 import { MedalMark } from '../../src/components/Medal';
 import { MonsterTile } from '../../src/components/Monster';
+import { RecapCard } from '../../src/components/RecapCard';
 import { MedalCount, StickerCell } from '../../src/components/Rewards';
 import { Wardrobe } from '../../src/components/Wardrobe';
 import { Card, ChipRow, EmptyState, Grid, ListScreen, Pill, ProgressBar, Screen, ScreenHeader, Segmented, Stat, type ListSection } from '../../src/components/ui';
@@ -21,6 +22,7 @@ import { battleStyle, finalMood } from '../../src/domain/battle';
 import { byMonth, dayInMonth, filterHistory, HISTORY_FILTER_LABEL, HISTORY_FILTERS, type HistoryFilter } from '../../src/domain/history';
 import type { Medal } from '../../src/domain/medals';
 import { monstersBeaten, rankFor, RANKS } from '../../src/domain/ranks';
+import { monthOf, recapInSeason, recapOf } from '../../src/domain/recap';
 import { SCALING_LABELS } from '../../src/domain/scaling';
 import type { PartialKey, ScalingCategory } from '../../src/domain/types';
 import { compareScores } from '../../src/domain/rematch';
@@ -166,6 +168,12 @@ export default function ProgressScreen() {
   }, [loot]);
 
   const months = useMemo(() => byMonth(filterHistory(history, filter)), [history, filter]);
+  /** What there is to look back on: this month, or whatever the season asks for. */
+  const lookBack = useMemo(() => {
+    const now = Date.now();
+    const period = recapInSeason(now) ?? monthOf(now);
+    return { period, recap: recapOf(history, period) };
+  }, [history]);
 
   if (!stats) return <Screen>{null}</Screen>;
 
@@ -193,6 +201,7 @@ export default function ProgressScreen() {
         <Total label="Personal bests" value={String(stats.pbCount)} color={colors.pb} half={!isWide} />
         <Total label="Week streak" value={String(stats.weekStreak)} half={!isWide} />
       </Card>
+      <RecapCard {...lookBack} />
       <Grid columns={isWide ? 2 : 1}>
         <Card style={styles.chartCard}>
           <WeeklyBars title="Sessions per week" weeks={stats.weekly} goal={weeklyGoal} />
@@ -334,7 +343,7 @@ export default function ProgressScreen() {
             {months.length === 0 ? <EmptyState icon="list" {...NOTHING_HERE[filter]} /> : null}
           </View>
         }
-        sections={months}
+        sections={months.map((m) => ({ ...m, right: <Button title="Recap" variant="secondary" size="sm" onPress={() => router.push({ pathname: '/recap', params: { of: m.key } })} accessibilityLabel={`Recap of ${m.title}`} /> }))}
         gap={0}
         keyOf={(h) => h.result.id}
         renderItem={(h, ends) => <HistoryRow item={h} {...ends} onPress={() => router.push({ pathname: '/workout/result', params: { sessionId: h.result.sessionId } })} />}

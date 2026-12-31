@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Platform, Share, Text, TextInput, View } from 'react-native';
+import { Share, Text, TextInput, View } from 'react-native';
 import Animated, { Keyframe, ReduceMotion } from 'react-native-reanimated';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button } from '../../src/components/Button';
 import { CountCard } from '../../src/components/CountCard';
+import { sharePoster } from '../../src/components/PictureHost';
+import { FightPoster } from '../../src/components/Poster';
 import { CheckpointBreakdown } from '../../src/components/RaceRails';
 import { confirmAction, showToast } from '../../src/components/Dialogs';
 import { Card, Chip, EmptyState, Pill, ProgressBar, Screen, ScreenHeader, Stat } from '../../src/components/ui';
@@ -16,7 +18,7 @@ import { MonsterTile } from '../../src/components/Monster';
 import { DareResult, medalGap, medalGoal, MedalRow, NewHat, StickerHaul } from '../../src/components/Rewards';
 import { MEDAL_NAME } from '../../src/components/Medal';
 import { banter, monsterCard } from '../../src/content/monsters';
-import { bragFor } from '../../src/content/share';
+import { bragFor, posterLine } from '../../src/content/share';
 import { storyOf } from '../../src/content/stories';
 import { getExercisesByIds, getWorkoutById, listWorkouts } from '../../src/db/repository';
 import type { WorkoutRow } from '../../src/db/schema';
@@ -63,7 +65,6 @@ const INTENSITY = [
   { key: 'too_hard', label: 'Too hard', then: 'Noted. The next monster comes in a smaller size.' },
 ] as const;
 
-const CAN_SHARE = Platform.OS !== 'web' || (typeof navigator !== 'undefined' && 'share' in navigator);
 
 /** After the last punch: the score settles, then the medals drop, then what else there is. */
 const MEDALS_MS = 620;
@@ -115,6 +116,7 @@ export default function ResultScreen() {
   /** The last punch has landed; the celebration can start. */
   const [landed, setLanded] = useState(false);
   const [starting, setStarting] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const isFresh = fresh === '1';
 
   const load = useCallback(async () => {
@@ -368,17 +370,33 @@ export default function ResultScreen() {
   };
 
   const onShare = async () => {
-    const message = bragFor({
-      name: workout?.name ?? 'a monster',
-      score: byReps ? `${scoreReps} reps` : formatDuration(result.completionMs),
-      outcome,
+    if (sharing) return;
+    setSharing(true);
+    const name = workout?.name ?? 'a monster';
+    const gain = improved && previousBest ? (reps ? `${scoreReps - (previousBest.scoreReps ?? 0)} more reps` : `${formatDuration(previousBest.completionMs - result.completionMs)} faster`) : null;
+    const fight = {
+      workoutId: result.workoutId,
+      name,
+      color: workout?.identityColor ?? colors.accent,
       style: battle,
+      outcome,
+      score: reps ? String(scoreReps) : formatDuration(result.completionMs),
+      unit: reps ? 'reps' : null,
       medal,
-      crits,
-      dare: rewards?.dare?.state === 'done' ? rewards.dare.dare.text : null,
-    });
-    // Closing the sheet without sending is an answer too.
-    await Share.share({ message }).catch(() => undefined);
+      best: isPb && !!previousBest,
+      line: posterLine({ outcome, style: battle, first, better: raced ? gain : null, crits }),
+      date: new Date(result.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+    };
+    try {
+      if (await sharePoster((ref, width) => <FightPoster ref={ref} width={width} fight={fight} />, `rematch-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`)) return;
+      // No picture: the words say the same.
+      const dare = rewards?.dare?.state === 'done' ? rewards.dare.dare.text : null;
+      await Share.share({ message: bragFor({ name, score: formatScore(result), outcome, style: battle, medal, crits, dare }) });
+    } catch {
+      // Closing the sheet without sending is an answer too.
+    } finally {
+      setSharing(false);
+    }
   };
 
   const sceneWidth = Math.min(isWide ? 440 : contentWidth - gutter * 2, 440);
@@ -609,7 +627,7 @@ export default function ResultScreen() {
   const actions = (
     <View style={styles.actions}>
       {!isFresh && workout ? <Button title="Open workout" icon="forward" variant="secondary" onPress={() => router.push(`/workout/${workout.id}`)} /> : null}
-      {CAN_SHARE && workout ? <Button title="Tell somebody" icon="share" variant="secondary" onPress={() => void onShare()} accessibilityHint="Opens the share sheet with your result as text" /> : null}
+      {workout ? <Button title="Tell somebody" icon="share" variant="secondary" loading={sharing} onPress={() => void onShare()} accessibilityHint="Opens the share sheet with a picture of your result" /> : null}
       <Button title="Delete result" variant="ghost" size="sm" onPress={onDelete} />
     </View>
   );

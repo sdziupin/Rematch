@@ -1,4 +1,5 @@
 import { hasMedals } from './medals';
+import { monthOf } from './recap';
 import { dayLabel, formatMinutes, relativeDay } from './utils';
 
 /** What History can be narrowed to. Monsters come first: the warm-ups around them are most of the list. */
@@ -37,11 +38,10 @@ export function dayInMonth(ts: number, now = Date.now()): string {
 export function byMonth<T extends Entry>(entries: T[]): HistoryMonth<T>[] {
   const months: HistoryMonth<T>[] = [];
   for (const entry of entries) {
-    const at = new Date(entry.result.createdAt);
-    const key = `${at.getFullYear()}-${at.getMonth() + 1}`;
+    const { key, title } = monthOf(entry.result.createdAt);
     const current = months[months.length - 1];
     if (current?.key === key) current.data.push(entry);
-    else months.push({ key, title: at.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }), line: '', data: [entry] });
+    else months.push({ key, title, line: '', data: [entry] });
   }
   for (const m of months) m.line = `${m.data.length} ${m.data.length === 1 ? 'session' : 'sessions'} · ${formatMinutes(m.data.reduce((sum, e) => sum + e.result.completionMs, 0))}`;
   return months;
