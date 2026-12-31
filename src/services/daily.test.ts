@@ -29,6 +29,8 @@ const phone = {
   workouts: new Map<string, string>(),
   duringSave: async () => {},
   locked: false,
+  /** The health store itself is being updated. */
+  away: false,
 };
 const native: Record<string, unknown> = {
   'react-native': {
@@ -40,8 +42,8 @@ const native: Record<string, unknown> = {
   },
   expo: {
     requireOptionalNativeModule: () => ({
-      isAvailable: () => true,
-      getAvailability: () => 'available',
+      isAvailable: () => !phone.away,
+      getAvailability: () => (phone.away ? 'needsUpdate' : 'available'),
       getAuthorizationStatus: async () => 'authorized',
       getHeartRate: async () => (phone.duringHeartRead(), phone.heart),
       getBodyMassKg: async () => 75,
@@ -86,12 +88,13 @@ async function train(workoutId: string, at: Date, partialKey: PartialKey = 'full
     t += 30_000;
     s = s.phase === 'rest' ? tick(s, t).state : completeStep(tick(s, t).state, t).state;
   }
-  await finishSession(sessionId, s, t);
+  const outcome = await finishSession(sessionId, s, t);
   await getDb().update(schema.workoutResults).set({ createdAt: at.getTime() }).where(eq(schema.workoutResults.sessionId, sessionId));
   if (intensity) {
     await saveFeedback(sessionId, intensity);
     await getDb().update(schema.postWorkoutFeedback).set({ createdAt: at.getTime() }).where(eq(schema.postWorkoutFeedback.sessionId, sessionId));
   }
+  return outcome;
 }
 
 const now = new Date();
@@ -324,8 +327,8 @@ test('a warm-up, a cool-down and a flow are never the last race or a personal be
   const { loadGlanceInput } = await import('./glanceService');
   await freshDb();
   const flow = WORKOUT_SEEDS.find((w) => w.kind === 'flow')!;
-  await train('w-snooze', daysAgo(1));
-  for (const id of ['w-toaster', 'w-still', flow.id]) await train(id, now);
+  assert.equal((await train('w-snooze', daysAgo(1))).isNewPb, true);
+  for (const id of ['w-toaster', 'w-still', flow.id]) assert.equal((await train(id, now)).isNewPb, false, `${id}: nobody races it`);
   const snooze = (await loadWorkoutPlan('w-snooze'))!.workout.name;
   const { last } = await loadGlanceInput();
   assert.deepEqual([last?.name, last?.isPb], [snooze, true]);
@@ -436,6 +439,17 @@ test('a result deleted here leaves Health too, however long the phone refuses', 
   await syncRecentSessionsToHealth();
   assert.equal(phone.workouts.size, 0);
   assert.equal(await getMetaValue(`health.delete.${locked}`), null);
+
+  // Deleted while there is no health store to ask.
+  const away = await session();
+  assert.equal(await exportSessionToHealth(away), 'saved');
+  phone.away = true;
+  await deleteSession(away);
+  assert.equal(await removeSessionFromHealth(away), false);
+  phone.away = false;
+  assert.equal(phone.workouts.size, 1);
+  await syncRecentSessionsToHealth();
+  assert.equal(phone.workouts.size, 0);
 
   // Deleted while it is being written.
   const early = await session();

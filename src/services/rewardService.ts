@@ -489,9 +489,9 @@ export function settleRewards(): Promise<void> {
   return running;
 }
 
-/** Resolves once nobody is judging anything. */
+/** Resolves once nobody is judging anything, or about to. */
 export async function settlingDone(): Promise<void> {
-  while (running) await running.catch(() => undefined);
+  while (running || queued) await (queued ?? running)?.catch(() => undefined);
 }
 
 /**

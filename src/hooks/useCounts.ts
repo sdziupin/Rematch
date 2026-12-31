@@ -19,6 +19,7 @@ export function useCounts(sessionId: string | undefined, currentStateJson: strin
   const sets = useMemo(() => (state ? openSets(state) : []), [state]);
   const queue = useRef<Count[]>([]);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const picks = useRef(0);
 
   const save = useCallback(async () => {
     const counts = queue.current;
@@ -29,13 +30,18 @@ export function useCounts(sessionId: string | undefined, currentStateJson: strin
   useEffect(
     () => () => {
       if (timer.current) clearTimeout(timer.current);
-      void save().catch((error) => console.error('[rematch] count failed', error));
+      if (queue.current.length === 0) return;
+      // Nobody is here to see it any more, but the medals and the other screens have to hear of it.
+      void save()
+        .then(reload)
+        .catch((error) => console.error('[rematch] count failed', error));
     },
-    [save],
+    [save, reload],
   );
 
   const pick = (set: OpenSet, reps: number) => {
     if (!state) return;
+    const mine = ++picks.current;
     setOwn(recount(state, set, reps));
     queue.current = [...queue.current.filter((c) => c.round !== set.round || c.step !== set.step), { round: set.round, step: set.step, reps }];
     if (timer.current) clearTimeout(timer.current);
@@ -47,8 +53,8 @@ export function useCounts(sessionId: string | undefined, currentStateJson: strin
         showToast('That number did not stick. Try again.', { tone: 'error' });
       }
       await reload().catch(() => undefined);
-      // Another pick on its way is newer than what was just read.
-      if (queue.current.length === 0) setOwn(null);
+      // A pick made in the meantime is newer than what was just read.
+      if (picks.current === mine) setOwn(null);
     }, SAVE_AFTER_MS);
   };
 

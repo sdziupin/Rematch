@@ -357,7 +357,8 @@ export async function finishSession(sessionId: string, state: ActiveWorkoutState
     const previousPb: ScoreLike | null = pbBefore
       ? { completionMs: pbBefore.completionMs, scoreType: pbBefore.scoreType as ScoreType, scoreReps: pbBefore.scoreReps, isComplete: true, isAbandoned: false }
       : null;
-    return { resultId, isNewPb: pbAfter?.resultId === resultId, previousPb };
+    const [workout] = await tx.select({ kind: schema.workouts.kind }).from(schema.workouts).where(eq(schema.workouts.id, session.workoutId)).limit(1);
+    return { resultId, isNewPb: hasMedals(workout?.kind) && pbAfter?.resultId === resultId, previousPb };
   });
 }
 

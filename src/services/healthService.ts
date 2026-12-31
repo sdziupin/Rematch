@@ -348,19 +348,16 @@ export async function syncRecentSessionsToHealth(options: { days?: number; limit
 
 /**
  * Takes a deleted result back out of the health store, if REMATCH put it there. The phone may
- * refuse (it was just locked, or access was taken away), so what is left to do is written down first.
+ * refuse (it was just locked, access was taken away, or the health store is being updated), so what
+ * is left to do is written down first.
  */
 export async function removeSessionFromHealth(sessionId: string): Promise<boolean> {
   const saved = await readSaved(sessionId);
   await setMetaValue(heartKey(sessionId), null).catch(() => undefined);
   if (!saved) return false;
-  if (!RematchHealth || getHealthAvailability() !== 'available') {
-    await setMetaValue(savedKey(sessionId), null);
-    return false;
-  }
   await setMetaValue(removalKey(sessionId), saved.id || 'saved');
   await setMetaValue(savedKey(sessionId), null);
-  return finishRemoval(sessionId, saved.id);
+  return getHealthAvailability() === 'available' && finishRemoval(sessionId, saved.id);
 }
 
 const removalKey = (sessionId: string) => `${REMOVAL_PREFIX}${sessionId}`;
