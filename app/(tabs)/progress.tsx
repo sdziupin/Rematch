@@ -49,6 +49,8 @@ type ViewKey = (typeof VIEWS)[number];
 const VIEW_LABEL: Record<ViewKey, string> = { overview: 'Overview', monsters: 'Monsters', rewards: 'Rewards', benchmarks: 'Bests', history: 'History' };
 const isView = (v: string | undefined): v is ViewKey => (VIEWS as readonly string[]).includes(v ?? '');
 
+export { ScreenError as ErrorBoundary } from '../../src/components/ErrorScreen';
+
 export default function ProgressScreen() {
   const styles = useStyles();
   const router = useRouter();

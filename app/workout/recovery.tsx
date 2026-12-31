@@ -3,7 +3,7 @@ import { Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { arenaTint, Bubble, FocusLines, HealthBar } from '../../src/components/Arena';
 import { Button } from '../../src/components/Button';
-import { confirmAction } from '../../src/components/Dialogs';
+import { confirmAction, showToast } from '../../src/components/Dialogs';
 import { headroom, Monster } from '../../src/components/Monster';
 import { Screen } from '../../src/components/ui';
 import { banter } from '../../src/content/monsters';
@@ -15,6 +15,7 @@ import type { ActiveWorkoutState } from '../../src/domain/types';
 import { formatDuration, relativeDay } from '../../src/domain/utils';
 import { normalizeState } from '../../src/engine/workoutEngine';
 import { afterSessionEnded } from '../../src/services/sessionEffects';
+import { dropSplash } from '../../src/services/splash';
 import { abandonSession, finishSession, getActiveSession, getCheckpoints } from '../../src/services/sessionService';
 import { useWorkoutStore } from '../../src/store/workoutStore';
 import { colors, elevation, makeStyles, radius, readable, spacing, typography, withAlpha } from '../../src/theme';
@@ -55,10 +56,25 @@ export default function RecoveryScreen() {
     })().catch(() => router.replace('/today'));
   }, [router]);
 
+  useEffect(() => {
+    if (info) dropSplash();
+  }, [info]);
+
   if (!info) return <Screen>{null}</Screen>;
 
-  const resume = async () => {
+  /** One thing at a time, and never a button that spins for good. */
+  const attempt = async (work: () => Promise<void>) => {
     setBusy(true);
+    try {
+      await work();
+    } catch (error) {
+      console.error('[rematch] recovery failed', error);
+      showToast('That did not work. Your fight is still saved, so try again.', { tone: 'error' });
+      setBusy(false);
+    }
+  };
+
+  const resume = async () => {
     let state = info.state;
     if (state.phase === 'completed') {
       // The app closed between the last movement and saving the result: it ended
@@ -85,10 +101,11 @@ export default function RecoveryScreen() {
   const end = async () => {
     const ok = await confirmAction({ title: 'End this workout?', message: 'It will be saved as unfinished.', confirmLabel: 'End workout', destructive: true });
     if (!ok) return;
-    setBusy(true);
-    await abandonSession(info.sessionId, info.state, info.elapsed);
-    afterSessionEnded(info.sessionId);
-    router.replace('/today');
+    await attempt(async () => {
+      await abandonSession(info.sessionId, info.state, info.elapsed);
+      afterSessionEnded(info.sessionId);
+      router.replace('/today');
+    });
   };
 
   const { workout: w } = info;
@@ -124,7 +141,7 @@ export default function RecoveryScreen() {
         </Text>
       </View>
       <View style={styles.actions}>
-        <Button title={over ? 'See the result' : info.opponentSessionId ? 'Resume the rematch' : 'Resume'} icon={over ? 'trophy' : 'play'} size="lg" onPress={resume} loading={busy} />
+        <Button title={over ? 'See the result' : info.opponentSessionId ? 'Resume the rematch' : 'Resume'} icon={over ? 'trophy' : 'play'} size="lg" onPress={() => void attempt(resume)} loading={busy} />
         {over ? null : <Button title="End workout" variant="ghost" onPress={end} disabled={busy} />}
       </View>
     </Screen>

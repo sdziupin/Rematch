@@ -8,6 +8,11 @@ export interface WorkoutActivityProps {
   detail: string;
   /** Epoch ms the clock counts up from (now minus active time). */
   anchor: number;
+  /** Epoch ms the clock counts down to: the end of a rest, a timed set, a minute or the cap. Null: it counts up. */
+  until: number | null;
+  resting: boolean;
+  /** What is true once the countdown is over and the phone is still in a pocket: "Rest is over". */
+  afterwards: string;
   paused: boolean;
   /** Frozen clock while paused. */
   elapsedLabel: string;

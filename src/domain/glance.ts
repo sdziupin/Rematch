@@ -8,7 +8,7 @@ import { addDays, dayStreak, startOfDay, startOfWeek, weeklyCounts, weeklyGoalSt
 
 /** When a reminder can come: before work, at lunch, after work, in the evening. */
 export const REMINDER_HOURS = [7, 12, 17, 19] as const;
-export const hourLabel = (h: number) => new Date(2000, 0, 1, h).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+export const hourLabel = (h: number) => new Date(2000, 0, 1, h).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 
 export interface LastRace {
   name: string;

@@ -57,6 +57,8 @@ type Plan = NonNullable<Awaited<ReturnType<typeof loadWorkoutPlan>>>;
 /** Who runs next to you: your best, your last attempt, or nobody. */
 type Rival = 'best' | 'last' | 'none';
 
+export { ScreenError as ErrorBoundary } from '../../src/components/ErrorScreen';
+
 export default function WorkoutDetailScreen() {
   const styles = useStyles();
   const defaultOpponent = useSettings((st) => st.defaultOpponent);

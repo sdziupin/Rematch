@@ -45,6 +45,8 @@ function Stepper({ value, onChange, min = 0, max = 999, step = 1, suffix = '', l
   );
 }
 
+export { ScreenError as ErrorBoundary } from '../src/components/ErrorScreen';
+
 export default function BuilderScreen() {
   const styles = useStyles();
   const { id } = useLocalSearchParams<{ id?: string }>();

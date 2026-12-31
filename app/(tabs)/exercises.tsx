@@ -15,6 +15,8 @@ import { colors, fonts, radius, spacing, typography, makeStyles } from '../../sr
 
 const CATEGORIES = ['all', 'push', 'pull', 'squat', 'lunge', 'hinge', 'core', 'combat', 'cardio', 'conditioning', 'accessory', 'mobility', 'recovery'] as const;
 
+export { ScreenError as ErrorBoundary } from '../../src/components/ErrorScreen';
+
 export default function ExercisesScreen() {
   const styles = useStyles();
   const router = useRouter();

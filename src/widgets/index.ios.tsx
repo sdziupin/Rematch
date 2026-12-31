@@ -11,7 +11,10 @@ import {
   foregroundStyle,
   frame,
   gaugeStyle,
+  lineLimit,
+  minimumScaleFactor,
   monospacedDigit,
+  multilineTextAlignment,
   padding,
   tint,
   widgetURL,
@@ -98,47 +101,61 @@ const WeekWidget = createWidget<WeekWidgetProps>('RematchWeek', (props, env) => 
   );
 });
 
-const WorkoutActivity = createLiveActivity<WorkoutActivityProps>('RematchWorkout', (props) => {
+const WorkoutActivity = createLiveActivity<WorkoutActivityProps>('RematchWorkout', (props, env) => {
   'widget';
   const lime = '#D6F45B';
   const text = '#F4F4F1';
   const muted = '#A1A1A8';
+  const blue = '#8BA8FF';
   const tone = props.deltaTone === 'ahead' ? lime : props.deltaTone === 'behind' ? '#FF7A59' : muted;
-  const clock = (size: number) =>
-    props.paused ? (
-      <Text modifiers={[font({ size, weight: 'bold', design: 'rounded' }), monospacedDigit(), foregroundStyle(muted)]}>{props.elapsedLabel}</Text>
-    ) : (
-      <Text date={new Date(props.anchor)} dateStyle="timer" modifiers={[font({ size, weight: 'bold', design: 'rounded' }), monospacedDigit(), foregroundStyle(text)]} />
-    );
+  // The countdown ran out while the app was asleep: say what that means instead of standing at 0:00.
+  const over = !!env.isStale && !props.paused;
+  const step = over ? props.afterwards : props.step;
+  const clockColor = props.paused || over ? muted : props.resting ? blue : text;
+  // A running timer takes all the width it is offered, so it gets a frame of its own.
+  const clock = (size: number, width: number) => {
+    const look = [
+      font({ size, weight: 'bold' as const, design: 'rounded' as const }),
+      monospacedDigit(),
+      foregroundStyle(clockColor),
+      lineLimit(1),
+      minimumScaleFactor(0.6),
+      multilineTextAlignment('trailing'),
+      frame({ maxWidth: width, alignment: 'trailing' }),
+    ];
+    if (props.paused) return <Text modifiers={look}>{props.elapsedLabel}</Text>;
+    if (props.until && props.until > props.anchor) return <Text timerInterval={{ lower: new Date(props.anchor), upper: new Date(props.until) }} countsDown modifiers={look} />;
+    return <Text date={new Date(props.anchor)} dateStyle="timer" modifiers={look} />;
+  };
 
   return {
     banner: (
       <HStack spacing={12} modifiers={[padding({ all: 16 }), activityBackgroundTint('#09090B')]}>
         <VStack alignment="leading" spacing={3}>
-          <Text modifiers={[font({ size: 12, weight: 'bold' }), foregroundStyle(props.color || lime)]}>{props.name}</Text>
-          <Text modifiers={[font({ size: 17, weight: 'semibold' }), foregroundStyle(text)]}>{props.step}</Text>
-          <Text modifiers={[font({ size: 13 }), foregroundStyle(muted)]}>{props.detail}</Text>
+          <Text modifiers={[font({ size: 12, weight: 'bold' }), foregroundStyle(props.color || lime), lineLimit(1)]}>{props.name}</Text>
+          <Text modifiers={[font({ size: 17, weight: 'semibold' }), foregroundStyle(props.resting && !over ? blue : text), lineLimit(2)]}>{step}</Text>
+          <Text modifiers={[font({ size: 13 }), foregroundStyle(muted), lineLimit(1)]}>{props.detail}</Text>
         </VStack>
         <Spacer />
         <VStack alignment="trailing" spacing={3}>
-          {clock(30)}
+          {clock(30, 120)}
           {props.delta ? <Text modifiers={[font({ size: 13, weight: 'semibold' }), monospacedDigit(), foregroundStyle(tone)]}>{props.delta}</Text> : null}
         </VStack>
       </HStack>
     ),
-    compactLeading: <Image systemName="figure.highintensity.intervaltraining" color={lime} />,
-    compactTrailing: <VStack modifiers={[frame({ maxWidth: 56 })]}>{clock(14)}</VStack>,
-    minimal: <Image systemName="figure.highintensity.intervaltraining" color={lime} />,
+    compactLeading: <Image systemName="figure.highintensity.intervaltraining" color={props.resting ? blue : lime} />,
+    compactTrailing: <VStack modifiers={[frame({ maxWidth: 56 })]}>{clock(14, 56)}</VStack>,
+    minimal: <Image systemName="figure.highintensity.intervaltraining" color={props.resting ? blue : lime} />,
     expandedLeading: (
       <VStack alignment="leading" spacing={2} modifiers={[padding({ leading: 4 })]}>
-        <Text modifiers={[font({ size: 12, weight: 'bold' }), foregroundStyle(props.color || lime)]}>{props.name}</Text>
-        <Text modifiers={[font({ size: 15, weight: 'semibold' }), foregroundStyle(text)]}>{props.step}</Text>
+        <Text modifiers={[font({ size: 12, weight: 'bold' }), foregroundStyle(props.color || lime), lineLimit(1)]}>{props.name}</Text>
+        <Text modifiers={[font({ size: 15, weight: 'semibold' }), foregroundStyle(props.resting && !over ? blue : text), lineLimit(2)]}>{step}</Text>
       </VStack>
     ),
-    expandedTrailing: <VStack alignment="trailing" modifiers={[padding({ trailing: 4 })]}>{clock(24)}</VStack>,
+    expandedTrailing: <VStack alignment="trailing" modifiers={[padding({ trailing: 4 })]}>{clock(24, 100)}</VStack>,
     expandedBottom: (
       <HStack modifiers={[padding({ horizontal: 4 })]}>
-        <Text modifiers={[font({ size: 13 }), foregroundStyle(muted)]}>{props.detail}</Text>
+        <Text modifiers={[font({ size: 13 }), foregroundStyle(muted), lineLimit(1)]}>{props.detail}</Text>
         <Spacer />
         {props.delta ? <Text modifiers={[font({ size: 13, weight: 'semibold' }), monospacedDigit(), foregroundStyle(tone)]}>{props.delta}</Text> : null}
       </HStack>
@@ -154,27 +171,54 @@ export function updateWeekWidget(entries: { date: Date; props: WeekWidgetProps }
   }
 }
 
-let activity: LiveActivity<WorkoutActivityProps> | null = null;
+/** A clock that only counts up has no moment it is wrong, but after this long without the app nobody is fighting. */
+const FORGOTTEN_MS = 45 * 60_000;
 
-/** Starts, updates or (with null) ends the workout's Live Activity. */
-export async function syncWorkoutActivity(props: WorkoutActivityProps | null) {
-  try {
-    if (!props) {
-      const ending = activity ? [activity] : WorkoutActivity.getInstances();
-      activity = null;
-      await Promise.all(ending.map((a) => a.end('immediate')));
-      return;
-    }
-    if (activity) {
-      await activity.update(props);
-      return;
-    }
-    // A Live Activity left over from a session the app lost track of.
-    await Promise.all(WorkoutActivity.getInstances().map((a) => a.end('immediate')));
-    activity = WorkoutActivity.start(props, 'rematch:///workout/active');
-  } catch (error) {
-    // Live Activities switched off in Settings, or unsupported: the workout carries on.
+let activity: LiveActivity<WorkoutActivityProps> | null = null;
+/** Swiped away by the athlete: it stays away until the next workout. */
+let dismissed = false;
+let queue: Promise<void> = Promise.resolve();
+let newest = 0;
+
+async function show(props: WorkoutActivityProps | null) {
+  if (!props) {
+    const ending = activity ? [activity] : WorkoutActivity.getInstances();
     activity = null;
-    console.warn('[rematch] live activity failed', error);
+    dismissed = false;
+    await Promise.all(ending.map((a) => a.end('immediate')));
+    return;
   }
+  if (dismissed) return;
+  const staleAt = new Date(props.until && !props.paused ? props.until : Date.now() + FORGOTTEN_MS);
+  if (activity) {
+    try {
+      await activity.update(props, staleAt);
+    } catch {
+      activity = null;
+      dismissed = true;
+    }
+    return;
+  }
+  // A Live Activity left over from a session the app lost track of.
+  await Promise.all(WorkoutActivity.getInstances().map((a) => a.end('immediate')));
+  activity = WorkoutActivity.start(props, 'rematch:///workout/active', staleAt);
+}
+
+/**
+ * Starts, updates or (with null) ends the workout's Live Activity. One call at a time: an update
+ * still on its way must not overtake the end. Of several that wait only the newest counts.
+ */
+export function syncWorkoutActivity(props: WorkoutActivityProps | null): Promise<void> {
+  const turn = ++newest;
+  queue = queue.then(async () => {
+    if (turn !== newest) return;
+    try {
+      await show(props);
+    } catch (error) {
+      // Live Activities switched off in Settings, or unsupported: the workout carries on.
+      activity = null;
+      console.warn('[rematch] live activity failed', error);
+    }
+  });
+  return queue;
 }

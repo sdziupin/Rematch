@@ -34,7 +34,7 @@ interface AccentSpec {
 }
 
 export const ACCENT_SPECS: Record<AccentId, AccentSpec> = {
-  volt: { label: 'Volt', dark: '#D6F45B', light: '#4D7C0F', onDark: '#0B0C06', onLight: '#FFFFFF' },
+  volt: { label: 'Volt', dark: '#D6F45B', light: '#4B780F', onDark: '#0B0C06', onLight: '#FFFFFF' },
   mint: { label: 'Mint', dark: '#5EEAA8', light: '#047857', onDark: '#04140C', onLight: '#FFFFFF' },
   aqua: { label: 'Aqua', dark: '#5CDDF0', light: '#0E7490', onDark: '#03141A', onLight: '#FFFFFF' },
   orchid: { label: 'Orchid', dark: '#C9A2FF', light: '#7C3AED', onDark: '#130A22', onLight: '#FFFFFF' },
@@ -114,10 +114,10 @@ const DAYLIGHT: Ramp = {
   text: '#111113',
   textSecondary: '#55555C',
   textMuted: '#6B6B73',
-  behind: '#D9480F',
-  pb: '#A16207',
-  rest: '#4361EE',
-  danger: '#DC2626',
+  behind: '#C0400D',
+  pb: '#9B5E07',
+  rest: '#415EE7',
+  danger: '#D12424',
   overlay: 'rgba(17, 17, 19, 0.42)',
   shadow: '#1B1B12',
 };

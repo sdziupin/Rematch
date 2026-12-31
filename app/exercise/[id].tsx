@@ -23,6 +23,8 @@ import { colors, fonts, radius, spacing, typography, makeStyles } from '../../sr
 
 const SPEEDS = [0.5, 1, 1.5] as const;
 
+export { ScreenError as ErrorBoundary } from '../../src/components/ErrorScreen';
+
 export default function ExerciseDetailScreen() {
   const styles = useStyles();
   const { id } = useLocalSearchParams<{ id: string }>();

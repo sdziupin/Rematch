@@ -81,6 +81,8 @@ const QUICK = [
 ] as const;
 type QuickKey = (typeof QUICK)[number]['key'] | 'new' | 'fits';
 
+export { ScreenError as ErrorBoundary } from '../../src/components/ErrorScreen';
+
 export default function LibraryScreen() {
   const styles = useStyles();
   const router = useRouter();

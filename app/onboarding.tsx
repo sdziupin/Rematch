@@ -22,6 +22,7 @@ import { haptic } from '../src/services/cues';
 import { saveDeviceSettings } from '../src/services/deviceSettings';
 import { askForNotifications } from '../src/services/notificationAccess';
 import { notificationsSupported } from '../src/services/notificationService';
+import { dropSplash } from '../src/services/splash';
 import { useSettings } from '../src/store/settingsStore';
 import { colors, makeStyles, radius, spacing, typography } from '../src/theme';
 
@@ -46,6 +47,9 @@ export default function Onboarding() {
       .then(setQ)
       .catch(() => router.replace('/today'));
   }, [router]);
+  useEffect(() => {
+    if (q) dropSplash();
+  }, [q]);
   return q ? <Wizard q={q} /> : <View style={styles.safe} />;
 }
 

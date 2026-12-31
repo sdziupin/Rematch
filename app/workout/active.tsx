@@ -172,6 +172,8 @@ function spokenStep(ex: ActiveWorkoutState['rounds'][number]['exercises'][number
   return ex.durationSec ? `${name}, ${ex.durationSec} seconds` : `${ex.targetReps} ${name}`;
 }
 
+export { FightError as ErrorBoundary } from '../../src/components/ErrorScreen';
+
 export default function ActiveWorkoutScreen() {
   const styles = useStyles();
   const router = useRouter();
@@ -899,21 +901,39 @@ export default function ActiveWorkoutScreen() {
           ? `${roundNoun(state.structure)} ${state.currentRoundIndex + 1}`
           : `${roundNoun(state.structure)} ${state.currentRoundIndex + 1} of ${state.rounds.length}`;
     const live = race && race.status !== 'none' && race.delta !== null ? race : null;
+    const side = sideRemainingMs(state, elapsed);
+    const window = windowRemainingMs(state, elapsed);
+    // Whatever ends next is what somebody glances at a locked phone for.
+    const [left, afterwards] = paused
+      ? [null, '']
+      : resting
+        ? [restRemainingMs(state, elapsed), 'Rest is over']
+        : changing
+          ? [switchRemainingMs(state, timer, now), 'Go']
+          : side !== null
+            ? [side, 'Time']
+            : window !== null
+              ? [window, `${roundNoun(state.structure)} over`]
+              : state.structure.format === 'amrap'
+                ? [capRemainingMs(state, elapsed), 'Time is up']
+                : [null, 'Still fighting?'];
     return {
       name: workout?.name ?? '',
       color: readable(workout?.color ?? colors.accent),
       step: paused ? 'Paused' : resting ? 'Rest' : current ? (changing ? switchCue(current.scaledExerciseId) : nameOf(current)) : workout?.name ?? '',
       detail: changing && current ? sideLine(current.scaledExerciseId, 2) : resting ? (upcoming ? `Next: ${nameOf(upcoming)}` : roundLabel) : current ? `${describeTarget(current, scoring)} · ${roundLabel}` : roundLabel,
-      anchor: Date.now() - elapsed,
-      // The clock stands still for a change of sides as well.
-      paused: paused || changing,
+      anchor: now - elapsed,
+      until: left ? now + left : null,
+      resting: resting || changing,
+      afterwards,
+      paused,
       elapsedLabel: formatDuration(elapsed),
       delta: !live ? '' : live.status === 'tied' ? '±0' : live.unit === 'reps' ? formatRepDelta(live.delta!) : formatDelta(live.delta!),
       deltaTone: live?.status === 'ahead' ? 'ahead' : live?.status === 'behind' ? 'behind' : 'even',
     };
-  }, [state, sessionId, exitTo, meta, workout, scoring, race, elapsed]);
+  }, [state, sessionId, exitTo, meta, workout, scoring, race, elapsed, timer, now]);
 
-  const lastActivity = useRef<{ key: string; delta: string; at: number } | null>(null);
+  const lastActivity = useRef<{ key: string; until: number; delta: string; at: number } | null>(null);
   useEffect(() => {
     if (Platform.OS !== 'ios') return;
     if (!activity) {
@@ -927,8 +947,9 @@ export default function ActiveWorkoutScreen() {
     const key = [activity.name, activity.color, activity.step, activity.detail, activity.paused, activity.paused ? activity.elapsedLabel : ''].join('|');
     const prev = lastActivity.current;
     const at = Date.now();
-    if (prev && prev.key === key && (prev.delta === activity.delta || at - prev.at < ACTIVITY_DELTA_EVERY_MS)) return;
-    lastActivity.current = { key, delta: activity.delta, at };
+    const until = activity.until ?? 0;
+    if (prev && prev.key === key && Math.abs(prev.until - until) < 700 && (prev.delta === activity.delta || at - prev.at < ACTIVITY_DELTA_EVERY_MS)) return;
+    lastActivity.current = { key, until, delta: activity.delta, at };
     void syncWorkoutActivity(activity);
   }, [activity]);
 

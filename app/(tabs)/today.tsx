@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { FocusLines } from '../../src/components/Arena';
@@ -31,6 +31,7 @@ import { refreshGlances } from '../../src/services/glanceService';
 import { getActiveProgram, type ActiveProgram } from '../../src/services/programService';
 import { haptic, playSound } from '../../src/services/cues';
 import { quickStart } from '../../src/services/quickStart';
+import { dropSplash } from '../../src/services/splash';
 import { confirmDare, daresDone, dareToday, getMedalCase, settleRewards, takeHaul, type DareToday } from '../../src/services/rewardService';
 import { getActiveSession, getBeaten, getWorkoutStatsMap, type Beaten } from '../../src/services/sessionService';
 import { getRecentPbs, getTrainingStats, type TrainingStats } from '../../src/services/statsService';
@@ -69,6 +70,8 @@ interface Loaded {
   swaps: Record<string, string>;
 }
 
+export { ScreenError as ErrorBoundary } from '../../src/components/ErrorScreen';
+
 export default function TodayScreen() {
   const styles = useStyles();
   const router = useRouter();
@@ -80,6 +83,11 @@ export default function TodayScreen() {
   const [data, setData] = useState<Loaded | null>(null);
   const [starting, setStarting] = useState<StageKey | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [broken, setBroken] = useState<Error | null>(null);
+  // The launch picture stays until the day is there, or it is clear that it will not come.
+  useEffect(() => {
+    if (data || broken) dropSplash();
+  }, [data, broken]);
 
   const load = useCallback(async (): Promise<Loaded> => {
     const now = new Date();
@@ -130,7 +138,16 @@ export default function TodayScreen() {
   useFocusEffect(
     useCallback(() => {
       let cancelled = false;
-      load().then((next) => !cancelled && setData(next));
+      load()
+        .then((next) => {
+          if (cancelled) return;
+          setData(next);
+          setBroken(null);
+        })
+        .catch((error: unknown) => {
+          console.error('[rematch] today failed to load', error);
+          if (!cancelled) setBroken(error instanceof Error ? error : new Error(String(error)));
+        });
       return () => {
         cancelled = true;
       };
@@ -173,6 +190,8 @@ export default function TodayScreen() {
     }
   };
 
+  // An old day beats none, so only an empty screen has to give up.
+  if (!data && broken) throw broken;
   if (!data) return <Waiting />;
   const { daily, sizes, week, nextUp, workouts, stats, beaten, training, program, pbs, inProgress, bandPrompt } = data;
   const { plan } = daily;
@@ -301,7 +320,7 @@ export default function TodayScreen() {
       <View style={styles.flex}>
         <Text style={styles.cardTitle}>{goalDone ? 'Weekly goal done. Show-off.' : training.thisWeek === 0 ? 'A clean week. Suspiciously clean.' : `${weeklyGoal - training.thisWeek} to go this week`}</Text>
         <Text style={styles.secondary}>
-          {training.dayStreak}-day streak · {training.weekStreak}-week streak
+          {streakLine(training)}
         </Text>
       </View>
     </Card>
@@ -440,6 +459,12 @@ export default function TodayScreen() {
       )}
     </Screen>
   );
+}
+
+/** Nought is not a streak, and one week is not much of one either. */
+function streakLine({ dayStreak, weekStreak }: Pick<TrainingStats, 'dayStreak' | 'weekStreak'>): string {
+  const running = [dayStreak > 1 && `${dayStreak} days in a row`, weekStreak > 1 && `${weekStreak} weeks on goal`].filter(Boolean);
+  return running.length ? running.join(' · ') : 'Every streak starts with one.';
 }
 
 /** The day is known before the database answers; only its monster is still putting its shoes on. */

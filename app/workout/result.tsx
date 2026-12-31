@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, Share, Text, TextInput, View } from 'react-native';
 import Animated, { Keyframe, ReduceMotion } from 'react-native-reanimated';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -69,6 +69,8 @@ const CAN_SHARE = Platform.OS !== 'web' || (typeof navigator !== 'undefined' && 
 const MEDALS_MS = 620;
 const STICKERS_MS = 1500;
 
+const NOTE_AFTER_MS = 800;
+
 /** What a finished workout did for the collection. */
 interface Standing {
   /** First time this monster went down. */
@@ -87,6 +89,8 @@ async function whoIsTomorrow(): Promise<Tomorrow | null> {
   const workout = await getWorkoutById(next.plan.workoutId);
   return workout ? { ...next, workout } : null;
 }
+
+export { ScreenError as ErrorBoundary } from '../../src/components/ErrorScreen';
 
 export default function ResultScreen() {
   const styles = useStyles();
@@ -203,6 +207,26 @@ export default function ResultScreen() {
   const byReps = !!summary && summary.result.scoreType === 'reps' && scoreReps > 0 && (summary.workout?.kind ?? 'benchmark') === 'benchmark';
   const target = summary ? (byReps ? scoreReps : summary.result.completionMs) : 0;
   const counted = useCountUp(target, { enabled: isFresh && !!summary && !summary.result.isAbandoned, durationMs: 950, unit: byReps ? 'reps' : 'time' });
+
+  // The note is saved while it is being written: leaving takes the field away without a goodbye.
+  const answers = useRef({ intensity, pain, note });
+  answers.current = { intensity, pain, note };
+  const noteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saveNote = useCallback(() => {
+    if (!noteTimer.current || !sessionId) return;
+    clearTimeout(noteTimer.current);
+    noteTimer.current = null;
+    const a = answers.current;
+    void saveFeedback(sessionId, a.intensity ?? undefined, undefined, a.pain, a.note.trim() || undefined)
+      .then(syncWithCoachSoon)
+      .catch((error) => console.error('[rematch] note not saved', error));
+  }, [sessionId]);
+  useEffect(() => saveNote, [saveNote]);
+  const onNote = (text: string) => {
+    setNote(text);
+    if (noteTimer.current) clearTimeout(noteTimer.current);
+    noteTimer.current = setTimeout(saveNote, NOTE_AFTER_MS);
+  };
 
   if (missing) {
     return (
@@ -509,8 +533,8 @@ export default function ResultScreen() {
       ) : null}
       <TextInput
         value={note}
-        onChangeText={setNote}
-        onBlur={() => void submitFeedback(null)}
+        onChangeText={onNote}
+        onBlur={saveNote}
         placeholder={abandoned ? 'Add a note (too late, too loud, too hungry…)' : 'Add a note (pace, breaks, what bit back…)'}
         placeholderTextColor={colors.textMuted}
         style={styles.noteInput}

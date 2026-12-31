@@ -88,7 +88,7 @@ export function relativeDay(ts: number, now = Date.now()): string {
   if (diff <= 0) return 'Today';
   if (diff === 1) return 'Yesterday';
   if (diff < 7) return `${diff} days ago`;
-  return new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: diff > 300 ? 'numeric' : undefined });
+  return new Date(ts).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: diff > 300 ? 'numeric' : undefined });
 }
 
 /** One movement's amounts across the rounds: "21, 15, 9", "10 down to 1", "2 up to 10 and back". */

@@ -33,6 +33,8 @@ const REST_STEPS = [10, 15, 30] as const;
 const OPPONENTS = ['best', 'last'] as const;
 const SWITCH_LABELS: Record<SwitchPace, string> = { short: 'Short', normal: 'Normal', long: 'Long' };
 
+export { ScreenError as ErrorBoundary } from '../../src/components/ErrorScreen';
+
 export default function ProfileScreen() {
   const styles = useStyles();
   const router = useRouter();
@@ -103,7 +105,7 @@ export default function ProfileScreen() {
       const backup = parseBackup(text);
       const ok = await confirmAction({
         title: 'Restore this backup?',
-        message: `It replaces your current history with ${backup.data.results.length} results from ${new Date(backup.exportedAt).toLocaleDateString()}. Export first if you want to keep what's here.`,
+        message: `It replaces your current history with ${backup.data.results.length} results from ${new Date(backup.exportedAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}. Export first if you want to keep what's here.`,
         confirmLabel: 'Restore',
         destructive: true,
       });

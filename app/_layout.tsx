@@ -21,11 +21,21 @@ import { getCachedHealthSnapshot, refreshHealthSnapshot, syncRecentSessionsToHea
 import { configureNotifications, observeNotificationTaps } from '../src/services/notificationService';
 import { settleRewards } from '../src/services/rewardService';
 import { useSettings } from '../src/store/settingsStore';
+import { useWorkoutStore } from '../src/store/workoutStore';
+import { dropSplash, holdSplash } from '../src/services/splash';
+import { syncWorkoutActivity } from '../src/widgets';
 import { DialogHost } from '../src/components/Dialogs';
 import { Button } from '../src/components/Button';
 import { colors, spacing, makeStyles, useScheme } from '../src/theme';
 
 type Boot = { status: 'loading' } | { status: 'ready' } | { status: 'error'; message: string } | { status: 'elsewhere' } | { status: 'no-storage' };
+
+/** A screen that shows nothing by now is not going to: then whatever is there will do. */
+const SPLASH_MAX_MS = 1500;
+
+holdSplash();
+
+export { AppError as ErrorBoundary } from '../src/components/ErrorScreen';
 
 let bootPromise: Promise<'ready' | 'elsewhere' | 'no-storage'> | null = null;
 
@@ -87,6 +97,19 @@ export default function RootLayout() {
 
   // Fonts that fail to load fall back to system fonts rather than blocking the app.
   const fontsReady = fontsLoaded || !!fontError;
+
+  // The first screen takes the launch picture down itself, once it has something to show.
+  const { status } = boot_;
+  useEffect(() => {
+    if (status === 'loading') return;
+    if (status !== 'ready') {
+      dropSplash();
+      return;
+    }
+    if (!fontsReady) return;
+    const t = setTimeout(dropSplash, SPLASH_MAX_MS);
+    return () => clearTimeout(t);
+  }, [status, fontsReady]);
 
   if (boot_.status === 'elsewhere') {
     return (
@@ -207,6 +230,11 @@ function Glances() {
   useEffect(() => {
     const t = setTimeout(() => void settleRewards().catch((error) => console.warn('[rematch] rewards not settled', error)), 1500);
     return () => clearTimeout(t);
+  }, []);
+
+  // Whatever the Lock Screen still shows belongs to an app that was closed in the middle of a fight.
+  useEffect(() => {
+    if (!useWorkoutStore.getState().sessionId) void syncWorkoutActivity(null);
   }, []);
 
   // Catch up on anything that didn't reach Apple Health / Health Connect (access was off,
