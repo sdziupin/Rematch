@@ -17,13 +17,17 @@ export function startOfWeek(ts: number, weekStartsOn = 1): number {
   const d = new Date(startOfDay(ts));
   const diff = (d.getDay() - weekStartsOn + 7) % 7;
   d.setDate(d.getDate() - diff);
-  return d.getTime();
+  return startOfDay(d.getTime());
 }
 
-function addDays(ts: number, days: number): number {
+/**
+ * The start of the day `days` away. Where the clock changes at midnight (Chile, Egypt, Cuba) one
+ * day a year starts at 01:00; without starting over, every day counted from there would too.
+ */
+export function addDays(ts: number, days: number): number {
   const d = new Date(ts);
   d.setDate(d.getDate() + days);
-  return d.getTime();
+  return startOfDay(d.getTime());
 }
 
 export interface WeekBucket {

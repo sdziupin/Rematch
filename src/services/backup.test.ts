@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { configureDatabase, getDb } from '../db/client';
 import { syncContent } from '../db/contentSync';
 import { openNodeDriver } from '../db/nodeDriver';
-import { loadWorkoutPlan } from '../db/repository';
+import { getMetaValue, loadWorkoutPlan, setMetaValue } from '../db/repository';
 import * as schema from '../db/schema';
 import type { WorkoutStructure } from '../domain/types';
 import { completeStep, startWorkout } from '../engine/workoutEngine';
@@ -159,4 +159,52 @@ test('versions renamed during restore never collide with later content versions'
   const next = await withTransaction((tx) => ensureWorkoutVersion(tx, 'w-tempest', { format: 'fixed_rounds', rounds: [{ roundNumber: 1, steps: [{ exerciseId: 'burpee', reps: 1 }] }] }));
   assert.equal(next.created, true);
   assert.equal(new Set((await getDb().select().from(schema.workoutVersions)).map((v) => v.id)).size, versions.length + 1);
+});
+
+test('erasing everything forgets heart rates and energy, but not what was exported', async () => {
+  await freshDb();
+  await setMetaValue('health.hr.a', JSON.stringify({ avgBpm: 140, maxBpm: 180, minBpm: 90 }));
+  await setMetaValue('health.saved.a', JSON.stringify({ id: 'hk-1', kcal: 210 }));
+  // Records from before the energy was kept.
+  await setMetaValue('health.saved.b', 'saved');
+  await setMetaValue('health.saved.c', '5E0C');
+  await resetAllData();
+  assert.equal(await getMetaValue('health.hr.a'), null);
+  assert.deepEqual(JSON.parse((await getMetaValue('health.saved.a'))!), { id: 'hk-1', kcal: null });
+  assert.deepEqual([await getMetaValue('health.saved.b'), await getMetaValue('health.saved.c')], ['saved', '5E0C']);
+});
+
+test('a long history is restored with few statements, and all of it', async () => {
+  await freshDb();
+  await play('w-tempest', 20_000);
+  const backup = await createBackup();
+  const { sessions: [session], results: [result], events, checkpoints } = backup.data;
+  const copies = Array.from({ length: 120 }, (_, i) => i);
+  const { data } = backup;
+  data.sessions = copies.map((i) => ({ ...session, id: `s${i}` }));
+  data.results = copies.map((i) => ({ ...result, id: `r${i}`, sessionId: `s${i}`, completionMs: result.completionMs + i }));
+  data.events = copies.flatMap((i) => events.map((e) => ({ ...e, id: `${e.id}-${i}`, sessionId: `s${i}` })));
+  data.checkpoints = copies.flatMap((i) => checkpoints.map((c) => ({ ...c, id: `${c.id}-${i}`, sessionId: `s${i}` })));
+
+  const driver = openNodeDriver(':memory:');
+  await configureDatabase(driver);
+  await syncContent();
+  const query = driver.query.bind(driver);
+  let inserts = 0;
+  let mostValues = 0;
+  driver.query = (sql, params, method) => {
+    if (/^insert/i.test(sql)) inserts += 1;
+    mostValues = Math.max(mostValues, params.length);
+    return query(sql, params, method);
+  };
+  await restoreBackup(parseBackup(serializeBackup(backup)));
+  const rows = data.sessions.length + data.results.length + data.events.length + data.checkpoints.length;
+  assert.ok(inserts <= rows / 50 + 10, `${inserts} inserts for ${rows} rows`);
+  assert.ok(mostValues <= 999, `${mostValues} values in one statement`);
+  const db = getDb();
+  assert.equal((await db.select().from(schema.workoutSessions)).length, 120);
+  assert.equal((await db.select().from(schema.workoutResults)).length, 120);
+  assert.equal((await db.select().from(schema.workoutSessionEvents)).length, data.events.length);
+  assert.equal((await db.select().from(schema.workoutCheckpoints)).length, data.checkpoints.length);
+  assert.deepEqual((await listHistory()).filter((h) => h.isPb).map((h) => h.result.id), ['r0']);
 });

@@ -1,13 +1,19 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, getTableColumns, inArray } from 'drizzle-orm';
+import type { SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { getDb, withTransaction, type Db } from '../db/client';
 import { NOTHING_ANSWERED, versionIdentity } from '../db/contentSync';
 import { SCHEMA_VERSION } from '../db/migrations';
 import { setMetaValue } from '../db/repository';
 import * as schema from '../db/schema';
+import { needsLongerChange, parseAthlete } from '../domain/athlete';
 import { isBetterScore } from '../domain/rematch';
+import { SWITCH_PACES } from '../domain/sides';
 import type { WorkoutStructure } from '../domain/types';
 import { createId } from '../domain/id';
+import { useSettings } from '../store/settingsStore';
 import { forgetCoach } from './coachService';
+import { saveDeviceSettings, type DeviceSettings } from './deviceSettings';
+import { forgetHealthValues } from './healthRecords';
 import { toScore } from './sessionService';
 
 export const BACKUP_FORMAT = 'rematch-backup';
@@ -33,6 +39,8 @@ export interface Backup {
   version: number;
   schemaVersion: number;
   exportedAt: number;
+  /** Device settings that change how somebody trains. Backups from before 1.8.0 have none. */
+  settings?: Partial<Pick<DeviceSettings, 'neckFriendly' | 'switchPace'>>;
   data: {
     profile: Rows<'profile'>;
     workouts: Rows<'workouts'>;
@@ -62,11 +70,13 @@ export async function createBackup(): Promise<Backup> {
   const versions = allVersions.filter((v) => referencedVersions.has(v.id) || custom.some((w) => w.id === v.workoutId));
   const versionIds = new Set(versions.map((v) => v.id));
   const variants = (await db.select().from(schema.workoutVariants)).filter((v) => versionIds.has(v.workoutVersionId));
+  const { neckFriendly, switchPace } = useSettings.getState();
   return {
     format: BACKUP_FORMAT,
     version: BACKUP_VERSION,
     schemaVersion: SCHEMA_VERSION,
     exportedAt: Date.now(),
+    settings: { neckFriendly, switchPace },
     data: {
       profile: await db.select().from(schema.userProfile),
       workouts,
@@ -126,6 +136,16 @@ function identityOf(v: Backup['data']['versions'][number]): string {
   return versionIdentity(JSON.parse(v.structureJson) as WorkoutStructure, scoring);
 }
 
+/** SQLite builds before 3.32 take no more than 999 values per statement. */
+const MAX_VALUES = 999;
+const MAX_ROWS = 50;
+
+/** Inserts many rows with few statements: a long history has tens of thousands of events, and everything else waits for them. */
+async function insertAll<T extends SQLiteTable>(tx: Db, table: T, rows: T['$inferInsert'][]) {
+  const size = Math.min(MAX_ROWS, Math.floor(MAX_VALUES / Object.keys(getTableColumns(table)).length));
+  for (let i = 0; i < rows.length; i += size) await tx.insert(table).values(rows.slice(i, i + size));
+}
+
 async function recomputeAllPbs(tx: Db) {
   const results = await tx.select().from(schema.workoutResults);
   const best = new Map<string, schema.ResultRow>();
@@ -135,8 +155,10 @@ async function recomputeAllPbs(tx: Db) {
     if (isBetterScore(toScore(r), current ? toScore(current) : null)) best.set(key, r);
   }
   await tx.delete(schema.personalBests);
-  for (const r of best.values()) {
-    await tx.insert(schema.personalBests).values({
+  await insertAll(
+    tx,
+    schema.personalBests,
+    [...best.values()].map((r) => ({
       id: createId(),
       workoutId: r.workoutId,
       workoutVersionId: r.workoutVersionId,
@@ -148,14 +170,22 @@ async function recomputeAllPbs(tx: Db) {
       scoreType: r.scoreType,
       scoreReps: r.scoreReps,
       achievedAt: r.createdAt,
-    });
-  }
+    })),
+  );
+}
+
+/** The device settings a backup brings along. What older backups leave out follows from the answers, as it did when they were given. */
+function settingsFrom({ settings, data }: Backup): Partial<DeviceSettings> {
+  const athlete = parseAthlete(data.profile[0]?.restrictions);
+  const neck = athlete ? athlete.areas.includes('neck') : settings?.neckFriendly;
+  const pace = SWITCH_PACES.find((p) => p === settings?.switchPace) ?? (athlete && needsLongerChange(athlete.needs) ? 'long' : undefined);
+  return { ...(typeof neck === 'boolean' && { neckFriendly: neck }), ...(pace && { switchPace: pace }) };
 }
 
 /** Replaces all personal data with the backup's. Library content stays as shipped. */
 export async function restoreBackup(backup: Backup): Promise<{ sessions: number; results: number }> {
   const d = backup.data;
-  return withTransaction(async (tx) => {
+  const restored = await withTransaction(async (tx) => {
     // 1. Clear personal data.
     await tx.delete(schema.personalBests);
     await tx.delete(schema.postWorkoutFeedback);
@@ -236,22 +266,26 @@ export async function restoreBackup(backup: Backup): Promise<{ sessions: number;
     };
 
     // 5. History.
-    for (const s of d.sessions) {
-      await tx.insert(schema.workoutSessions).values({ ...s, workoutVersionId: mapVersion(s.workoutVersionId), workoutVariantId: mapVariant(s.workoutVariantId, s.workoutVersionId) });
-    }
+    const onLocalVersion = <T extends { workoutVersionId: string; workoutVariantId: string }>(row: T): T => ({
+      ...row,
+      workoutVersionId: mapVersion(row.workoutVersionId),
+      workoutVariantId: mapVariant(row.workoutVariantId, row.workoutVersionId),
+    });
+    await insertAll(tx, schema.workoutSessions, d.sessions.map(onLocalVersion));
     const sessionIds = new Set(d.sessions.map((s) => s.id));
-    for (const e of d.events) if (sessionIds.has(e.sessionId)) await tx.insert(schema.workoutSessionEvents).values(e);
-    for (const c of d.checkpoints) if (sessionIds.has(c.sessionId)) await tx.insert(schema.workoutCheckpoints).values(c);
-    for (const r of d.results) {
-      await tx.insert(schema.workoutResults).values({ ...r, workoutVersionId: mapVersion(r.workoutVersionId), workoutVariantId: mapVariant(r.workoutVariantId, r.workoutVersionId) });
-    }
-    for (const f of d.feedback) if (sessionIds.has(f.sessionId)) await tx.insert(schema.postWorkoutFeedback).values(f);
-    for (const e of d.enrollments) await tx.insert(schema.programEnrollments).values(e);
+    const ofKnownSession = (row: { sessionId: string }) => sessionIds.has(row.sessionId);
+    await insertAll(tx, schema.workoutSessionEvents, d.events.filter(ofKnownSession));
+    await insertAll(tx, schema.workoutCheckpoints, d.checkpoints.filter(ofKnownSession));
+    await insertAll(tx, schema.workoutResults, d.results.map(onLocalVersion));
+    await insertAll(tx, schema.postWorkoutFeedback, d.feedback.filter(ofKnownSession));
+    await insertAll(tx, schema.programEnrollments, d.enrollments);
 
     // 6. PBs are derived data: rebuild them.
     await recomputeAllPbs(tx);
     return { sessions: d.sessions.length, results: d.results.length };
   });
+  await saveDeviceSettings(settingsFrom(backup));
+  return restored;
 }
 
 /** Wipes personal data (history, PBs, programs, custom workouts, everything the athlete said about themselves, the coach connection, what Health told us) and resets onboarding. */
@@ -268,6 +302,7 @@ export async function resetAllData() {
   await restoreBackup(empty);
   await setMetaValue('health.snapshot', null);
   await setMetaValue('health.scope', null);
+  await forgetHealthValues();
   const now = Date.now();
   await getDb().update(schema.userProfile).set({ ...NOTHING_ANSWERED, displayName: null, createdAt: now, updatedAt: now });
 }

@@ -4,7 +4,7 @@
  * computed ahead (the week rolls over, "today" becomes "yesterday") without the app.
  */
 import { relativeDay } from './utils';
-import { dayStreak, startOfDay, startOfWeek, weeklyCounts, weeklyGoalStreak } from './stats';
+import { addDays, dayStreak, startOfDay, startOfWeek, weeklyCounts, weeklyGoalStreak } from './stats';
 
 /** When a reminder can come: before work, at lunch, after work, in the evening. */
 export const REMINDER_HOURS = [7, 12, 17, 19] as const;
@@ -40,12 +40,6 @@ export interface WeekWidgetProps {
   lastWhen: string;
   lastPb: boolean;
   lastColor: string;
-}
-
-function addDays(ts: number, days: number): number {
-  const d = new Date(ts);
-  d.setDate(d.getDate() + days);
-  return d.getTime();
 }
 
 export function weekWidgetProps(input: GlanceInput, now = Date.now()): WeekWidgetProps {
@@ -93,14 +87,15 @@ export interface PlannedReminder {
 }
 
 /**
- * Upcoming training reminders at `hour` o'clock: skips today once trained, days off, and any
+ * Upcoming training reminders at `hour` o'clock: skips today once trained (a warm-up alone is not), days off, and any
  * day in a week whose goal is already met. Rescheduled whenever results change.
  */
 export function planReminders(input: GlanceInput & { hour: number; waiting?: (at: Date) => Waiting | null; isOff?: (at: Date) => boolean }, now = Date.now(), max = 3): PlannedReminder[] {
   const out: PlannedReminder[] = [];
   const goal = Math.max(1, input.weeklyGoal);
   const today = startOfDay(now);
-  const trainedToday = input.timestamps.some((t) => t >= today && t <= now);
+  const workouts = input.workouts ?? input.timestamps;
+  const trainedToday = workouts.some((t) => t >= today && t <= now);
   const currentWeek = startOfWeek(now, input.weekStartsOn);
   for (let d = 0; d < 7 && out.length < max; d++) {
     const day = new Date(addDays(today, d));
@@ -108,7 +103,7 @@ export function planReminders(input: GlanceInput & { hour: number; waiting?: (at
     const at = day.getTime();
     if (at <= now || (d === 0 && trainedToday) || input.isOff?.(day)) continue;
     const week = startOfWeek(at, input.weekStartsOn);
-    const count = (input.workouts ?? input.timestamps).filter((t) => t <= now && startOfWeek(t, input.weekStartsOn) === week).length;
+    const count = workouts.filter((t) => t <= now && startOfWeek(t, input.weekStartsOn) === week).length;
     if (count >= goal) continue;
     const left = week !== currentWeek ? 'new week, new monsters' : goal - count === 1 ? 'one to go this week' : `${goal - count} to go this week`;
     const who = input.waiting?.(day);

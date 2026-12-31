@@ -20,6 +20,7 @@ import type { ActiveWorkoutState, ScalingCategory } from '../domain/types';
 import { formatScore } from '../domain/utils';
 import { useSettings } from '../store/settingsStore';
 import { saveDeviceSettings } from './deviceSettings';
+import { HEART_PREFIX, SAVED_PREFIX, forgetHealthValues } from './healthRecords';
 
 export type { HeartRateSummary } from '../../modules/rematch-health';
 
@@ -100,6 +101,7 @@ export async function disconnectHealth() {
   await saveDeviceSettings({ healthSync: false });
   await setMetaValue(SNAPSHOT_KEY, null);
   await setMetaValue(SCOPE_KEY, null);
+  await forgetHealthValues();
 }
 
 // ---------------------------------------------------------------- reading
@@ -200,7 +202,6 @@ export async function refreshHealthSnapshot(options: { maxAgeMs?: number } = {})
 
 // ---------------------------------------------------------------- writing
 
-const SAVED_PREFIX = 'health.saved.';
 const savedKey = (sessionId: string) => `${SAVED_PREFIX}${sessionId}`;
 
 interface SavedRecord {
@@ -223,7 +224,9 @@ async function readSaved(sessionId: string): Promise<SavedRecord | null> {
   }
 }
 
-const heartKey = (sessionId: string) => `health.hr.${sessionId}`;
+const heartKey = (sessionId: string) => `${HEART_PREFIX}${sessionId}`;
+/** A watch hands its samples over bit by bit. After an hour they are all here. */
+const HEART_SETTLED_MS = 60 * 60_000;
 const inFlight = new Set<string>();
 
 async function canWrite(): Promise<boolean> {
@@ -353,7 +356,7 @@ export async function removeSessionFromHealth(sessionId: string): Promise<boolea
 /**
  * Average, peak and lowest heart rate a watch or band recorded during a session. Only
  * asked for while syncing is on (that is when read access was requested). Found values
- * are cached: the watch's data never changes afterwards.
+ * are cached once the session is old enough for the watch to have sent everything.
  */
 export async function getSessionHeartRate(sessionId: string): Promise<HeartRateSummary | null> {
   if (!RematchHealth || !useSettings.getState().healthSync || getHealthAvailability() !== 'available') return null;
@@ -372,7 +375,9 @@ export async function getSessionHeartRate(sessionId: string): Promise<HeartRateS
   const { start, end } = sessionWindow({ startedAt: session.startedAt, pausedAccumulatedMs: session.pausedAccumulatedMs, completionMs: result.completionMs, endedAt: result.createdAt });
   const summary = await RematchHealth.getHeartRate(start, end).catch(() => null);
   if (summary && summary.avgBpm > 0) {
-    await setMetaValue(heartKey(sessionId), JSON.stringify(summary)).catch(() => undefined);
+    // Turned off while reading: nothing may be left behind.
+    const settled = Date.now() - result.createdAt > HEART_SETTLED_MS && useSettings.getState().healthSync;
+    if (settled) await setMetaValue(heartKey(sessionId), JSON.stringify(summary)).catch(() => undefined);
     return summary;
   }
   return null;

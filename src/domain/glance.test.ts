@@ -59,3 +59,22 @@ test('reminders today only when the hour is still ahead and nothing is logged', 
   const late = planReminders({ ...input([]), hour: 8 }, NOW);
   assert.equal(new Date(late[0].at).getDate(), 16);
 });
+
+test('a warm-up alone leaves the reminder for the fight in place', () => {
+  const plan = planReminders({ ...input([at(15)]), workouts: [], hour: 18 }, NOW);
+  assert.equal(new Date(plan[0].at).getDate(), 15);
+  const fought = planReminders({ ...input([at(15, 8), at(15)]), workouts: [at(15)], hour: 18 }, NOW);
+  assert.equal(new Date(fought[0].at).getDate(), 16);
+});
+
+test('the widget turns over at midnight, also after a day that started late', () => {
+  const zone = process.env.TZ;
+  process.env.TZ = 'America/Santiago';
+  try {
+    const entries = weekWidgetTimeline(input([]), new Date(2026, 8, 5, 12).getTime());
+    assert.deepEqual(entries.slice(1).map((e) => e.date.getHours()), [1, 0, 0, 0, 0, 0, 0]);
+  } finally {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  }
+});

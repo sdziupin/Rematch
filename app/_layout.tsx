@@ -17,7 +17,7 @@ import { coachTokens } from '../src/services/coachToken';
 import { loadDeviceSettings } from '../src/services/deviceSettings';
 import { initTheme } from '../src/services/themeService';
 import { refreshGlances } from '../src/services/glanceService';
-import { getCachedHealthSnapshot, syncRecentSessionsToHealth } from '../src/services/healthService';
+import { getCachedHealthSnapshot, refreshHealthSnapshot, syncRecentSessionsToHealth } from '../src/services/healthService';
 import { configureNotifications, observeNotificationTaps } from '../src/services/notificationService';
 import { settleRewards } from '../src/services/rewardService';
 import { useSettings } from '../src/store/settingsStore';
@@ -47,7 +47,8 @@ async function boot(): Promise<'ready' | 'elsewhere' | 'no-storage'> {
   configureNotifications();
   configureCoach({
     tokens: coachTokens,
-    health: getCachedHealthSnapshot,
+    // The coach asks at any time, not only after a visit to Progress.
+    health: async () => (await refreshHealthSnapshot()) ?? (await getCachedHealthSnapshot()),
     app: {
       version: Constants.expoConfig?.version ?? '0.0.0',
       platform: Platform.OS === 'ios' || Platform.OS === 'android' ? Platform.OS : 'web',

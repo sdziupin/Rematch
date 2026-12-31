@@ -27,6 +27,7 @@ import { swapsReason } from '../../src/domain/body';
 import { limitsFor } from '../../src/services/athleteService';
 import { listCoachWorkouts } from '../../src/services/coachService';
 import { addBand, getDaily, getNextUp, getWeek, isExtra, setDailySize, setExtra, swapDaily, type Daily, type NextUp, type WeekDay } from '../../src/services/dailyService';
+import { refreshGlances } from '../../src/services/glanceService';
 import { getActiveProgram, type ActiveProgram } from '../../src/services/programService';
 import { haptic, playSound } from '../../src/services/cues';
 import { quickStart } from '../../src/services/quickStart';
@@ -157,8 +158,8 @@ export default function TodayScreen() {
     }, [tell]),
   );
 
-  /** Applies a change to the day and shows it. */
-  const change = (what: Promise<void>) => void what.then(load).then(setData).catch(() => showToast('That did not stick. Try again.', { tone: 'error' }));
+  /** Applies a change to the day and shows it. The evening's reminder has to name the new monster too. */
+  const change = (what: Promise<void>) => void what.then(() => (void refreshGlances(), load())).then(setData).catch(() => showToast('That did not stick. Try again.', { tone: 'error' }));
 
   const startNow = async (stage: StageKey, workoutId: string, partialKey: PartialKey = 'full') => {
     if (starting) return;

@@ -1,4 +1,4 @@
-import { desc, eq, lt } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, lt } from 'drizzle-orm';
 import { dailySize, localDateKey, nextStage, planDay, sessionStages, weekDates, type DailyPlan, type DailyPrefs, type SessionStage } from '../content/daily';
 import type { EquipmentId } from '../content/types';
 import { getDb } from '../db/client';
@@ -48,13 +48,17 @@ export async function equipmentInUse(): Promise<EquipmentId[]> {
   return [...new Set([...profileEquipment(profile), ...rows.filter((w) => ids.has(w.id)).flatMap((w) => parseJsonArray(w.equipment) as EquipmentId[])])];
 }
 
-/** Two sessions in a row that were too easy ask for more; one that was too hard asks for less. */
+/**
+ * Two sessions in a row that were too easy ask for more; one that was too hard asks for less. In the
+ * order they were trained, whenever they were rated. A note without a rating is no answer.
+ */
 async function pushFromFeedback(before: number): Promise<-1 | 0 | 1> {
   const rows = await getDb()
     .select({ intensity: schema.postWorkoutFeedback.intensity })
     .from(schema.postWorkoutFeedback)
-    .where(lt(schema.postWorkoutFeedback.createdAt, before))
-    .orderBy(desc(schema.postWorkoutFeedback.createdAt))
+    .innerJoin(schema.workoutResults, eq(schema.workoutResults.sessionId, schema.postWorkoutFeedback.sessionId))
+    .where(and(lt(schema.workoutResults.createdAt, before), isNotNull(schema.postWorkoutFeedback.intensity)))
+    .orderBy(desc(schema.workoutResults.createdAt))
     .limit(2);
   if (rows[0]?.intensity === 'too_hard') return -1;
   return rows.length === 2 && rows.every((r) => r.intensity === 'too_easy') ? 1 : 0;

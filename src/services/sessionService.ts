@@ -607,13 +607,14 @@ export async function getRecentWorkoutIds(limit = 5): Promise<string[]> {
   return [...new Set(rows.map((r) => r.workoutId))].slice(0, limit);
 }
 
-/** When something last hurt, or null. */
+/** When the last session that hurt was trained, or null. Not when it was reported: ticking the box on an old result says nothing about today. */
 export async function lastPainAt(): Promise<number | null> {
   const rows = await getDb()
-    .select({ at: schema.postWorkoutFeedback.createdAt })
+    .select({ at: schema.workoutResults.createdAt })
     .from(schema.postWorkoutFeedback)
+    .innerJoin(schema.workoutResults, eq(schema.workoutResults.sessionId, schema.postWorkoutFeedback.sessionId))
     .where(eq(schema.postWorkoutFeedback.painReported, true))
-    .orderBy(desc(schema.postWorkoutFeedback.createdAt))
+    .orderBy(desc(schema.workoutResults.createdAt))
     .limit(1);
   return rows[0]?.at ?? null;
 }
