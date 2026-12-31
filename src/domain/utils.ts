@@ -61,8 +61,9 @@ export function formatRoundsAndReps(rounds: number, extraReps: number): string {
   return extraReps > 0 ? `${r} + ${extraReps}` : r;
 }
 
+/** Reps nobody counted are no score: what is left to show is how long it took. */
 export function formatScore(result: { scoreType?: string | null; completionMs: number; scoreReps?: number | null }): string {
-  if ((result.scoreType as ScoreType) === 'reps') return formatReps(result.scoreReps ?? 0);
+  if ((result.scoreType as ScoreType) === 'reps' && result.scoreReps) return formatReps(result.scoreReps);
   return formatDuration(result.completionMs);
 }
 

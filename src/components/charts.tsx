@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import Svg, { Circle, Ellipse, G, Line, Polyline, Rect, Text as SvgText } from 'react-native-svg';
 import type { HeatmapCell, WeekBucket } from '../domain/stats';
 import { colors, typography, withAlpha, makeStyles } from '../theme';

@@ -3,7 +3,7 @@ import { KeyboardAvoidingView, Modal, Platform, Pressable, Text, TextInput, View
 import { useFocusEffect, useRouter } from 'expo-router';
 import { parseCoachLink } from '../domain/coach';
 import { updatedLabel } from '../domain/healthView';
-import { disconnectCoach, getCoachConnection, getLostCoach, setCoachShareHealth, syncWithCoach, type CoachConnection } from '../services/coachService';
+import { disconnectCoach, getLostCoach, setCoachShareHealth, syncWithCoach, type CoachConnection } from '../services/coachService';
 import { useSettings } from '../store/settingsStore';
 import { colors, elevation, makeStyles, radius, spacing, typography } from '../theme';
 import { Button } from './Button';

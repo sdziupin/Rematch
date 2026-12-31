@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { colors, fonts, makeStyles } from '../theme';
 
 /** The REMATCH wordmark: two offset marks (you and past you) and the name. */

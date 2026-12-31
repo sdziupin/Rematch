@@ -208,7 +208,7 @@ export function toScore(r: Pick<schema.ResultRow, 'completionMs' | 'scoreType' |
 }
 
 /** Recalculates the PB for one compatibility key from the full result history. */
-async function recomputePb(tx: Db, key: CompatKey) {
+export async function recomputePb(tx: Db, key: CompatKey) {
   const results = await tx
     .select()
     .from(schema.workoutResults)
@@ -236,7 +236,8 @@ async function recomputePb(tx: Db, key: CompatKey) {
         eq(schema.personalBests.scalingCategory, key.scalingCategory),
       ),
     );
-  if (existing.length === 1 && best && existing[0].resultId === best.id) return;
+  // The same attempt can hold it with another score, once its reps were put right.
+  if (existing.length === 1 && best && existing[0].resultId === best.id && existing[0].scoreReps === best.scoreReps) return;
   for (const e of existing) await tx.delete(schema.personalBests).where(eq(schema.personalBests.id, e.id));
   if (!best) return;
   await tx.insert(schema.personalBests).values({
@@ -448,7 +449,6 @@ export async function getLastResult(workoutId: string, variantId: string, scalin
   return (await listResults(workoutId, variantId, scaling, versionId))[0] ?? null;
 }
 
-/** Past attempts that can race you: finished results with checkpoint telemetry. */
 /** The size this workout was last finished in, so its page opens on the rematch. */
 export async function getLastSize(workoutId: string): Promise<PartialKey | null> {
   const db = getDb();
@@ -464,6 +464,7 @@ export async function getLastSize(workoutId: string): Promise<PartialKey | null>
   return (variant?.key as PartialKey | undefined) ?? null;
 }
 
+/** Past attempts that can race you: finished results with checkpoint telemetry. */
 export async function listOpponents(key: CompatKey) {
   const results = await listResults(key.workoutId, key.workoutVariantId, key.scalingCategory, key.workoutVersionId);
   const pb = await getPb(key.workoutId, key.workoutVersionId, key.workoutVariantId, key.scalingCategory);
@@ -501,6 +502,8 @@ export interface ResultSummary {
   attempts: number;
   comparison: RematchComparison | null;
   checkpoints: OpponentCheckpoint[];
+  /** What the raced attempt left behind, set by set. */
+  opponentCheckpoints: OpponentCheckpoint[];
   feedback: schema.PostWorkoutFeedbackRow | null;
 }
 
@@ -526,6 +529,7 @@ export async function getResultSummary(sessionId: string): Promise<ResultSummary
     attempts: history.length,
     comparison,
     checkpoints: await getCheckpoints(sessionId),
+    opponentCheckpoints: session.opponentSessionId ? await getCheckpoints(session.opponentSessionId) : [],
     feedback,
   };
 }

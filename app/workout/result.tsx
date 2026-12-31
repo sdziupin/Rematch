@@ -4,6 +4,7 @@ import Animated, { Keyframe, ReduceMotion } from 'react-native-reanimated';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button } from '../../src/components/Button';
+import { CountCard } from '../../src/components/CountCard';
 import { CheckpointBreakdown } from '../../src/components/RaceRails';
 import { confirmAction, showToast } from '../../src/components/Dialogs';
 import { Card, Chip, EmptyState, Pill, ProgressBar, Screen, ScreenHeader, Stat } from '../../src/components/ui';
@@ -14,11 +15,10 @@ import { EndScene, type Outcome } from '../../src/components/FightScene';
 import { MonsterTile } from '../../src/components/Monster';
 import { DareResult, medalGap, medalGoal, MedalRow, NewHat, StickerHaul } from '../../src/components/Rewards';
 import { MEDAL_NAME } from '../../src/components/Medal';
-import type { DailyPlan } from '../../src/content/daily';
 import { banter, monsterCard } from '../../src/content/monsters';
 import { bragFor } from '../../src/content/share';
 import { storyOf } from '../../src/content/stories';
-import { getWorkoutById, listWorkouts } from '../../src/db/repository';
+import { getExercisesByIds, getWorkoutById, listWorkouts } from '../../src/db/repository';
 import type { WorkoutRow } from '../../src/db/schema';
 import { battleStyle } from '../../src/domain/battle';
 import { MEDAL_RANK, missingFor, nextMedal } from '../../src/domain/medals';
@@ -26,8 +26,11 @@ import { formatCount } from '../../src/domain/healthView';
 import { monstersBeaten, rankFor, type RankProgress } from '../../src/domain/ranks';
 import { compareScores } from '../../src/domain/rematch';
 import { SCALING_LABELS } from '../../src/domain/scaling';
-import type { PartialKey, ScalingCategory } from '../../src/domain/types';
-import { formatDelta, formatDuration, formatRepDelta, formatScore, relativeDay } from '../../src/domain/utils';
+import type { PartialKey, ScalingCategory, WorkoutFormat } from '../../src/domain/types';
+import { formatDelta, formatDuration, formatRepDelta, formatScore, relativeDay, titleCase } from '../../src/domain/utils';
+import { guessReps, repsInSet } from '../../src/engine/count';
+import { isTimedIntervals, roundNoun } from '../../src/engine/workoutEngine';
+import { useCounts } from '../../src/hooks/useCounts';
 import { useLayout } from '../../src/hooks/useLayout';
 import { syncWithCoachSoon } from '../../src/services/coachService';
 import { getDaily, getNextUp, type NextUp } from '../../src/services/dailyService';
@@ -176,10 +179,30 @@ export default function ResultScreen() {
     };
   }, [sessionId]);
 
+  /** Only what follows from the reps: a note half written stays as it is. */
+  const refresh = useCallback(async () => {
+    if (!sessionId) return;
+    const s = await getResultSummary(sessionId);
+    if (!s) return;
+    setSummary(s);
+    if (s.result.isComplete) await getRewards(sessionId).then(setRewards);
+    useSettings.getState().touch();
+  }, [sessionId]);
+
+  // Sets that ended on the clock can be counted here too. A fight that was left has no score to put right.
+  const countsReps = !!summary && summary.result.scoreType === 'reps' && !summary.result.isAbandoned && (summary.workout?.kind ?? 'benchmark') === 'benchmark';
+  const counts = useCounts(sessionId, countsReps ? summary.session.currentStateJson : null, refresh);
+  const [names, setNames] = useState<Map<string, string>>(new Map());
+  const setKeys = [...new Set(counts.sets.map((s) => s.exerciseId))].sort().join();
+  useEffect(() => {
+    if (setKeys) void getExercisesByIds(setKeys.split(',')).then((rows) => setNames(new Map([...rows].map(([id, e]) => [id, e.name])))).catch(() => undefined);
+  }, [setKeys]);
+
   // Reps are the score only when somebody counted them: a warm-up shows its time.
-  const byReps = !!summary && summary.result.scoreType === 'reps' && (summary.result.scoreReps ?? 0) > 0 && (summary.workout?.kind ?? 'benchmark') === 'benchmark';
-  const target = summary ? (byReps ? summary.result.scoreReps ?? 0 : summary.result.completionMs) : 0;
-  const counted = useCountUp(target, { enabled: isFresh && !!summary && !summary.result.isAbandoned, durationMs: 950 });
+  const scoreReps = (counts.sets.length ? counts.state?.totalReps : summary?.result.scoreReps) ?? 0;
+  const byReps = !!summary && summary.result.scoreType === 'reps' && scoreReps > 0 && (summary.workout?.kind ?? 'benchmark') === 'benchmark';
+  const target = summary ? (byReps ? scoreReps : summary.result.completionMs) : 0;
+  const counted = useCountUp(target, { enabled: isFresh && !!summary && !summary.result.isAbandoned, durationMs: 950, unit: byReps ? 'reps' : 'time' });
 
   if (missing) {
     return (
@@ -323,7 +346,7 @@ export default function ResultScreen() {
   const onShare = async () => {
     const message = bragFor({
       name: workout?.name ?? 'a monster',
-      score: byReps ? `${result.scoreReps ?? 0} reps` : formatDuration(result.completionMs),
+      score: byReps ? `${scoreReps} reps` : formatDuration(result.completionMs),
       outcome,
       style: battle,
       medal,
@@ -377,11 +400,28 @@ export default function ResultScreen() {
           <Text style={styles.medalLine}>{medalLine}</Text>
         </View>
       ) : null}
-      {!targets && isPb && !abandoned && !uncounted && <Text style={styles.note}>{previousBest ? 'Next time, this is the time to beat.' : 'Next time, you race this.'}</Text>}
-      {uncounted && !abandoned && <Text style={styles.note}>No reps counted this time. Tap + during the fight and they become the score to beat.</Text>}
+      {!targets && isPb && !abandoned && !uncounted && <Text style={styles.note}>{previousBest ? `Next time, this is the ${reps ? 'score' : 'time'} to beat.` : 'Next time, you race this.'}</Text>}
+      {uncounted && !abandoned && <Text style={styles.note}>{counts.sets.length ? 'Nobody has counted the reps yet. Say how many, and they become the score to beat.' : 'No reps counted this time. Tap + during the fight and they become the score to beat.'}</Text>}
       {abandoned && workout?.format === 'death_by' && !result.roundsCompleted && <Text style={styles.note}>Minute one got away. Tap Done before each minute runs out: that is how it knows you made it.</Text>}
       {programNote && <Text style={styles.note}>{programNote}</Text>}
     </Animated.View>
+  );
+
+  const { state: told } = counts;
+  const countCard = told && counts.sets.length > 0 && (
+    <CountCard
+      sets={counts.sets}
+      total={scoreReps}
+      noun={roundNoun(told.structure)}
+      nameOf={(id) => names.get(id) ?? titleCase(id)}
+      guessOf={(set) => guessReps(told, set, summary.opponentCheckpoints)}
+      noteOf={(set) => {
+        const theirs = repsInSet(summary.opponentCheckpoints, set);
+        return theirs === null ? undefined : `past you ${theirs}`;
+      }}
+      onPick={counts.pick}
+      fresh={isFresh}
+    />
   );
 
   const laterOn = isFresh ? STICKERS_MS : null;
@@ -426,7 +466,8 @@ export default function ResultScreen() {
           items={comparison.checkpoints.map((c) => ({ label: c.label, deltaMs: c.deltaMs, repDelta: (c.youReps ?? 0) - (c.opponentReps ?? 0) }))}
         />
       </Card>
-    ) : rounds.length > 0 ? (
+    ) : rounds.length > 0 && !(workout && isTimedIntervals(workout.format as WorkoutFormat)) ? (
+      // Intervals all take the same time: what differs is in the count.
       <Card>
         <Text style={styles.cardTitle}>Your splits</Text>
         {rounds.map((c, i) => (
@@ -566,14 +607,14 @@ export default function ResultScreen() {
           <View style={styles.flex}>
             {score}
             {onward}
-            {stagger([splits, tomorrowCard], 3)}
+            {stagger([countCard, splits, tomorrowCard], 3)}
           </View>
           <View style={styles.side}>{stagger([dareCard, hatCard, stickerCard, standingCard, feedback, heartCard, stats, actions], 3)}</View>
         </View>
       ) : (
         <View style={styles.stack}>
           {score}
-          {stagger([dareCard, hatCard, stickerCard, standingCard, feedback, tomorrowCard, splits, heartCard, stats, actions], 3)}
+          {stagger([countCard, dareCard, hatCard, stickerCard, standingCard, feedback, tomorrowCard, splits, heartCard, stats, actions], 3)}
         </View>
       )}
     </Screen>

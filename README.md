@@ -169,7 +169,7 @@ Graphite tokens:
 | `background` | `#09090B` | Canvas |
 | `surface` / `surfaceRaised` | `#111113` / `#18181B` | Cards, controls |
 | `border` | `#1F1F23` | Hairlines |
-| `text` / `textSecondary` / `textMuted` | `#F4F4F1` / `#A1A1A8` / `#6A6A72` | Type |
+| `text` / `textSecondary` / `textMuted` | `#F4F4F1` / `#A1A1A8` / `#83838C` | Type, each at least 4.5:1 on every surface |
 | `accent` | `#D6F45B` | The one signal colour: primary actions, "you", ahead |
 | `behind` | `#FF7A59` | Behind, lost time |
 | `pb` | `#F3C766` | Personal bests |

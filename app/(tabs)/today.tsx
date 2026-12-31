@@ -12,7 +12,7 @@ import { LiveDot, PressableScale, Rise } from '../../src/components/motion';
 import { Card, ProgressBar, Screen, SectionTitle } from '../../src/components/ui';
 import { WeekStrip } from '../../src/components/WeekStrip';
 import { Wordmark } from '../../src/components/Wordmark';
-import { localDateKey, planDay, type DailyPlan, type StageKey } from '../../src/content/daily';
+import { localDateKey, planDay, type StageKey } from '../../src/content/daily';
 import { WORKOUT_SEEDS } from '../../src/content/seed';
 import { getMetaValue, listWorkouts, loadWorkoutPlan, setMetaValue } from '../../src/db/repository';
 import type { WorkoutRow } from '../../src/db/schema';

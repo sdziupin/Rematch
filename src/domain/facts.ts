@@ -62,7 +62,7 @@ export function readFacts(state: ActiveWorkoutState, events: StoredEvent[], chec
     rests: windowed ? 0 : count('RestStarted'),
     restsSkipped: count('RestSkipped'),
     countable: timed.length,
-    counted: timed.filter((e) => e.completedReps > 0).length,
+    counted: timed.filter((e) => e.counted || e.completedReps > 0).length,
     windows: inTime,
     clean: windowed && inTime === state.rounds.length,
   };

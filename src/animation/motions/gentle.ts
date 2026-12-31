@@ -1,5 +1,5 @@
 import type { Motion, Prop } from '../skeleton';
-import { FLOOR, LEG, SEAT, STAND_Y, animate, holdBody, key, lineFrom, onTop, type Body, type Target } from '../poses';
+import { FLOOR, SEAT, STAND_Y, animate, holdBody, key, lineFrom, onTop, type Body, type Target } from '../poses';
 import { LEG_SHAPES } from './legs';
 
 /**

@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { BodyMap } from '../../src/components/charts';
 import { ExerciseAnimation, useDrawnDemos } from '../../src/components/ExerciseAnimation';
