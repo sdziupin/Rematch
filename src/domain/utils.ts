@@ -51,8 +51,11 @@ export function formatRepDelta(reps: number): string {
   return `${sign}${Math.abs(reps)} rep${Math.abs(reps) === 1 ? '' : 's'}`;
 }
 
+/** "1 session", "12 sessions". */
+export const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+
 export function formatReps(reps: number): string {
-  return `${reps} rep${reps === 1 ? '' : 's'}`;
+  return plural(reps, 'rep');
 }
 
 /** AMRAP style score: "5 rounds + 7 reps". */

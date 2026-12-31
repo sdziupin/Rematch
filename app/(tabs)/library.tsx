@@ -252,15 +252,15 @@ export default function LibraryScreen() {
               {tab !== 'prep' && (
                 <>
                   <FilterGroup label="Format">
-                    <ChipRow options={FORMATS} value={format} onChange={setFormat} format={(f) => (f === 'all' ? 'All' : formatLabel(f as WorkoutStructure['format']))} />
+                    <ChipRow label="Format" options={FORMATS} value={format} onChange={setFormat} format={(f) => (f === 'all' ? 'Any' : formatLabel(f as WorkoutStructure['format']))} />
                   </FilterGroup>
                   <FilterGroup label="Level">
-                    <ChipRow options={DIFFICULTIES} value={difficulty} onChange={setDifficulty} format={(d) => (d === 'all' ? 'Any' : difficultyLabel(d))} />
+                    <ChipRow label="Level" options={DIFFICULTIES} value={difficulty} onChange={setDifficulty} format={(d) => (d === 'all' ? 'Any' : difficultyLabel(d))} />
                   </FilterGroup>
                 </>
               )}
               <FilterGroup label="Length">
-                <ChipRow options={DURATIONS} value={duration} onChange={setDuration} format={(d) => (d === 'any' ? 'Any' : `${d} min`)} />
+                <ChipRow label="Length" options={DURATIONS} value={duration} onChange={setDuration} format={(d) => (d === 'any' ? 'Any' : `${d} min`)} />
               </FilterGroup>
               <View style={styles.filterFooter}>
                 <Chip label="Only my equipment" icon="check" selected={onlyOwned} onPress={() => setOnlyOwned((v) => !v)} />
@@ -279,8 +279,8 @@ export default function LibraryScreen() {
             <EmptyState
               icon="edit"
               title="Build your own monster"
-              body="Pick movements, set the format, and race every attempt like any other workout."
-              action={<Button title="Create a workout" icon="plus" onPress={() => router.push('/builder')} />}
+              body="Pick the moves, set the format, and race every attempt like any other."
+              action={<Button title="Build your own" icon="plus" onPress={() => router.push('/builder')} />}
             />
           ) : (
             <EmptyState icon="search" title="They are all hiding" body="Nothing matches. Try fewer filters or another word." />
@@ -307,7 +307,7 @@ export default function LibraryScreen() {
           onPress={() => router.push(`/workout/${w.id}`)}
         />
       )}
-      footer={!isWide && tab !== 'programs' && tab !== 'coach' && !noneBuilt ? <Button title="Build your own workout" icon="plus" variant="secondary" onPress={() => router.push('/builder')} /> : null}
+      footer={!isWide && tab !== 'programs' && tab !== 'coach' && !noneBuilt ? <Button title="Build your own" icon="plus" variant="secondary" onPress={() => router.push('/builder')} /> : null}
     />
   );
 }

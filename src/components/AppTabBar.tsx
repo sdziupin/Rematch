@@ -9,7 +9,7 @@ import { Wordmark } from './Wordmark';
 import { PressableScale, SPRING } from './motion';
 import { haptic } from '../services/cues';
 
-export const TAB_ICONS: Record<string, IconName> = {
+const TAB_ICONS: Record<string, IconName> = {
   today: 'today',
   library: 'library',
   exercises: 'exercises',
@@ -54,7 +54,7 @@ export function AppTabBar({ state, descriptors, navigation, sidebar }: BottomTab
               key={route.key}
               onPress={onPress}
               accessibilityRole="tab"
-              accessibilityState={{ selected: focused }}
+              aria-selected={focused}
               accessibilityLabel={label}
               style={(s) => [styles.sideItem, focused && styles.sideItemActive, (s as { hovered?: boolean }).hovered && !focused && styles.sideItemHover]}
             >
@@ -109,7 +109,7 @@ function BottomBar({ items, bottomInset }: { items: TabItem[]; bottomInset: numb
             onPress={onPress}
             scaleTo={0.9}
             accessibilityRole="tab"
-            accessibilityState={{ selected: focused }}
+            aria-selected={focused}
             accessibilityLabel={label}
             style={styles.bottomItem}
           >

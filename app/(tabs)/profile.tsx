@@ -15,6 +15,7 @@ import { getDriverInfo } from '../../src/db/client';
 import { getProfile, updateProfile, type Profile } from '../../src/db/repository';
 import { REMINDER_HOURS, hourLabel } from '../../src/domain/glance';
 import { SWITCH_PACES, type SwitchPace } from '../../src/domain/sides';
+import { plural } from '../../src/domain/utils';
 import { useLayout } from '../../src/hooks/useLayout';
 import { answersFrom, startOver } from '../../src/services/athleteService';
 import { BackupError, backupFileName, createBackup, parseBackup, restoreBackup, serializeBackup } from '../../src/services/backupService';
@@ -89,7 +90,7 @@ export default function ProfileScreen() {
     try {
       const backup = await createBackup();
       const outcome = await saveTextFile(backupFileName(), serializeBackup(backup));
-      showToast(outcome === 'shared' ? 'Backup ready to save' : `Backup saved · ${backup.data.results.length} results`, { tone: 'success' });
+      showToast(outcome === 'shared' ? 'Backup ready to save' : `Backup saved · ${plural(backup.data.results.length, 'result')}`, { tone: 'success' });
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'Export failed', { tone: 'error' });
     } finally {
@@ -105,7 +106,7 @@ export default function ProfileScreen() {
       const backup = parseBackup(text);
       const ok = await confirmAction({
         title: 'Restore this backup?',
-        message: `It replaces your current history with ${backup.data.results.length} results from ${new Date(backup.exportedAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}. Export first if you want to keep what's here.`,
+        message: `It replaces your current history with ${plural(backup.data.results.length, 'result')} from ${new Date(backup.exportedAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}. Export first if you want to keep what's here.`,
         confirmLabel: 'Restore',
         destructive: true,
       });
@@ -113,7 +114,7 @@ export default function ProfileScreen() {
       const { results } = await restoreBackup(backup);
       await refresh();
       useSettings.getState().touch();
-      showToast(`Restored ${results} results`, { tone: 'success' });
+      showToast(`Restored ${plural(results, 'result')}`, { tone: 'success' });
     } catch (error) {
       showToast(error instanceof BackupError ? error.message : 'That backup could not be restored.', { tone: 'error' });
     } finally {
@@ -186,20 +187,20 @@ export default function ProfileScreen() {
           onChange={(v) => void saveDeviceSettings({ liveDemos: v })}
         />
         <Field label="Time to change sides">
-          <ChipRow options={SWITCH_PACES} value={switchPace} onChange={(v) => void saveDeviceSettings({ switchPace: v })} format={(v) => SWITCH_LABELS[v]} />
+          <ChipRow label="Time to change sides" options={SWITCH_PACES} value={switchPace} onChange={(v) => void saveDeviceSettings({ switchPace: v })} format={(v) => SWITCH_LABELS[v]} />
           <Text style={styles.hint}>When a timed movement works one side, the clock stops halfway for you to turn around. A little longer when that means getting off the floor.</Text>
         </Field>
         <Field label="Countdown">
-          <ChipRow options={COUNTDOWNS} value={(profile.countdownSec ?? 3) as (typeof COUNTDOWNS)[number]} onChange={(countdownSec) => save({ countdownSec })} format={(s) => `${s} seconds`} />
+          <ChipRow label="Countdown" options={COUNTDOWNS} value={(profile.countdownSec ?? 3) as (typeof COUNTDOWNS)[number]} onChange={(countdownSec) => save({ countdownSec })} format={(s) => `${s} seconds`} />
         </Field>
         <Field label="Extra rest button">
-          <ChipRow options={REST_STEPS} value={(REST_STEPS as readonly number[]).includes(restStepSec) ? (restStepSec as (typeof REST_STEPS)[number]) : 15} onChange={(v) => void saveDeviceSettings({ restStepSec: v })} format={(v) => `+${v} sec`} />
+          <ChipRow label="Extra rest button" options={REST_STEPS} value={(REST_STEPS as readonly number[]).includes(restStepSec) ? (restStepSec as (typeof REST_STEPS)[number]) : 15} onChange={(v) => void saveDeviceSettings({ restStepSec: v })} format={(v) => `+${v} sec`} />
         </Field>
         <Field label="Rematch button races">
-          <ChipRow options={OPPONENTS} value={defaultOpponent} onChange={(v) => void saveDeviceSettings({ defaultOpponent: v })} format={(v) => (v === 'best' ? 'Your best' : 'Your last attempt')} />
+          <ChipRow label="Rematch button races" options={OPPONENTS} value={defaultOpponent} onChange={(v) => void saveDeviceSettings({ defaultOpponent: v })} format={(v) => (v === 'best' ? 'Your best' : 'Your last attempt')} />
         </Field>
         <Field label="Week starts on" last>
-          <ChipRow options={[1, 0] as const} value={(profile.weekStartsOn ?? 1) as 0 | 1} onChange={(weekStartsOn) => save({ weekStartsOn })} format={(d) => (d === 1 ? 'Monday' : 'Sunday')} />
+          <ChipRow label="Week starts on" options={[1, 0] as const} value={(profile.weekStartsOn ?? 1) as 0 | 1} onChange={(weekStartsOn) => save({ weekStartsOn })} format={(d) => (d === 1 ? 'Monday' : 'Sunday')} />
         </Field>
       </Card>
     </View>

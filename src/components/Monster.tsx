@@ -8,6 +8,7 @@ import { crownOf, drawMonster, joinShapes, monsterTones, outlineShapes, type Moo
 import { colors, mixHex, radius } from '../theme';
 import { useThemeStore } from '../theme/themeStore';
 import { SPRING_SOFT, useReducedMotionSetting } from './motion';
+import { pictured } from './pictured';
 
 /** Below this size a monster is drawn with fewer details and a bolder contour. */
 const SMALL = 72;
@@ -110,7 +111,7 @@ export const Monster = memo(function Monster(props: MonsterProps) {
   if (props.alive) return <LiveMonster {...props} />;
   const { workoutId, color, size = 160, mood = 'idle', damage = 0, silhouette, style, accessibilityLabel } = props;
   return (
-    <View style={[{ width: size, height: size }, style]} accessible accessibilityRole="image" accessibilityLabel={accessibilityLabel ?? 'Monster'}>
+    <View style={[{ width: size, height: size }, style]} {...pictured(accessibilityLabel)}>
       <Picture workoutId={workoutId} color={color} size={size} mood={mood} damage={damage} silhouette={silhouette} roomy={mood === 'ko'} />
     </View>
   );
@@ -180,22 +181,21 @@ function LiveMonster({ workoutId, color, size = 160, mood = 'idle', hit = 0, dam
   });
 
   return (
-    <Animated.View style={[{ width: size, height: size }, style, animated]} accessible accessibilityRole="image" accessibilityLabel={accessibilityLabel ?? 'Monster'}>
+    <Animated.View style={[{ width: size, height: size }, style, animated]} {...pictured(accessibilityLabel)}>
       <Picture workoutId={workoutId} color={color} size={size} mood={hurting && mood !== 'ko' ? 'hurt' : mood} damage={damage} silhouette={silhouette} blink={blink} roomy />
     </Animated.View>
   );
 }
 
 /** A monster on a tile tinted in its workout's colour: the workout's mark in lists. */
-export const MonsterTile = memo(function MonsterTile({ workoutId, color, size = 52, mood, silhouette, drawn: ready = true, style }: { workoutId: string; color: string; size?: number; mood?: Mood; silhouette?: string; /** False while a long list is still being filled in. */ drawn?: boolean; style?: StyleProp<ViewStyle> }) {
+export const MonsterTile = memo(function MonsterTile({ workoutId, color, size = 52, mood, silhouette, style }: { workoutId: string; color: string; size?: number; mood?: Mood; silhouette?: string; style?: StyleProp<ViewStyle> }) {
   const inner = Math.round(size * 0.9);
   return (
     <View
-      importantForAccessibility="no-hide-descendants"
-      accessibilityElementsHidden
+      aria-hidden
       style={[{ width: size, height: size, borderRadius: Math.min(radius.lg, size * 0.28), backgroundColor: mixHex(colors.surfaceRaised, color, colors.scheme === 'light' ? 0.2 : 0.17), alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }, style]}
     >
-      {ready ? <Monster workoutId={workoutId} color={color} size={inner} mood={mood} silhouette={silhouette} /> : null}
+      <Monster workoutId={workoutId} color={color} size={inner} mood={mood} silhouette={silhouette} />
     </View>
   );
 });
@@ -217,7 +217,7 @@ export const MonsterSticker = memo(function MonsterSticker({ workoutId, color, s
   const edge = (paint: string, extra: number, lower = 0) =>
     outline.map((s, i) => <Path key={`${paint}${extra}${lower}${i}`} d={s.d} transform={lower ? `translate(0 ${lower})` : undefined} fill={s.fill ? paint : 'none'} stroke={paint} strokeWidth={(s.stroke ? (s.width ?? 1) : 0) + extra} strokeLinecap="round" strokeLinejoin="round" />);
   return (
-    <View style={[{ width: size, height: size }, style]} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+    <View style={[{ width: size, height: size }, style]} aria-hidden>
       <Svg width={size} height={size} viewBox={CUT_OUT}>
         {earned ? (
           <>

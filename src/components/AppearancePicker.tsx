@@ -63,7 +63,7 @@ export function AppearancePicker() {
                 void saveAppearance(a);
               }}
               accessibilityRole="radio"
-              accessibilityState={{ checked: selected }}
+              aria-checked={selected}
               accessibilityLabel={`${APPEARANCE_LABELS[a]} theme`}
               style={styles.theme}
             >
@@ -96,7 +96,7 @@ export function AppearancePicker() {
                   void saveAccent(id);
                 }}
                 accessibilityRole="radio"
-                accessibilityState={{ checked: selected }}
+                aria-checked={selected}
                 accessibilityLabel={`${spec.label} accent`}
                 style={[styles.swatchRing, selected && { borderColor: withAlpha(fill, 0.9) }]}
               >

@@ -22,7 +22,7 @@ export interface StepProps {
   set: (patch: Partial<Draft>) => void;
 }
 
-export const TIMES = [10, 15, 20, 30, 45] as const;
+const TIMES = [10, 15, 20, 30, 45] as const;
 
 const toggle = <T,>(list: readonly T[], item: T): T[] => (list.includes(item) ? list.filter((x) => x !== item) : [...list, item]);
 
@@ -43,7 +43,7 @@ export function Option({ label, line, on, multi, art, onPress }: { label: string
       onPress={onPress}
       scaleTo={0.985}
       accessibilityRole={multi ? 'checkbox' : 'radio'}
-      accessibilityState={{ checked: on }}
+      aria-checked={on}
       accessibilityLabel={`${label}. ${line}`}
       style={(s) => [styles.option, !art && styles.optionPlain, s.hovered && styles.optionHover, on && styles.optionOn]}
     >
@@ -176,7 +176,7 @@ export function PlanWeek({ days, today, onToggle }: { days: readonly { weekday: 
           );
         }
         return (
-          <PressableScale key={weekday} scaleTo={0.92} onPress={() => onToggle(weekday)} accessibilityRole="checkbox" accessibilityState={{ checked: on }} accessibilityLabel={DAY_NAMES[weekday]} style={styles.day}>
+          <PressableScale key={weekday} scaleTo={0.92} onPress={() => onToggle(weekday)} accessibilityRole="checkbox" aria-checked={on} accessibilityLabel={DAY_NAMES[weekday]} style={styles.day}>
             {inner}
           </PressableScale>
         );
@@ -197,7 +197,7 @@ export function WeekStep({ draft, set, week, weekStartsOn }: StepProps & { /** T
         onToggle={(d) => (draft.days.length === 1 && draft.days[0] === d ? undefined : set({ days: toggle(draft.days, d).sort() }))}
       />
       <Text style={styles.question}>How long each time?</Text>
-      <ChipRow options={TIMES} value={draft.minutes as (typeof TIMES)[number]} onChange={(minutes) => set({ minutes })} format={(m) => `${m} min`} />
+      <ChipRow label="Time for a fight" options={TIMES} value={draft.minutes as (typeof TIMES)[number]} onChange={(minutes) => set({ minutes })} format={(m) => `${m} min`} />
       <View style={styles.total} accessible accessibilityLiveRegion="polite">
         <Text style={styles.totalValue}>
           {total} minutes a week
@@ -221,7 +221,7 @@ export function GearStep({ draft, set }: StepProps) {
   const { width } = useLayout();
   const has = draft.equipment.filter((e) => e !== 'bodyweight');
   const tile = (id: EquipmentId, label: string, on: boolean, onPress: () => void) => (
-    <PressableScale key={id} onPress={onPress} scaleTo={0.97} accessibilityRole="checkbox" accessibilityState={{ checked: on }} accessibilityLabel={label} style={(s) => [styles.tile, s.hovered && styles.optionHover, on && styles.optionOn]}>
+    <PressableScale key={id} onPress={onPress} scaleTo={0.97} accessibilityRole="checkbox" aria-checked={on} accessibilityLabel={label} style={(s) => [styles.tile, s.hovered && styles.optionHover, on && styles.optionOn]}>
       <ExerciseAnimation exerciseId={GEAR_DEMO[id]} size={width < 360 ? 38 : 52} playing={on && id !== 'bodyweight'} background={null} />
       <Text style={[styles.tileLabel, on && { color: colors.text }]} numberOfLines={2}>
         {label}

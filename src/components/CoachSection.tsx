@@ -118,8 +118,8 @@ function PasteLink({ onClose }: { onClose: () => void }) {
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
       <KeyboardAvoidingView behavior={Platform.OS === 'web' ? undefined : 'padding'} style={styles.flex}>
-        <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Dismiss">
-          <Pressable style={styles.dialog} onPress={() => undefined} accessibilityViewIsModal>
+        <Pressable style={styles.backdrop} onPress={onClose} accessible={false} focusable={false}>
+          <Pressable style={styles.dialog} onPress={() => undefined} accessible={false} focusable={false} accessibilityViewIsModal aria-modal onAccessibilityEscape={onClose}>
             <Text style={styles.dialogTitle} accessibilityRole="header">
               Paste the link
             </Text>

@@ -20,6 +20,8 @@ interface ButtonProps {
   accessibilityHint?: string;
 }
 
+/** The least a fingertip needs. */
+const TARGET = 44;
 const HEIGHT: Record<Size, number> = { sm: 36, md: 48, lg: 56 };
 const FONT: Record<Size, number> = { sm: 13.5, md: 15, lg: 16 };
 
@@ -32,10 +34,11 @@ export function Button({ title, onPress, variant = 'primary', size = 'md', disab
   return (
     <PressableScale
       scaleTo={size === 'sm' ? 0.96 : 0.975}
+      hitSlop={Math.max(0, (TARGET - HEIGHT[size]) / 2)}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? title}
       accessibilityHint={accessibilityHint}
-      accessibilityState={{ disabled: !!inactive, busy: !!loading }}
+      aria-disabled={!!inactive} aria-busy={!!loading}
       onPress={onPress}
       disabled={inactive}
       style={(state) => {

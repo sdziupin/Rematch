@@ -6,7 +6,7 @@ import { colors, readable } from '../theme';
 import { useThemeStore } from '../theme/themeStore';
 
 /** Printed metal: the same on every theme. */
-export const METAL: Record<Medal, { face: string; shade: string; ink: string }> = {
+const METAL: Record<Medal, { face: string; shade: string; ink: string }> = {
   gold: { face: '#FFCB3F', shade: '#D9931A', ink: '#6B4300' },
   silver: { face: '#D9DFEA', shade: '#97A2B8', ink: '#414B60' },
   bronze: { face: '#E59B62', shade: '#AE622F', ink: '#5B2C0E' },

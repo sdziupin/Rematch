@@ -26,7 +26,7 @@ import { monthOf, recapInSeason, recapOf } from '../../src/domain/recap';
 import { SCALING_LABELS } from '../../src/domain/scaling';
 import type { PartialKey, ScalingCategory } from '../../src/domain/types';
 import { compareScores } from '../../src/domain/rematch';
-import { formatDelta, formatMinutes, formatRepDelta, formatScore, relativeDay } from '../../src/domain/utils';
+import { formatDelta, formatMinutes, formatRepDelta, formatScore, plural, relativeDay } from '../../src/domain/utils';
 import { useLayout } from '../../src/hooks/useLayout';
 import {
   allowHealthReads,
@@ -259,7 +259,7 @@ export default function ProgressScreen() {
                     {medal ? <MedalMark medal={medal} size={20} /> : null}
                   </View>
                   <Text style={styles.caption}>
-                    {b.attempts} attempt{b.attempts === 1 ? '' : 's'} · {VARIANT_LABEL[b.first.workoutVariantId.split('-').pop() ?? ''] ?? 'Full'} · {SCALING_LABELS[b.first.scalingCategory as ScalingCategory] ?? b.first.scalingCategory}
+                    {plural(b.attempts, 'attempt')} · {VARIANT_LABEL[b.first.workoutVariantId.split('-').pop() ?? ''] ?? 'Full'} · {SCALING_LABELS[b.first.scalingCategory as ScalingCategory] ?? b.first.scalingCategory}
                   </Text>
                 </View>
                 {comparable && <Pill label={delta} color={improved > 0 ? colors.ahead : improved < 0 ? colors.behind : undefined} />}
@@ -278,7 +278,7 @@ export default function ProgressScreen() {
 
   const header = (
     <View>
-      <ScreenHeader title="Progress" subtitle={empty ? undefined : `${stats.totalSessions} session${stats.totalSessions === 1 ? '' : 's'} logged. Every one of them is a past you to beat.`} />
+      <ScreenHeader title="Progress" subtitle={empty ? undefined : `${plural(stats.totalSessions, 'session')} logged. Every one of them is a past you to beat.`} />
       <Segmented options={VIEWS.map((v) => ({ key: v, label: VIEW_LABEL[v] }))} value={view} onChange={onView} scroll={!isWide} />
     </View>
   );
@@ -338,7 +338,7 @@ export default function ProgressScreen() {
           <View>
             {header}
             <View style={styles.filters}>
-              <ChipRow options={HISTORY_FILTERS} value={filter} onChange={setFilter} format={(f) => `${HISTORY_FILTER_LABEL[f]} · ${filterHistory(history, f).length}`} scroll={!isWide} />
+              <ChipRow label="Show" options={HISTORY_FILTERS} value={filter} onChange={setFilter} format={(f) => `${HISTORY_FILTER_LABEL[f]} · ${filterHistory(history, f).length}`} scroll={!isWide} />
             </View>
             {months.length === 0 ? <EmptyState icon="list" {...NOTHING_HERE[filter]} /> : null}
           </View>
@@ -403,8 +403,8 @@ function RankCard({ beaten }: { beaten: number }) {
       <Pressable
         onPress={() => setOpen((v) => !v)}
         accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        accessibilityLabel={`Your rank: ${rank.title}. ${beaten} monsters beaten.${next ? ` ${toNext} more for ${next.title}.` : ''}`}
+        aria-expanded={open}
+        accessibilityLabel={`Your rank: ${rank.title}. ${plural(beaten, 'monster')} beaten.${next ? ` ${toNext} more for ${next.title}.` : ''}`}
         accessibilityHint="Shows every rank"
         style={styles.rankTop}
       >
@@ -413,7 +413,7 @@ function RankCard({ beaten }: { beaten: number }) {
           <Text style={styles.rankTitle}>{rank.title}</Text>
           <Text style={styles.rankLine}>{rank.line}</Text>
           <ProgressBar progress={progress} color={colors.pb} height={6} style={styles.rankBar} />
-          <Text style={styles.caption}>{next ? `${beaten} of ${next.from} for ${next.title}` : `${beaten} monsters. There is no rank above this one.`}</Text>
+          <Text style={styles.caption}>{next ? `${beaten} of ${next.from} for ${next.title}` : `${plural(beaten, 'monster')}. There is no rank above this one.`}</Text>
         </View>
       </Pressable>
       {open ? (
@@ -421,7 +421,7 @@ function RankCard({ beaten }: { beaten: number }) {
           {RANKS.map((r) => {
             const got = beaten >= r.from;
             return (
-              <View key={r.title} style={styles.rankRow} accessible accessibilityLabel={`${r.title}, from ${r.from} monsters${got ? ', reached' : ''}`}>
+              <View key={r.title} style={styles.rankRow} accessible accessibilityLabel={`${r.title}, from ${plural(r.from, 'monster')}${got ? ', reached' : ''}`}>
                 <Icon name={got ? 'check' : 'trophy'} size={14} color={got ? colors.pb : colors.textMuted} strokeWidth={got ? 3 : 2} />
                 <Text style={[styles.rankName, !got && { color: colors.textMuted }, r === rank && { color: colors.pb }]}>{r.title}</Text>
                 <Text style={styles.caption}>{r.from}</Text>
@@ -439,7 +439,7 @@ function Trophy({ workout: w, wins, medal, size, onPress }: { workout: WorkoutRo
   const styles = useStyles();
   const outline = colors.scheme === 'light' ? '#B4B6C0' : '#50515E';
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`${w.name}, ${wins ? `beaten ${wins} time${wins === 1 ? '' : 's'}${medal ? `, ${medal} medal` : ''}` : 'not beaten yet'}`} style={(st) => [styles.trophy, st.pressed && styles.pressed]}>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`${w.name}, ${wins ? `beaten ${plural(wins, 'time')}${medal ? `, ${medal} medal` : ''}` : 'not beaten yet'}`} style={(st) => [styles.trophy, st.pressed && styles.pressed]}>
       <MonsterTile workoutId={w.id} color={w.identityColor} size={size} mood={wins ? finalMood(battleStyle(w.kind), true) : 'idle'} silhouette={wins ? undefined : outline} style={wins ? undefined : styles.unknown} />
       {wins > 1 ? (
         <View style={styles.wins}>
@@ -522,7 +522,7 @@ const useStyles = makeStyles(() => ({
   unknown: { opacity: 0.85 },
   trophyName: { ...typography.caption, fontSize: 11.5, lineHeight: 15, fontFamily: fonts.semibold, color: colors.text, textAlign: 'center', alignSelf: 'stretch', marginHorizontal: -4 },
   trophyMedal: { position: 'absolute', left: -5, top: -6 },
-  wins: { position: 'absolute', right: -3, top: -3, minWidth: 24, height: 20, borderRadius: 10, borderWidth: 2, borderColor: colors.background, backgroundColor: colors.pb, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5 },
+  wins: { position: 'absolute', right: -3, top: -3, minWidth: 24, minHeight: 20, borderRadius: 10, borderWidth: 2, borderColor: colors.background, backgroundColor: colors.pb, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5 },
   winsText: { fontFamily: fonts.display, fontSize: 11, lineHeight: 13, color: colors.background },
   flex: { flex: 1 },
   stack: { gap: spacing.sm + 4 },

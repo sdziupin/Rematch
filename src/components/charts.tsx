@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Platform, Text, useWindowDimensions, View, type GestureResponderEvent, type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Circle, Ellipse, G, Line, Path, Polyline, Rect, Text as SvgText } from 'react-native-svg';
 import type { HeatmapCell, WeekBucket } from '../domain/stats';
-import { dayLabel, weekLabel } from '../domain/utils';
+import { dayLabel, plural, weekLabel } from '../domain/utils';
 import { colors, typography, withAlpha, makeStyles } from '../theme';
 
 // ---------------------------------------------------------------------------
@@ -32,7 +32,7 @@ export function ChartHeader({ title, note }: { title: string; note?: string }) {
   );
 }
 
-const sessions = (n: number) => `${n} ${n === 1 ? 'session' : 'sessions'}`;
+const sessions = (n: number) => plural(n, 'session');
 const monthOf = (ts: number) => new Date(ts).toLocaleDateString('en-US', { month: 'short' });
 
 /** Months under or over a row of weeks: named where one begins, unless the next name would run into it. */
@@ -151,7 +151,7 @@ export function Heatmap({ title, note, columns }: { title: string; note?: string
       ) : (
         <View style={{ height: 130 }} />
       )}
-      <View style={styles.scale} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <View style={styles.scale} aria-hidden>
         {['0', '1', '2', '3+'].map((label, count) => (
           <View key={label} style={styles.scaleStep}>
             <View style={[styles.swatch, { backgroundColor: shade(count) }]} />
@@ -219,7 +219,7 @@ export function WeeklyBars({ title, weeks, goal }: { title: string; weeks: WeekB
       ) : (
         <View style={{ height: CAP + PLOT + AXIS }} />
       )}
-      <View style={styles.scale} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <View style={styles.scale} aria-hidden>
         <View style={styles.goalMark} />
         <Text style={styles.legendText}>Goal, {goal} a week</Text>
       </View>

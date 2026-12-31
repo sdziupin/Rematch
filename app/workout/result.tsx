@@ -29,7 +29,7 @@ import { monstersBeaten, rankFor, type RankProgress } from '../../src/domain/ran
 import { compareScores } from '../../src/domain/rematch';
 import { SCALING_LABELS } from '../../src/domain/scaling';
 import type { PartialKey, ScalingCategory, WorkoutFormat } from '../../src/domain/types';
-import { formatDelta, formatDuration, formatRepDelta, formatScore, relativeDay, titleCase } from '../../src/domain/utils';
+import { formatDelta, formatDuration, formatRepDelta, formatReps, formatScore, relativeDay, titleCase } from '../../src/domain/utils';
 import { guessReps, repsInSet } from '../../src/engine/count';
 import { isTimedIntervals, roundNoun } from '../../src/engine/workoutEngine';
 import { useCounts } from '../../src/hooks/useCounts';
@@ -285,7 +285,7 @@ export default function ResultScreen() {
   const scoreUnit = reps ? 'reps' : '';
   const versus = comparison
     ? reps
-      ? `vs ${comparison.opponentReps ?? 0} reps · ${formatRepDelta((comparison.youReps ?? 0) - (comparison.opponentReps ?? 0))}`
+      ? `vs ${formatReps(comparison.opponentReps ?? 0)} · ${formatRepDelta((comparison.youReps ?? 0) - (comparison.opponentReps ?? 0))}`
       : `vs ${formatDuration(comparison.opponentMs)} · ${formatDelta(comparison.deltaMs)}`
     : null;
   const vsBest =
@@ -530,7 +530,7 @@ export default function ResultScreen() {
       <Text style={styles.cardTitle}>{abandoned ? 'What happened?' : 'How did it feel?'}</Text>
       <View style={styles.pills}>
         {INTENSITY.filter((i) => !abandoned || i.key !== 'good').map((i) => (
-          <Chip key={i.key} label={i.label} selected={intensity === i.key} onPress={() => submitFeedback(i.key)} />
+          <Chip key={i.key} role="radio" label={i.label} selected={intensity === i.key} onPress={() => submitFeedback(i.key)} />
         ))}
         <Chip
           label="Something hurt"

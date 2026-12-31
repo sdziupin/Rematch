@@ -394,7 +394,7 @@ export default function WorkoutDetailScreen() {
             key={key}
             onPress={() => setPartialKey(key)}
             accessibilityRole="radio"
-            accessibilityState={{ checked: on }}
+            aria-checked={on}
             accessibilityLabel={`${VARIANT_LABEL[key]} size, ${minutesLabel(minutes.min, minutes.max)}${medals?.sizes[key] ? `, ${medals.sizes[key]} medal` : ''}`}
             style={(st) => [styles.size, on && { backgroundColor: withAlpha(tint, 0.16), borderColor: tint }, st.pressed && styles.pressed]}
           >
@@ -447,7 +447,7 @@ export default function WorkoutDetailScreen() {
 
   const easierBlock = scalable.length > 0 && (
     <View style={styles.swapList}>
-      <Pressable onPress={() => setEasierOpen((v) => !v)} accessibilityRole="button" accessibilityState={{ expanded: easierOpen }} style={(st) => [styles.swapHead, st.pressed && styles.pressed]}>
+      <Pressable onPress={() => setEasierOpen((v) => !v)} accessibilityRole="button" aria-expanded={easierOpen} style={(st) => [styles.swapHead, st.pressed && styles.pressed]}>
         <Icon name="swap" size={18} color={colors.textSecondary} />
         <View style={styles.flex}>
           <Text style={styles.swapName}>Make it easier</Text>
@@ -459,12 +459,12 @@ export default function WorkoutDetailScreen() {
       </Pressable>
       {easierOpen ? (
         <>
-          <View style={styles.presets}>
-            <Chip label="As written" selected={scaling === 'rx'} onPress={() => setSwaps({})} />
-            {limited.length > 0 ? <Chip label="Fits you" selected={sameSwaps(swaps, limits)} onPress={() => setSwaps(limits)} /> : null}
+          <View style={styles.presets} accessibilityRole="radiogroup" accessibilityLabel="How hard">
+            <Chip role="radio" label="As written" selected={scaling === 'rx'} onPress={() => setSwaps({})} />
+            {limited.length > 0 ? <Chip role="radio" label="Fits you" selected={sameSwaps(swaps, limits)} onPress={() => setSwaps(limits)} /> : null}
             {/* Two sets of swaps can be the same one: the first name for it wins. */}
-            <Chip label="Easier" selected={sameSwaps(swaps, preset(1)) && !sameSwaps(swaps, limits)} onPress={() => setSwaps(preset(1))} />
-            <Chip label="Easiest" selected={sameSwaps(swaps, preset(2)) && !sameSwaps(swaps, preset(1)) && !sameSwaps(swaps, limits)} onPress={() => setSwaps(preset(2))} />
+            <Chip role="radio" label="Easier" selected={sameSwaps(swaps, preset(1)) && !sameSwaps(swaps, limits)} onPress={() => setSwaps(preset(1))} />
+            <Chip role="radio" label="Easiest" selected={sameSwaps(swaps, preset(2)) && !sameSwaps(swaps, preset(1)) && !sameSwaps(swaps, limits)} onPress={() => setSwaps(preset(2))} />
           </View>
           {scalable.map((rx) => {
             const chosen = swaps[rx] ?? rx;

@@ -206,7 +206,7 @@ function Wizard({ q }: { q: Questionnaire }) {
             {notificationsSupported && !q.known && (
               <View style={styles.remind}>
                 <Option multi label="Remind me on fight days" line={`One nudge at ${hourLabel(hour)}, only if you have not fought yet.`} on={remind} onPress={() => void toggleRemind()} />
-                {remind && <ChipRow options={REMINDER_HOURS} value={hour} onChange={setHour} format={hourLabel} />}
+                {remind && <ChipRow label="Remind me at" options={REMINDER_HOURS} value={hour} onChange={setHour} format={hourLabel} />}
               </View>
             )}
           </View>

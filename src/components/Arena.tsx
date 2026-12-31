@@ -29,7 +29,7 @@ export function FocusLines({ color, x = 50, y = 50, inner = 34, opacity = 0.16, 
   const d = useMemo(() => focusPath(x, y, inner), [x, y, inner]);
   const id = `halo-${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   return (
-    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+    <View pointerEvents="none" aria-hidden style={StyleSheet.absoluteFill}>
       <Svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice">
         {halo ? (
           <Defs>
@@ -93,7 +93,7 @@ export function HealthBar({ ratio, color, notches = [], height = 12, style, acce
       accessible
       accessibilityRole="progressbar"
       accessibilityLabel={accessibilityLabel}
-      accessibilityValue={{ min: 0, max: 100, now: Math.round(ratio * 100) }}
+      aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(ratio * 100)}
     >
       <Animated.View style={[styles.fill, { borderRadius: height / 2, backgroundColor: withAlpha(colors.text, 0.55) }, ghost]} />
       <Animated.View style={[styles.fill, { borderRadius: height / 2, backgroundColor: low ? colors.behind : readable(color) }, front]}>
@@ -150,7 +150,7 @@ export function Impact({ label, color = COMIC.yellow, size = 78, style }: { labe
   }));
   const fontSize = Math.min(size * 0.3, (size * 0.98) / Math.max(3, label.length));
   return (
-    <Animated.View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.impact, { width: size, height: size * 0.76 }, look, style]}>
+    <Animated.View pointerEvents="none" aria-hidden style={[styles.impact, { width: size, height: size * 0.76 }, look, style]}>
       <Svg width={size} height={size * 0.76} viewBox="0 0 100 76" style={StyleSheet.absoluteFill}>
         <Path d={BURST} fill={color} stroke="#141218" strokeWidth={3} strokeLinejoin="round" />
       </Svg>

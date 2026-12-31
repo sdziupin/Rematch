@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Text, View } from 'react-native';
+import { AccessibilityInfo, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { arenaTint, Bubble, FocusLines } from '../src/components/Arena';
 import { Button } from '../src/components/Button';
@@ -88,6 +88,7 @@ export default function ChallengeScreen() {
         if (roll > 0) {
           haptic('medium');
           playSound('hit');
+          AccessibilityInfo.announceForAccessibility(row.name);
         }
       };
       if (reduce) return land();

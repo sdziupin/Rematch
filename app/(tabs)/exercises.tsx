@@ -64,7 +64,7 @@ export default function ExercisesScreen() {
         <SearchField value={query} onChange={setQuery} label="Search exercises" />
         <FilterButton open={showFilters} count={activeFilters} onPress={() => setShowFilters((v) => !v)} />
       </View>
-      <ChipRow options={CATEGORIES} value={category} onChange={setCategory} format={(c) => (c === 'all' ? 'All' : titleCase(c))} scroll />
+      <ChipRow label="Kind of move" options={CATEGORIES} value={category} onChange={setCategory} format={(c) => (c === 'all' ? 'All' : titleCase(c))} scroll />
 
       {showFilters && (
         <View style={[styles.filters, isWide && styles.filtersWide]}>

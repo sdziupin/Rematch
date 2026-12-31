@@ -1,7 +1,6 @@
 import React, { useId, useMemo } from 'react';
 import Svg, { Circle, Defs, G, Path, RadialGradient, Rect, Stop, Text as SvgText, TSpan } from 'react-native-svg';
 import { costumeTones } from '../animation/costume';
-import { HAT_RISE } from '../animation/hats';
 import { HERO_ACTS, type HeroAct } from '../animation/motions/hero';
 import { sceneAt } from '../animation/scene';
 import { GROUND_Y } from '../animation/skeleton';

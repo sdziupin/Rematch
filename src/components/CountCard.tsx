@@ -94,7 +94,7 @@ export function CountCard({ sets, total, noun, nameOf, guessOf, noteOf, onPick, 
                         scaleTo={0.92}
                         hitSlop={4}
                         accessibilityRole="button"
-                        accessibilityState={{ selected: on }}
+                        aria-expanded={on}
                         accessibilityLabel={`${noun} ${s.roundNumber}, ${s.counted ? formatReps(s.reps) : 'not counted'}`}
                         accessibilityHint="Opens the numbers to change it"
                         style={[styles.tile, on && styles.tileOn]}

@@ -55,7 +55,7 @@ interface IconProps {
 export function Icon({ name, size = 22, color = colors.text, strokeWidth = 1.75 }: IconProps) {
   const p = { stroke: color, strokeWidth, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, fill: 'none' };
   return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" accessibilityElementsHidden importantForAccessibility="no">
+    <Svg width={size} height={size} viewBox="0 0 24 24" accessibilityElementsHidden importantForAccessibility="no" aria-hidden>
       {renderIcon(name, p, color)}
     </Svg>
   );

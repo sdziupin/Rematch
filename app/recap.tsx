@@ -9,7 +9,7 @@ import { sharePoster } from '../src/components/PictureHost';
 import { posterHeight, RecapPoster } from '../src/components/Poster';
 import { Card, Screen, ScreenHeader, Segmented } from '../src/components/ui';
 import { monthOf, neighbour, periodOf, recapOf, yearOf, type Period } from '../src/domain/recap';
-import { dayLabel, formatDuration, formatMinutes } from '../src/domain/utils';
+import { dayLabel, formatDuration, formatMinutes, plural } from '../src/domain/utils';
 import { formatCount } from '../src/domain/healthView';
 import { useLayout } from '../src/hooks/useLayout';
 import { listHistory, type HistoryItem } from '../src/services/sessionService';
@@ -77,10 +77,10 @@ export default function RecapScreen() {
   const facts: { key: string; face?: { workoutId: string; color: string }; icon?: IconName; title: string; line: string }[] = [];
   if (favourite) facts.push({ key: 'favourite', face: favourite, title: `${favourite.name}, ${favourite.times} times`, line: 'Your favourite. It has started saving you a seat.' });
   if (leap) facts.push({ key: 'leap', face: leap, title: leap.reps ? `${leap.reps} more ${leap.reps === 1 ? 'rep' : 'reps'} against ${leap.name}` : `${formatDuration(leap.ms)} faster against ${leap.name}`, line: 'Your biggest step forward. It has asked what you eat.' });
-  if (recap.records) facts.push({ key: 'records', icon: 'trophy', title: recap.records === 1 ? '1 record broken' : `${recap.records} records broken`, line: 'All of them yours to begin with.' });
-  if (recap.fresh) facts.push({ key: 'fresh', icon: 'flag', title: recap.fresh === 1 ? '1 new face' : `${recap.fresh} new faces`, line: 'Beaten for the first time. They remember yours too.' });
+  if (recap.records) facts.push({ key: 'records', icon: 'trophy', title: `${plural(recap.records, 'record')} broken`, line: 'All of them yours to begin with.' });
+  if (recap.fresh) facts.push({ key: 'fresh', icon: 'flag', title: plural(recap.fresh, 'new face'), line: 'Beaten for the first time. They remember yours too.' });
   if (busiest) facts.push({ key: 'busiest', icon: 'calendar', title: `${formatMinutes(busiest.activeMs)} on ${dayLabel(busiest.day)}`, line: 'Your busiest day. Nobody knows what got into you.' });
-  if (recap.reps) facts.push({ key: 'reps', icon: 'exercises', title: `${formatCount(recap.reps)} reps on ${recap.days} ${recap.days === 1 ? 'day' : 'days'}`, line: 'We counted. You were busy.' });
+  if (recap.reps) facts.push({ key: 'reps', icon: 'exercises', title: `${formatCount(recap.reps)} reps on ${plural(recap.days, 'day')}`, line: 'We counted. You were busy.' });
 
   return (
     <Screen narrow>
@@ -97,7 +97,7 @@ export default function RecapScreen() {
         style={[styles.poster, { width, height: posterHeight(width) }]}
         accessible
         accessibilityRole="image"
-        accessibilityLabel={`${period.title}: ${recap.downed.length} monsters down, ${recap.sessions} sessions, ${formatMinutes(recap.activeMs)} on the clock.`}
+        accessibilityLabel={`${period.title}: ${plural(recap.downed.length, 'monster')} down, ${plural(recap.sessions, 'session')}, ${formatMinutes(recap.activeMs)} on the clock.`}
       >
         <RecapPoster width={width} period={period} recap={recap} />
       </View>

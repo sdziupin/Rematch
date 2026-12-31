@@ -21,7 +21,7 @@ import type { Medal } from '../../src/domain/medals';
 import { monstersBeaten, rankFor } from '../../src/domain/ranks';
 import { recapInSeason, recapOf, type Period, type Recap } from '../../src/domain/recap';
 import type { PartialKey, WorkoutStructure } from '../../src/domain/types';
-import { formatScore } from '../../src/domain/utils';
+import { formatScore, plural } from '../../src/domain/utils';
 import { useLayout } from '../../src/hooks/useLayout';
 import { mustWarmUp } from '../../src/domain/athlete';
 import { Corner } from '../../src/components/Corner';
@@ -79,7 +79,7 @@ export { ScreenError as ErrorBoundary } from '../../src/components/ErrorScreen';
 export default function TodayScreen() {
   const styles = useStyles();
   const router = useRouter();
-  const { isWide } = useLayout();
+  const { isWide, width } = useLayout();
   const revision = useSettings((s) => s.revision);
   const weeklyGoal = useSettings((s) => s.weeklyGoal);
   const weekStartsOn = useSettings((s) => s.weekStartsOn);
@@ -231,15 +231,18 @@ export default function TodayScreen() {
   const header = (
     <Rise key="header" style={styles.header}>
       <View style={styles.headerRow}>
-        {isWide ? <View /> : <Wordmark size={15} />}
+        {isWide ? <View /> : <Wordmark size={15} short={width < 360} />}
         <PressableScale
           onPress={() => router.push({ pathname: '/progress', params: { tab: 'monsters' } })}
           accessibilityRole="button"
-          accessibilityLabel={`Your rank: ${rank.rank.title}. ${fights} ${fights === 1 ? 'monster' : 'monsters'} beaten.`}
+          accessibilityLabel={`Your rank: ${rank.rank.title}. ${plural(fights, 'monster')} beaten.`}
+          hitSlop={9}
           style={styles.rank}
         >
           <Icon name="trophy" size={13} color={colors.pb} strokeWidth={2.2} />
-          <Text style={styles.rankText}>{rank.rank.title}</Text>
+          <Text style={styles.rankText} numberOfLines={1}>
+            {rank.rank.title}
+          </Text>
           <Text style={styles.rankCount}>{fights}</Text>
         </PressableScale>
       </View>
@@ -479,7 +482,7 @@ function streakLine({ dayStreak, weekStreak }: Pick<TrainingStats, 'dayStreak' |
 /** The day is known before the database answers; only its monster is still putting its shoes on. */
 function Waiting() {
   const styles = useStyles();
-  const { isWide } = useLayout();
+  const { isWide, width } = useLayout();
   const [theme] = useState(() => {
     const { athlete, goal } = useSettings.getState();
     return planDay(new Date(), { level: 'intermediate', minutes: 15, equipment: [], neck: true, push: 0, painAt: null, ...(athlete && { week: { days: athlete.days, goal } }) }).theme;
@@ -487,7 +490,7 @@ function Waiting() {
   return (
     <Screen>
       <View style={styles.header}>
-        <View style={styles.headerRow}>{isWide ? null : <Wordmark size={15} />}</View>
+        <View style={styles.headerRow}>{isWide ? null : <Wordmark size={15} short={width < 360} />}</View>
         <Text style={styles.theme}>{theme.title}</Text>
         <Text style={styles.themeLine}>
           <Text style={styles.date}>{new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}</Text>  {theme.line}
@@ -518,9 +521,9 @@ const useStyles = makeStyles(() => ({
   waitingWide: { marginTop: 0 },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   header: { marginBottom: spacing.md },
-  headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 30 },
-  rank: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colors.surface, borderRadius: radius.full, borderWidth: 1, borderColor: colors.border, paddingLeft: 11, paddingRight: 5, paddingVertical: 4 },
-  rankText: { ...typography.caption, fontFamily: fonts.semibold, color: colors.text },
+  headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, minHeight: 30 },
+  rank: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colors.surface, borderRadius: radius.full, borderWidth: 1, borderColor: colors.border, paddingLeft: 11, paddingRight: 5, paddingVertical: 4 },
+  rankText: { ...typography.caption, fontFamily: fonts.semibold, color: colors.text, flexShrink: 1 },
   rankCount: { ...typography.caption, fontFamily: fonts.display, color: colors.pb, backgroundColor: colors.surfaceRaised, borderRadius: radius.full, minWidth: 24, textAlign: 'center', paddingHorizontal: 7, overflow: 'hidden', fontVariant: ['tabular-nums'] },
   date: { fontFamily: fonts.semibold, color: colors.text },
   theme: { ...typography.display, color: colors.text, marginTop: spacing.sm + 2 },
@@ -532,10 +535,10 @@ const useStyles = makeStyles(() => ({
   bar: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   /** The row takes part of its room from the gaps around the week. */
   top: { gap: 6, marginVertical: -spacing.sm },
-  coach: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, height: 32, paddingLeft: 12, paddingRight: 3, backgroundColor: colors.surface, borderRadius: radius.full, borderWidth: 1, borderColor: colors.border },
+  coach: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 32, paddingLeft: 12, paddingRight: 3, backgroundColor: colors.surface, borderRadius: radius.full, borderWidth: 1, borderColor: colors.border },
   coachLabel: { ...typography.caption, color: colors.textSecondary },
   coachName: { ...typography.callout, fontFamily: fonts.semibold, color: colors.text, flex: 1 },
-  coachOpen: { height: 24, justifyContent: 'center', paddingHorizontal: 12, backgroundColor: colors.surfaceRaised, borderRadius: radius.full },
+  coachOpen: { minHeight: 24, justifyContent: 'center', paddingHorizontal: 12, backgroundColor: colors.surfaceRaised, borderRadius: radius.full },
   coachOpenText: { ...typography.caption, fontFamily: fonts.semibold, color: colors.text },
   ringText: { fontFamily: fonts.display, fontSize: 18, lineHeight: 22, letterSpacing: -0.5, color: colors.text, fontVariant: ['tabular-nums'] },
   ringOf: { color: colors.textMuted, fontSize: 13 },
@@ -545,7 +548,7 @@ const useStyles = makeStyles(() => ({
   programRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   programMeta: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginTop: spacing.md },
   list: { backgroundColor: colors.surface, borderRadius: radius.xl, borderWidth: 1, borderColor: colors.border, overflow: 'hidden' },
-  listRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 4, paddingVertical: 9, paddingHorizontal: 12 },
+  listRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 4, minHeight: 58, paddingVertical: 9, paddingHorizontal: 12 },
   listDivider: { borderTopWidth: 1, borderTopColor: colors.border },
   listHover: { backgroundColor: colors.surfaceRaised },
   pbName: { ...typography.callout, color: colors.text, flex: 1 },

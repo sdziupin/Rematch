@@ -57,7 +57,7 @@ export function PictureHost() {
   if (!sitting) return null;
   const width = widthFor(POSTER_FILE.width);
   return (
-    <View key={sitting.id} pointerEvents="none" collapsable={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden style={{ position: 'absolute', left: 0, top: 0, width, height: posterHeight(width), opacity: 0 }}>
+    <View key={sitting.id} pointerEvents="none" collapsable={false} aria-hidden style={{ position: 'absolute', left: 0, top: 0, width, height: posterHeight(width), opacity: 0 }}>
       {sitting.draw(ref, width)}
     </View>
   );

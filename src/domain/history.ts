@@ -1,6 +1,6 @@
 import { hasMedals } from './medals';
 import { monthOf } from './recap';
-import { dayLabel, formatMinutes, relativeDay } from './utils';
+import { dayLabel, formatMinutes, plural, relativeDay } from './utils';
 
 /** What History can be narrowed to. Monsters come first: the warm-ups around them are most of the list. */
 export const HISTORY_FILTERS = ['monsters', 'bests', 'helpers', 'all'] as const;
@@ -43,6 +43,6 @@ export function byMonth<T extends Entry>(entries: T[]): HistoryMonth<T>[] {
     if (current?.key === key) current.data.push(entry);
     else months.push({ key, title, line: '', data: [entry] });
   }
-  for (const m of months) m.line = `${m.data.length} ${m.data.length === 1 ? 'session' : 'sessions'} · ${formatMinutes(m.data.reduce((sum, e) => sum + e.result.completionMs, 0))}`;
+  for (const m of months) m.line = `${plural(m.data.length, 'session')} · ${formatMinutes(m.data.reduce((sum, e) => sum + e.result.completionMs, 0))}`;
   return months;
 }

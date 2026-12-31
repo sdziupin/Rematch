@@ -132,9 +132,9 @@ async function answer(page, kind) {
   await tap(page, /^next$/i);
   await tap(page, /^next$/i);
   // Two bandages for the picture. The knee gets better at once: the fights that follow are as written.
-  for (const part of ['Neck', 'Knees']) await page.getByRole('button', { name: part, exact: true }).first().click();
+  for (const part of ['Neck', 'Knees']) await page.getByRole('checkbox', { name: part, exact: true }).first().click();
   await shot(page, `${kind}-body`);
-  await page.getByRole('button', { name: 'Knees', exact: true }).first().click();
+  await page.getByRole('checkbox', { name: 'Knees', exact: true }).first().click();
   await tap(page, /^next$/i);
   await tap(page, /none of these/i);
   await shot(page, `${kind}-plan`);

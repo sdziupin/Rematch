@@ -21,6 +21,7 @@ export function Setting({ label, hint, value, onChange, disabled, last }: { labe
         // In the browser the knob is taller than its track, so it has to stand out from the card as well.
         {...(Platform.OS === 'web' ? { activeThumbColor: colors.text } : null)}
         accessibilityLabel={label}
+        accessibilityHint={hint}
       />
     </View>
   );

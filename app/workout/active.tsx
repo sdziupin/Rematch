@@ -32,7 +32,7 @@ import { hasPace } from '../../src/domain/pace';
 import { eachSide, isMirrored, repsOnSide, sideLine, sideName, switchCue, switchNote, switchSeconds } from '../../src/domain/sides';
 import { getElapsedActiveMs, holdTimer, pauseTimer, resumeTimer, startTimer } from '../../src/domain/timer';
 import type { ActiveWorkoutState } from '../../src/domain/types';
-import { formatCountdown, formatDelta, formatDuration, formatRepDelta, formatRoundsAndReps, titleCase } from '../../src/domain/utils';
+import { formatCountdown, formatDelta, formatDuration, formatRepDelta, formatRoundsAndReps, plural, titleCase } from '../../src/domain/utils';
 import { advanceClock, readyNow, switchRemainingMs } from '../../src/engine/clock';
 import { guessReps, isOpenEnded, recount, repsInSet, restingFrom } from '../../src/engine/count';
 import {
@@ -1234,7 +1234,7 @@ export default function ActiveWorkoutScreen() {
       <View style={styles.stage}>
         <TapStage onTap={countReps && state.phase === 'active' ? onTap : undefined} style={styles.tapStage}>
           <Animated.View key={`${stepKey}-${changing ? 'switch' : (side ?? '')}`} entering={riseIn(0)} style={styles.stepHead}>
-            <View style={styles.count} accessible accessibilityLabel={changing ? `${secondsLeft} seconds to change over` : timed ? `${secondsLeft} seconds left` : describeTarget(ex, scoring)}>
+            <View style={styles.count} accessible accessibilityLabel={changing ? `${plural(secondsLeft, 'second')} to change over` : timed ? `${plural(secondsLeft, 'second')} left` : describeTarget(ex, scoring)}>
               <Text style={[styles.countNumber, changing ? { color: colors.rest } : timed && secondsLeft <= 3 && { color: colors.behind }]}>
                 {changing ? secondsLeft : timed && stepLeft !== null ? formatCountdown(stepLeft) : target || ''}
               </Text>
@@ -1380,7 +1380,7 @@ export default function ActiveWorkoutScreen() {
 
       <Animated.View pointerEvents="none" style={[styles.flash, { backgroundColor: flashTone }, flashStyle]} />
       {paused && (
-        <Animated.View entering={fadeIn(0, 180)} style={styles.pauseOverlay} accessibilityViewIsModal>
+        <Animated.View entering={fadeIn(0, 180)} style={styles.pauseOverlay} accessibilityViewIsModal aria-modal>
           <ScrollView contentContainerStyle={styles.pauseContent} showsVerticalScrollIndicator={false}>
             <View style={styles.pauseCard}>
               <View style={styles.centeredBox}>

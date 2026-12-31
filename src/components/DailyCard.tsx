@@ -144,7 +144,7 @@ export function DailyCard({ plan, workout, stages, next, sizes, best, wins, meda
       {startRow}
       {dareFirst ? null : dareRow}
       {swapped && !beaten ? (
-        <Pressable onPress={() => onOpen(workout.id)} accessibilityRole="button" accessibilityHint="Shows the moves" style={(st) => [styles.swapped, st.pressed && styles.pressed]}>
+        <Pressable onPress={() => onOpen(workout.id)} accessibilityRole="button" accessibilityHint="Shows the moves" hitSlop={{ top: 6, bottom: 12 }} style={(st) => [styles.swapped, st.pressed && styles.pressed]}>
           <Icon name="swap" size={14} color={tint} strokeWidth={2.2} />
           <Text style={styles.swappedText} numberOfLines={1}>
             {swapped.count} {swapped.count === 1 ? 'move' : 'moves'} swapped: {swapped.why}
@@ -165,7 +165,7 @@ export function DailyCard({ plan, workout, stages, next, sizes, best, wins, meda
                 onPress={() => onSize(s.key)}
                 scaleTo={0.96}
                 accessibilityRole="radio"
-                accessibilityState={{ checked: on }}
+                aria-checked={on}
                 accessibilityLabel={`${s.name}, ${minutesLabel(min, max)}`}
                 style={[styles.size, on && { backgroundColor: withAlpha(tint, 0.18), borderColor: tint }]}
               >
@@ -271,6 +271,6 @@ const useStyles = makeStyles(() => ({
   record: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   dare: { marginTop: spacing.md - 2 },
   more: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: spacing.sm, marginTop: 6 },
-  swapped: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: SWAP_ROW - 8, marginTop: 8 },
+  swapped: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: SWAP_ROW - 8, marginTop: 8 },
   swappedText: { ...typography.caption, color: colors.textSecondary, flexShrink: 1 },
 }));

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import type { ExerciseRow } from '../db/schema';
+import { moveName } from '../content/moves';
 import { eachSide, isOneSided } from '../domain/sides';
 import type { WorkoutExerciseStep, WorkoutStructure } from '../domain/types';
 import { climbText } from '../domain/utils';
@@ -59,6 +60,7 @@ function StepRow({ step, structure, exercises, swaps, onPress, climb }: { step: 
   const styles = useStyles();
   const id = swaps?.[step.exerciseId] ?? step.exerciseId;
   const ex = exercises.get(id);
+  const name = ex?.name ?? moveName(id);
   const swapped = id !== step.exerciseId;
   const sides = climb ? (isOneSided(id) ? 'half on each side' : null) : sidesText(id, step, structure);
   return (
@@ -66,18 +68,18 @@ function StepRow({ step, structure, exercises, swaps, onPress, climb }: { step: 
       onPress={onPress ? () => onPress(id) : undefined}
       disabled={!onPress}
       accessibilityRole={onPress ? 'button' : undefined}
-      accessibilityLabel={`${climb ? `${ex?.name ?? id}, ${climb}` : `${stepText(step, structure)} ${ex?.name ?? id}`}${sides ? `, ${sides}` : ''}`}
+      accessibilityLabel={`${climb ? `${name}, ${climb}` : `${stepText(step, structure)} ${name}`}${sides ? `, ${sides}` : ''}`}
       style={(s) => [styles.step, (s as { hovered?: boolean }).hovered && styles.stepHover]}
     >
       <ExerciseAnimation exerciseId={id} category={ex?.category} size={48} playing={false} />
       {climb ? null : <Text style={styles.amount}>{stepText(step, structure)}</Text>}
       <View style={styles.flex}>
         <Text style={styles.name} numberOfLines={1}>
-          {ex?.name ?? id}
+          {name}
         </Text>
         {climb ? <Text style={styles.climb}>{climb}</Text> : null}
         {sides ? <Text style={styles.sides}>{sides}</Text> : null}
-        {swapped && <Text style={styles.swapped}>instead of {exercises.get(step.exerciseId)?.name ?? step.exerciseId}</Text>}
+        {swapped && <Text style={styles.swapped}>instead of {moveName(step.exerciseId)}</Text>}
       </View>
       {onPress && <Icon name="forward" size={16} color={colors.textMuted} />}
     </Pressable>

@@ -102,7 +102,7 @@ export default function ProgramScreen() {
       <View style={styles.heroText}>
         <MonsterLineup ids={program.sessions.map((s) => s.workoutId)} size={56} max={isWide ? 7 : 6} />
         <Text style={styles.eyebrow}>
-          Program · {program.weeks} weeks · {program.daysPerWeek} a week · {difficultyLabel(program.level)}
+          Program · {program.weeks} weeks · {program.daysPerWeek} sessions a week · {difficultyLabel(program.level)}
         </Text>
         <Text style={styles.name}>{program.name}</Text>
         <Text style={styles.tagline}>{program.tagline}</Text>

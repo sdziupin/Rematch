@@ -37,7 +37,7 @@ export function Wardrobe({ dares }: { dares: number }) {
       <View style={styles.top}>
         <FocusLines color={colors.accent} x={22} y={52} inner={22} opacity={colors.scheme === 'light' ? 0.09 : 0.06} />
         <HeroFigure act="idle" size={148} hat={hat?.id ?? null} style={styles.hero} />
-        <View style={styles.flex}>
+        <View style={styles.flex} accessible accessibilityLiveRegion="polite">
           <Text style={styles.name}>{hat ? hat.name : 'No hat'}</Text>
           <Text style={styles.line}>{hat ? hat.line : 'Aerodynamic. Low maintenance.'}</Text>
           <Text style={[styles.state, missing > 0 && { color: colors.textMuted }]}>
@@ -55,7 +55,7 @@ export function Wardrobe({ dares }: { dares: number }) {
               key={id ?? 'none'}
               onPress={() => pick(id)}
               accessibilityRole="radio"
-              accessibilityState={{ checked: on }}
+              aria-checked={on}
               accessibilityLabel={h ? `${h.name}${locked ? `, needs ${h.from} ${h.from === 1 ? 'dare' : 'dares'}` : ''}` : 'No hat'}
               style={(st) => [styles.tile, on && styles.tileOn, trying !== null && trying === id && styles.tileTrying, st.pressed && styles.pressed]}
             >
